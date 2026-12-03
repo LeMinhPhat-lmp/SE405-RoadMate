@@ -14,36 +14,36 @@ namespace RoadMate.Application.Tracking.Implements;
 /// Hot path (every few seconds per rider): set-based writes, no aggregate graph. "Latest position wins" is enforced atomically in SQL;
 /// when the position advanced the trip raises <c>LocationReported</c> (handlers close lost-signal alerts and update the group member).
 /// </summary>
-public class TelemetryService(ITripRepository trips, ITripTelemetryWriter writer, IUnitOfWork uow, IGroupReadModel groups, TimeProvider clock) : ITelemetryService
+public class TelemetryService(ITripRepository tripRepository, ITripTelemetryWriter tripTelemetryWriter, IUnitOfWork unitOfWork, IGroupReadModel groupReadModel, TimeProvider timeProvider) : ITelemetryService
 {
-  public async Task<Result> AddPointsAsync(Guid userId, Guid tripId, AddPointsRequest req, CancellationToken ct)
+  public async Task<Result> AddPointsAsync(Guid userId, Guid tripId, AddPointsRequest request, CancellationToken cancellationToken)
   {
-    if (req.Points.Count == 0) return Result.Success();
-    var found = await trips.GetOwnedActiveAsync(tripId, userId, false, ct);
-    if (found.IsFailure) return found.Error;
+    if (request.Points.Count == 0) return Result.Success();
+    var activeTripResult = await tripRepository.GetOwnedActiveAsync(tripId, userId, false, cancellationToken);
+    if (activeTripResult.IsFailure) return activeTripResult.Error;
 
-    var samples = req.Points.Select(p => new TripPointSample(p.Lat, p.Lng, p.Speed, p.Altitude, p.Battery, p.RecordedAt.ToUtcOffset())).OrderBy(s => s.RecordedAt).ToList();
-    await writer.AppendPointsAsync(tripId, samples, ct);
-    var last = samples[^1];
-    return await ReportAsync(found.Value, new TripLiveUpdate(tripId, GeoPoint.Create(last.Lat, last.Lng).Value, last.Speed, last.Battery, true, last.RecordedAt, clock.GetUtcNow()), ct);
+    var orderedPointSamples = request.Points.Select(point => new TripPointSample(point.Lat, point.Lng, point.Speed, point.Altitude, point.Battery, point.RecordedAt.ToUtcOffset())).OrderBy(pointSample => pointSample.RecordedAt).ToList();
+    await tripTelemetryWriter.AppendPointsAsync(tripId, orderedPointSamples, cancellationToken);
+    var latestPointSample = orderedPointSamples[^1];
+    return await ReportAsync(activeTripResult.Value, new TripLiveUpdate(tripId, GeoPoint.Create(latestPointSample.Lat, latestPointSample.Lng).Value, latestPointSample.Speed, latestPointSample.Battery, true, latestPointSample.RecordedAt, timeProvider.GetUtcNow()), cancellationToken);
   }
 
-  public async Task<Result<HeartbeatResponse>> HeartbeatAsync(Guid userId, Guid tripId, HeartbeatRequest req, CancellationToken ct)
+  public async Task<Result<HeartbeatResponse>> HeartbeatAsync(Guid userId, Guid tripId, HeartbeatRequest request, CancellationToken cancellationToken)
   {
-    var found = await trips.GetOwnedActiveAsync(tripId, userId, false, ct);
-    if (found.IsFailure) return found.Error;
-    var now = clock.GetUtcNow();
-    var reported = await ReportAsync(found.Value, new TripLiveUpdate(tripId, GeoPoint.Create(req.Lat, req.Lng).Value, req.Speed, req.Battery, req.NetworkOk, now, now), ct);
-    if (reported.IsFailure) return reported.Error;
-    var group = found.Value.GroupId is { } gid ? await groups.GetSnapshotAsync(gid, userId, req.MessagesSince.ToUtcOffset(), 50, ct) : null;
-    return new HeartbeatResponse(group);
+    var activeTripResult = await tripRepository.GetOwnedActiveAsync(tripId, userId, false, cancellationToken);
+    if (activeTripResult.IsFailure) return activeTripResult.Error;
+    var currentTime = timeProvider.GetUtcNow();
+    var reportResult = await ReportAsync(activeTripResult.Value, new TripLiveUpdate(tripId, GeoPoint.Create(request.Lat, request.Lng).Value, request.Speed, request.Battery, request.NetworkOk, currentTime, currentTime), cancellationToken);
+    if (reportResult.IsFailure) return reportResult.Error;
+    var groupSnapshot = activeTripResult.Value.GroupId is { } groupId ? await groupReadModel.GetSnapshotAsync(groupId, userId, request.MessagesSince.ToUtcOffset(), 50, cancellationToken) : null;
+    return new HeartbeatResponse(groupSnapshot);
   }
 
-  private async Task<Result> ReportAsync(Trip trip, TripLiveUpdate update, CancellationToken ct)
+  private async Task<Result> ReportAsync(Trip trip, TripLiveUpdate liveUpdate, CancellationToken cancellationToken)
   {
-    if (!await writer.UpsertLiveIfNewerAsync(update, ct)) return Result.Success();
-    trip.ReportLocation(update.Location, update.Battery, update.ReceivedAt);
-    await uow.SaveChangesAsync(ct);                       // LocationReported → lost-signal closing + group position (same transaction)
+    if (!await tripTelemetryWriter.UpsertLiveIfNewerAsync(liveUpdate, cancellationToken)) return Result.Success();
+    trip.ReportLocation(liveUpdate.Location, liveUpdate.Battery, liveUpdate.ReceivedAt);
+    await unitOfWork.SaveChangesAsync(cancellationToken);                       // LocationReported → lost-signal closing + group position (same transaction)
     return Result.Success();
   }
 }

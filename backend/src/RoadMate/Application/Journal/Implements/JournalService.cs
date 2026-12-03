@@ -9,17 +9,17 @@ using RoadMate.Domain.Common;
 
 namespace RoadMate.Application.Journal.Implements;
 
-public class JournalService(ITripRepository trips, IMemoryRepository memories, IMediaStorage storage) : IJournalService
+public class JournalService(ITripRepository tripRepository, IMemoryRepository memoryRepository, IMediaStorage mediaStorage) : IJournalService
 {
-  public async Task<Result<JournalResponse>> GetJournalAsync(Guid userId, Guid tripId, int tz, CancellationToken ct)
+  public async Task<Result<JournalResponse>> GetJournalAsync(Guid userId, Guid tripId, int timezoneOffsetHours, CancellationToken cancellationToken)
   {
-    var trip = await trips.GetOwnedWithDetailsAsync(tripId, userId, ct);
+    var trip = await tripRepository.GetOwnedWithDetailsAsync(tripId, userId, cancellationToken);
     if (trip is null) return Errors.TripNotFound;
-    var list = await memories.ListByTripAsync(tripId, ct);
-    var days = list.GroupBy(m => DateOnly.FromDateTime(m.TakenAt.UtcDateTime.AddHours(tz)))
-      .OrderBy(g => g.Key)
-      .Select(g => new JournalDayResponse(g.Key, g.OrderBy(m => m.TakenAt).Select(m => m.ToDto(storage)).ToList())).ToList();
+    var tripMemories = await memoryRepository.ListByTripAsync(tripId, cancellationToken);
+    var journalDays = tripMemories.GroupBy(memory => DateOnly.FromDateTime(memory.TakenAt.UtcDateTime.AddHours(timezoneOffsetHours)))
+      .OrderBy(dayGroup => dayGroup.Key)
+      .Select(dayGroup => new JournalDayResponse(dayGroup.Key, dayGroup.OrderBy(memory => memory.TakenAt).Select(memory => memory.ToDto(mediaStorage)).ToList())).ToList();
     return new JournalResponse(trip.Id, trip.Title, EnumWire.ToWire(trip.Status), trip.Stats?.ToDto(),
-      trip.Waypoints.OrderBy(w => w.Seq).Select(w => w.ToDto()).ToList(), days);
+      trip.Waypoints.OrderBy(waypoint => waypoint.Seq).Select(waypoint => waypoint.ToDto()).ToList(), journalDays);
   }
 }

@@ -11,5 +11,5 @@ namespace RoadMate.Application.Alerts.Interfaces;
 public interface IDeliveryMessageBuilder
 {
   /// <summary>Renders the message for one outbox row from the CURRENT alert state (latest location for repeats).</summary>
-  Task<NotificationMessage?> BuildAsync(NotificationDelivery delivery, DeliveryContext ctx, CancellationToken ct);
+  Task<NotificationMessage?> BuildAsync(NotificationDelivery delivery, DeliveryContext deliveryContext, CancellationToken cancellationToken);
 }

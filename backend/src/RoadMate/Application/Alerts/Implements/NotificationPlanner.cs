@@ -6,45 +6,45 @@ using RoadMate.Domain.Common;
 
 namespace RoadMate.Application.Alerts.Implements;
 
-public class NotificationPlanner(IEmergencyContactRepository contacts, IAlertAckRepository acks, INotificationDeliveryRepository deliveries,
-  ISimulationGate gate, IOptions<AlertOptions> options) : INotificationPlanner
+public class NotificationPlanner(IEmergencyContactRepository emergencyContactRepository, IAlertAckRepository alertAckRepository, INotificationDeliveryRepository notificationDeliveryRepository,
+  ISimulationGate simulationGate, IOptions<AlertOptions> alertOptions) : INotificationPlanner
 {
-  public async Task<PlanResult> PlanAsync(Alert alert, NotificationKind kind, int sequence, DateTimeOffset now, CancellationToken ct)
+  public async Task<PlanResult> PlanAsync(Alert alert, NotificationKind notificationKind, int sequence, DateTimeOffset currentTime, CancellationToken cancellationToken)
   {
-    if (await deliveries.ExistsAsync(alert.Id, kind, sequence, ct)) return PlanResult.Empty;
-    var recipients = await contacts.GetAlertRecipientsAsync(alert.TripId, alert.UserId, ct);
-    if (recipients.Count == 0) return PlanResult.Empty;
+    if (await notificationDeliveryRepository.ExistsAsync(alert.Id, notificationKind, sequence, cancellationToken)) return PlanResult.Empty;
+    var alertRecipients = await emergencyContactRepository.GetAlertRecipientsAsync(alert.TripId, alert.UserId, cancellationToken);
+    if (alertRecipients.Count == 0) return PlanResult.Empty;
 
-    var existing = (await acks.ListByAlertAsync(alert.Id, ct)).ToList();
-    var created = new List<AlertAck>();
-    if (kind != NotificationKind.Closed)
-      foreach (var r in recipients.Where(r => existing.All(a => a.ContactId != r.ContactId)))
-        created.Add(AlertAck.Create(alert.Id, r.ContactId, TokenGenerator.NewToken(), now.AddHours(options.Value.AckLinkHours)));
-    if (created.Count > 0) await acks.AddRangeAsync(created, ct);
+    var existingAcks = (await alertAckRepository.ListByAlertAsync(alert.Id, cancellationToken)).ToList();
+    var createdAcks = new List<AlertAck>();
+    if (notificationKind != NotificationKind.Closed)
+      foreach (var recipient in alertRecipients.Where(recipient => existingAcks.All(alertAck => alertAck.ContactId != recipient.ContactId)))
+        createdAcks.Add(AlertAck.Create(alert.Id, recipient.ContactId, TokenGenerator.NewToken(), currentTime.AddHours(alertOptions.Value.AckLinkHours)));
+    if (createdAcks.Count > 0) await alertAckRepository.AddRangeAsync(createdAcks, cancellationToken);
 
-    var acked = existing.Where(a => a.IsAcked).Select(a => a.ContactId).ToHashSet();
-    var rows = new List<NotificationDelivery>();
-    foreach (var r in recipients.Where(r => kind != NotificationKind.Repeat || !acked.Contains(r.ContactId)))
+    var acknowledgedContactIds = existingAcks.Where(alertAck => alertAck.IsAcked).Select(alertAck => alertAck.ContactId).ToHashSet();
+    var plannedDeliveries = new List<NotificationDelivery>();
+    foreach (var recipient in alertRecipients.Where(recipient => notificationKind != NotificationKind.Repeat || !acknowledgedContactIds.Contains(recipient.ContactId)))
     {
-      rows.Add(Row(alert, r.ContactId, DeliveryChannel.Sms, kind, sequence, r.Phone, now));
-      if (!string.IsNullOrEmpty(r.LinkedFcmToken)) rows.Add(Row(alert, r.ContactId, DeliveryChannel.Push, kind, sequence, r.Phone, now));
+      plannedDeliveries.Add(Row(alert, recipient.ContactId, DeliveryChannel.Sms, notificationKind, sequence, recipient.Phone, currentTime));
+      if (!string.IsNullOrEmpty(recipient.LinkedFcmToken)) plannedDeliveries.Add(Row(alert, recipient.ContactId, DeliveryChannel.Push, notificationKind, sequence, recipient.Phone, currentTime));
     }
-    await deliveries.AddRangeAsync(rows, ct);
-    return new PlanResult(rows, created);
+    await notificationDeliveryRepository.AddRangeAsync(plannedDeliveries, cancellationToken);
+    return new PlanResult(plannedDeliveries, createdAcks);
   }
 
-  public async Task<bool> AllRecipientsAckedAsync(Alert alert, CancellationToken ct)
+  public async Task<bool> AllRecipientsAckedAsync(Alert alert, CancellationToken cancellationToken)
   {
-    var recipients = await contacts.GetAlertRecipientsAsync(alert.TripId, alert.UserId, ct);
-    if (recipients.Count == 0) return false;
-    var acked = (await acks.ListByAlertAsync(alert.Id, ct)).Where(a => a.IsAcked).Select(a => a.ContactId).ToHashSet();
-    return recipients.All(r => acked.Contains(r.ContactId));
+    var alertRecipients = await emergencyContactRepository.GetAlertRecipientsAsync(alert.TripId, alert.UserId, cancellationToken);
+    if (alertRecipients.Count == 0) return false;
+    var acknowledgedContactIds = (await alertAckRepository.ListByAlertAsync(alert.Id, cancellationToken)).Where(alertAck => alertAck.IsAcked).Select(alertAck => alertAck.ContactId).ToHashSet();
+    return alertRecipients.All(recipient => acknowledgedContactIds.Contains(recipient.ContactId));
   }
 
-  private NotificationDelivery Row(Alert alert, Guid contactId, DeliveryChannel ch, NotificationKind kind, int seq, string phone, DateTimeOffset now)
+  private NotificationDelivery Row(Alert alert, Guid contactId, DeliveryChannel deliveryChannel, NotificationKind notificationKind, int sequence, string phoneNumber, DateTimeOffset currentTime)
   {
-    var d = NotificationDelivery.Queue(alert.Id, contactId, ch, kind, seq, now);
-    if (!gate.AllowsSend(alert, phone)) d.Skip("dry-run", now);
-    return d;
+    var delivery = NotificationDelivery.Queue(alert.Id, contactId, deliveryChannel, notificationKind, sequence, currentTime);
+    if (!simulationGate.AllowsSend(alert, phoneNumber)) delivery.Skip("dry-run", currentTime);
+    return delivery;
   }
 }

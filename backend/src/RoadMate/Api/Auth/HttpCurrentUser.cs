@@ -3,8 +3,8 @@ using RoadMate.Application.Abstractions.Identity;
 
 namespace RoadMate.Api.Auth;
 
-public class HttpCurrentUser(IHttpContextAccessor accessor) : ICurrentUser
+public class HttpCurrentUser(IHttpContextAccessor httpContextAccessor) : ICurrentUser
 {
-  public Guid? UserId => Guid.TryParse(accessor.HttpContext?.User.FindFirstValue(UserClaims.InternalId), out var id) ? id : null;
-  public string? FirebaseUid => accessor.HttpContext?.User.FindFirstValue(UserClaims.FirebaseUid) ?? accessor.HttpContext?.User.FindFirstValue("sub");
+  public Guid? UserId => Guid.TryParse(httpContextAccessor.HttpContext?.User.FindFirstValue(UserClaims.InternalId), out var parsedUserId) ? parsedUserId : null;
+  public string? FirebaseUid => httpContextAccessor.HttpContext?.User.FindFirstValue(UserClaims.FirebaseUid) ?? httpContextAccessor.HttpContext?.User.FindFirstValue("sub");
 }

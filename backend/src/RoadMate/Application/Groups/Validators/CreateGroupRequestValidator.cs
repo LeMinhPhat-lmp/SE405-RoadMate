@@ -11,26 +11,26 @@ public sealed class CreateGroupRequestValidator : AbstractValidator<CreateGroupR
 {
   public const int MaxNameLength = 100;
 
-  public CreateGroupRequestValidator(TimeProvider clock)
+  public CreateGroupRequestValidator(TimeProvider timeProvider)
   {
-    RuleFor(x => x.Name)
+    RuleFor(request => request.Name)
       .Cascade(CascadeMode.Stop)
       .NotEmpty()
         .WithErrorCode("INVALID_NAME")
         .WithMessage($"Tên nhóm bắt buộc, tối đa {MaxNameLength} ký tự.")
-      .Must(n => n.Trim().Length <= MaxNameLength)
+      .Must(groupName => groupName.Trim().Length <= MaxNameLength)
         .WithErrorCode("INVALID_NAME")
         .WithMessage($"Tên nhóm bắt buộc, tối đa {MaxNameLength} ký tự.");
 
-    RuleFor(x => x)
-      .Must(r => r.MeetingLat.HasValue == r.MeetingLng.HasValue &&
-        (!r.MeetingLat.HasValue || GeoPoint.Create(r.MeetingLat.Value, r.MeetingLng!.Value).IsSuccess))
+    RuleFor(request => request)
+      .Must(request => request.MeetingLat.HasValue == request.MeetingLng.HasValue &&
+        (!request.MeetingLat.HasValue || GeoPoint.Create(request.MeetingLat.Value, request.MeetingLng!.Value).IsSuccess))
       .OverridePropertyName("MeetingLocation")
       .WithError(Errors.InvalidLocation);
 
-    RuleFor(x => x.DepartAt)
-      .Must(d => d!.Value.ToUtcOffset() > clock.GetUtcNow())
-      .When(x => x.DepartAt.HasValue)
+    RuleFor(request => request.DepartAt)
+      .Must(departAt => departAt!.Value.ToUtcOffset() > timeProvider.GetUtcNow())
+      .When(request => request.DepartAt.HasValue)
       .WithError(GroupErrors.InvalidDepartTime);
   }
 }

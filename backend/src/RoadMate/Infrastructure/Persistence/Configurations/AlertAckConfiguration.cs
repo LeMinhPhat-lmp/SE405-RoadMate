@@ -9,11 +9,11 @@ namespace RoadMate.Infrastructure.Persistence.Configurations;
 
 public class AlertAckConfiguration : IEntityTypeConfiguration<AlertAck>
 {
-  public void Configure(EntityTypeBuilder<AlertAck> e)
+  public void Configure(EntityTypeBuilder<AlertAck> entityBuilder)
   {
-    e.HasOne(x => x.Contact).WithMany().HasForeignKey(x => x.ContactId);
-    e.Property(x => x.Token).HasMaxLength(64).IsRequired();
-    e.HasIndex(x => x.Token).IsUnique();
-    e.HasIndex(x => new { x.AlertId, x.ContactId }).IsUnique();
+    entityBuilder.HasOne(alertAck => alertAck.Contact).WithMany().HasForeignKey(alertAck => alertAck.ContactId);
+    entityBuilder.Property(alertAck => alertAck.Token).HasMaxLength(64).IsRequired();
+    entityBuilder.HasIndex(alertAck => alertAck.Token).IsUnique();
+    entityBuilder.HasIndex(alertAck => new { alertAck.AlertId, alertAck.ContactId }).IsUnique();
   }
 }

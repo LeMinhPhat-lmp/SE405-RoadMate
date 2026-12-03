@@ -7,21 +7,21 @@ using RoadMate.Domain.Trips;
 
 namespace RoadMate.Application.Alerts.Implements;
 
-public class AlertRepeatService(IAlertRepository alerts, ITripRepository trips, INotificationPlanner planner, IAlertPolicyResolver policies,
-  IUnitOfWork uow, IOptions<AlertOptions> options, TimeProvider clock) : IAlertRepeatService
+public class AlertRepeatService(IAlertRepository alertRepository, ITripRepository tripRepository, INotificationPlanner notificationPlanner, IAlertPolicyResolver alertPolicyResolver,
+  IUnitOfWork unitOfWork, IOptions<AlertOptions> alertOptions, TimeProvider timeProvider) : IAlertRepeatService
 {
-  public async Task RepeatAsync(Guid alertId, CancellationToken ct)
+  public async Task RepeatAsync(Guid alertId, CancellationToken cancellationToken)
   {
-    var alert = await alerts.GetByIdAsync(alertId, trackChanges: true, ct);
+    var alert = await alertRepository.GetByIdAsync(alertId, shouldTrackChanges: true, cancellationToken);
     if (alert is null || !alert.IsOpen) return;
-    var o = options.Value; var now = clock.GetUtcNow();
-    var trip = await trips.GetByIdAsync(alert.TripId, cancellationToken: ct);
-    var finished = trip is null || trip.Status == TripStatus.Finished;
-    var allAcked = !finished && await planner.AllRecipientsAckedAsync(alert, ct);
-    var interval = policies.For(alert.Type).RepeatInterval(o.Timing);
+    var settings = alertOptions.Value; var currentTime = timeProvider.GetUtcNow();
+    var trip = await tripRepository.GetByIdAsync(alert.TripId, cancellationToken: cancellationToken);
+    var isTripFinished = trip is null || trip.Status == TripStatus.Finished;
+    var areAllRecipientsAcknowledged = !isTripFinished && await notificationPlanner.AllRecipientsAckedAsync(alert, cancellationToken);
+    var repeatInterval = alertPolicyResolver.For(alert.Type).RepeatInterval(settings.Timing);
 
-    var decision = alert.PlanRepeat(now, interval, o.MaxRepeats, allAcked, finished);
-    if (decision == RepeatDecision.Send) await planner.PlanAsync(alert, NotificationKind.Repeat, alert.RepeatCount, now, ct);
-    await uow.SaveChangesAsync(ct);   // AlertClosed (finished trip) → handler plans the "safe" notice in the same transaction
+    var repeatDecision = alert.PlanRepeat(currentTime, repeatInterval, settings.MaxRepeats, areAllRecipientsAcknowledged, isTripFinished);
+    if (repeatDecision == RepeatDecision.Send) await notificationPlanner.PlanAsync(alert, NotificationKind.Repeat, alert.RepeatCount, currentTime, cancellationToken);
+    await unitOfWork.SaveChangesAsync(cancellationToken);   // AlertClosed (finished trip) → handler plans the "safe" notice in the same transaction
   }
 }

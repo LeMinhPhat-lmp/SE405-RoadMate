@@ -6,24 +6,24 @@ using RoadMate.Domain.Common;
 namespace RoadMate.Application.Notifications;
 
 /// <summary>Best-effort push to app users (owner reminders, group events). Never throws: a failed push must not break the caller.</summary>
-public class PushNotifier(IUserRepository users, IEnumerable<INotificationChannel> channels, ILogger<PushNotifier> log) : IPushNotifier
+public class PushNotifier(IUserRepository userRepository, IEnumerable<INotificationChannel> notificationChannels, ILogger<PushNotifier> logger) : IPushNotifier
 {
-  public async Task<int> NotifyUsersAsync(IReadOnlyCollection<Guid> userIds, PushContent content, CancellationToken ct = default)
+  public async Task<int> NotifyUsersAsync(IReadOnlyCollection<Guid> userIds, PushContent pushContent, CancellationToken cancellationToken = default)
   {
     if (userIds.Count == 0) return 0;
-    var tokens = await users.GetFcmTokensAsync(userIds, ct);
-    var sent = 0;
-    foreach (var token in tokens.Values)
-      if ((await NotifyTokenAsync(token, content, ct)).IsSuccess) sent++;
-    if (sent < userIds.Count) log.LogDebug("Push: {Sent}/{Total} người nhận (thiếu FCM token hoặc gửi lỗi)", sent, userIds.Count);
-    return sent;
+    var fcmTokensByUserId = await userRepository.GetFcmTokensAsync(userIds, cancellationToken);
+    var sentNotificationCount = 0;
+    foreach (var fcmToken in fcmTokensByUserId.Values)
+      if ((await NotifyTokenAsync(fcmToken, pushContent, cancellationToken)).IsSuccess) sentNotificationCount++;
+    if (sentNotificationCount < userIds.Count) logger.LogDebug("Push: {Sent}/{Total} người nhận (thiếu FCM token hoặc gửi lỗi)", sentNotificationCount, userIds.Count);
+    return sentNotificationCount;
   }
 
-  public async Task<Result<string>> NotifyTokenAsync(string token, PushContent content, CancellationToken ct = default)
+  public async Task<Result<string>> NotifyTokenAsync(string fcmToken, PushContent pushContent, CancellationToken cancellationToken = default)
   {
-    var channel = channels.FirstOrDefault(c => c.Channel == DeliveryChannel.Push);
-    if (channel is null) return Error.NotConfigured("PUSH_NOT_CONFIGURED", "Chưa cấu hình kênh push.");
-    try { return await channel.SendAsync(new NotificationMessage(token, content.Title, content.Body, content.Data), ct); }
-    catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "Push lỗi không mong đợi"); return Error.External("PUSH_FAILED", "Gửi push lỗi."); }
+    var pushChannel = notificationChannels.FirstOrDefault(channel => channel.Channel == DeliveryChannel.Push);
+    if (pushChannel is null) return Error.NotConfigured("PUSH_NOT_CONFIGURED", "Chưa cấu hình kênh push.");
+    try { return await pushChannel.SendAsync(new NotificationMessage(fcmToken, pushContent.Title, pushContent.Body, pushContent.Data), cancellationToken); }
+    catch (Exception exception) when (exception is not OperationCanceledException) { logger.LogWarning(exception, "Push lỗi không mong đợi"); return Error.External("PUSH_FAILED", "Gửi push lỗi."); }
   }
 }

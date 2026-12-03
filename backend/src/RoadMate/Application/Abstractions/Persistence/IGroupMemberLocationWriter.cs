@@ -7,5 +7,5 @@ namespace RoadMate.Application.Abstractions.Persistence;
 /// <summary>Set-based "overwrite my last position" (heartbeat hot path; no aggregate load).</summary>
 public interface IGroupMemberLocationWriter
 {
-  Task UpdateAsync(Guid groupId, Guid userId, GeoPoint at, int? battery, DateTimeOffset now, CancellationToken ct = default);
+  Task UpdateAsync(Guid groupId, Guid userId, GeoPoint location, int? batteryLevel, DateTimeOffset reportedAt, CancellationToken cancellationToken = default);
 }

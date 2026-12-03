@@ -3,33 +3,33 @@ using RoadMate.Domain.Common;
 
 namespace RoadMate.Infrastructure.Notifications;
 
-public class FcmPushSender(ILogger<FcmPushSender> log) : IPushProvider
+public class FcmPushSender(ILogger<FcmPushSender> logger) : IPushProvider
 {
   /// <summary>Notification channel khai báo ở app Flutter (độ ưu tiên cao, âm khẩn cấp). Chỉ dùng cho push cảnh báo.</summary>
   public const string EmergencyChannelId = "roadmate_emergency";
 
-  public async Task<Result<string>> SendAsync(string fcmToken, string title, string body, IDictionary<string, string>? data = null, CancellationToken ct = default)
+  public async Task<Result<string>> SendAsync(string fcmToken, string title, string body, IDictionary<string, string>? payloadData = null, CancellationToken cancellationToken = default)
   {
-    var isAlert = data is not null && data.TryGetValue("type", out var type) && type == "alert";
+    var isAlert = payloadData is not null && payloadData.TryGetValue("type", out var notificationType) && notificationType == "alert";
     try
     {
-      var msg = new Message
+      var message = new Message
       {
         Token = fcmToken,
         Notification = new Notification { Title = title, Body = body },
-        Data = data is null ? null : new Dictionary<string, string>(data),
+        Data = payloadData is null ? null : new Dictionary<string, string>(payloadData),
         Android = new AndroidConfig
         {
           Priority = Priority.High,
           Notification = isAlert ? new AndroidNotification { ChannelId = EmergencyChannelId } : null
         }
       };
-      return await FirebaseMessaging.DefaultInstance.SendAsync(msg, ct);
+      return await FirebaseMessaging.DefaultInstance.SendAsync(message, cancellationToken);
     }
-    catch (FirebaseMessagingException ex)
+    catch (FirebaseMessagingException exception)
     {
-      log.LogWarning("FCM từ chối push: {ErrorCode}/{MessagingErrorCode}", ex.ErrorCode, ex.MessagingErrorCode);
-      return Error.External("PUSH_FAILED", $"FCM: {ex.MessagingErrorCode?.ToString() ?? ex.ErrorCode.ToString()}");
+      logger.LogWarning("FCM từ chối push: {ErrorCode}/{MessagingErrorCode}", exception.ErrorCode, exception.MessagingErrorCode);
+      return Error.External("PUSH_FAILED", $"FCM: {exception.MessagingErrorCode?.ToString() ?? exception.ErrorCode.ToString()}");
     }
   }
 }

@@ -14,7 +14,7 @@ public sealed class TripUpsertRequestValidator : AbstractValidator<TripUpsertReq
 
   public TripUpsertRequestValidator()
   {
-    RuleFor(x => x.Title)
+    RuleFor(request => request.Title)
       .Cascade(CascadeMode.Stop)
       .NotEmpty()
         .WithErrorCode("INVALID_TITLE")
@@ -23,24 +23,24 @@ public sealed class TripUpsertRequestValidator : AbstractValidator<TripUpsertReq
         .WithErrorCode("INVALID_TITLE")
         .WithMessage("Tên chuyến bắt buộc (≤200 ký tự).");
 
-    RuleFor(x => x.Origin)
-      .Must(o => o is not null && GeoPoint.Create(o.Lat, o.Lng).IsSuccess)
+    RuleFor(request => request.Origin)
+      .Must(origin => origin is not null && GeoPoint.Create(origin.Lat, origin.Lng).IsSuccess)
       .WithError(Errors.InvalidLocation);
 
-    RuleFor(x => x.Destination)
-      .Must(d => d is not null && GeoPoint.Create(d.Lat, d.Lng).IsSuccess)
+    RuleFor(request => request.Destination)
+      .Must(destination => destination is not null && GeoPoint.Create(destination.Lat, destination.Lng).IsSuccess)
       .WithError(Errors.InvalidLocation);
 
-    RuleFor(x => x.Waypoints)
-      .Must(w => w is null || w.Count <= Errors.MaxWaypoints)
+    RuleFor(request => request.Waypoints)
+      .Must(waypoints => waypoints is null || waypoints.Count <= Errors.MaxWaypoints)
       .WithError(Errors.TooManyWaypoints);
 
-    RuleForEach(x => x.Waypoints)
-      .Must(w => w is not null && GeoPoint.Create(w.Lat, w.Lng).IsSuccess)
+    RuleForEach(request => request.Waypoints)
+      .Must(waypoint => waypoint is not null && GeoPoint.Create(waypoint.Lat, waypoint.Lng).IsSuccess)
       .WithError(Errors.InvalidLocation)
-      .When(x => x.Waypoints is not null);
+      .When(request => request.Waypoints is not null);
 
-    RuleFor(x => x.CrashSensitivity).ValidCrashSensitivity();
-    RuleFor(x => x.IdleMinutes).ValidIdleMinutes();
+    RuleFor(request => request.CrashSensitivity).ValidCrashSensitivity();
+    RuleFor(request => request.IdleMinutes).ValidIdleMinutes();
   }
 }

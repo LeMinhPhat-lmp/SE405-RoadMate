@@ -6,5 +6,5 @@ namespace RoadMate.Application.Abstractions.Messaging;
 
 public interface IDomainEventDispatcher
 {
-  Task DispatchAsync(IReadOnlyCollection<IDomainEvent> events, CancellationToken ct);
+  Task DispatchAsync(IReadOnlyCollection<IDomainEvent> domainEvents, CancellationToken cancellationToken);
 }

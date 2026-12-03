@@ -9,5 +9,5 @@ public interface INotificationChannel
 {
   DeliveryChannel Channel { get; }
   /// <summary>Returns the provider message id.</summary>
-  Task<Result<string>> SendAsync(NotificationMessage message, CancellationToken ct);
+  Task<Result<string>> SendAsync(NotificationMessage notificationMessage, CancellationToken cancellationToken);
 }

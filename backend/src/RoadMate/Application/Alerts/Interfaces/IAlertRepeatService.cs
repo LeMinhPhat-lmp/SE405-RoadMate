@@ -8,5 +8,5 @@ namespace RoadMate.Application.Alerts.Interfaces;
 
 public interface IAlertRepeatService
 {
-  Task RepeatAsync(Guid alertId, CancellationToken ct);
+  Task RepeatAsync(Guid alertId, CancellationToken cancellationToken);
 }

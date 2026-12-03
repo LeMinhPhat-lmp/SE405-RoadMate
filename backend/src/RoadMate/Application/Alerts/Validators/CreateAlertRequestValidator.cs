@@ -12,18 +12,18 @@ public sealed class CreateAlertRequestValidator : AbstractValidator<CreateAlertR
 {
   public CreateAlertRequestValidator()
   {
-    RuleFor(x => x.ClientId)
+    RuleFor(request => request.ClientId)
       .Cascade(CascadeMode.Stop)
       .NotEmpty().WithError(Errors.InvalidClientId)
       .MaximumLength(ClientRequestId.MaxLength).WithError(Errors.InvalidClientId);
 
-    RuleFor(x => x.Type)
-      .Must(t => EnumWire.TryParse<AlertType>(t, out _))
+    RuleFor(request => request.Type)
+      .Must(alertTypeValue => EnumWire.TryParse<AlertType>(alertTypeValue, out _))
       .WithErrorCode("INVALID_TYPE")
       .WithMessage($"type phải thuộc: {EnumWire.JoinWire<AlertType>()}.");
 
-    RuleFor(x => x)
-      .Must(r => GeoPoint.Create(r.Lat, r.Lng).IsSuccess)
+    RuleFor(request => request)
+      .Must(request => GeoPoint.Create(request.Lat, request.Lng).IsSuccess)
       .OverridePropertyName("Location")
       .WithError(Errors.InvalidLocation);
   }

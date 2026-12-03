@@ -5,16 +5,16 @@ using RoadMate.Domain.Groups;
 
 namespace RoadMate.Infrastructure.Persistence.Repositories;
 
-public class GroupRepository(AppDbContext db, ICurrentUser user, TimeProvider clock) : SoftDeleteRepositoryBase<Group>(db, user, clock), IGroupRepository
+public class GroupRepository(AppDbContext dbContext, ICurrentUser currentUser, TimeProvider timeProvider) : SoftDeleteRepositoryBase<Group>(dbContext, currentUser, timeProvider), IGroupRepository
 {
-  public Task<Group?> GetWithMembersAsync(Guid id, CancellationToken ct = default) =>
-    Set.Include(g => g.Members).ThenInclude(m => m.User).AsSplitQuery().FirstOrDefaultAsync(g => g.Id == id, ct);
+  public Task<Group?> GetWithMembersAsync(Guid groupId, CancellationToken cancellationToken = default) =>
+    Set.Include(group => group.Members).ThenInclude(groupMember => groupMember.User).AsSplitQuery().FirstOrDefaultAsync(group => group.Id == groupId, cancellationToken);
 
-  public Task<Group?> GetByCodeAsync(string code, CancellationToken ct = default) =>
-    Set.Include(g => g.Members).ThenInclude(m => m.User).AsSplitQuery().FirstOrDefaultAsync(g => g.Code == code, ct);
+  public Task<Group?> GetByCodeAsync(string groupCode, CancellationToken cancellationToken = default) =>
+    Set.Include(group => group.Members).ThenInclude(groupMember => groupMember.User).AsSplitQuery().FirstOrDefaultAsync(group => group.Code == groupCode, cancellationToken);
 
-  public Task<bool> CodeExistsAsync(string code, CancellationToken ct = default) => Set.AnyAsync(g => g.Code == code, ct);
+  public Task<bool> CodeExistsAsync(string groupCode, CancellationToken cancellationToken = default) => Set.AnyAsync(group => group.Code == groupCode, cancellationToken);
 
-  public async Task<IReadOnlyList<Group>> ListRidingAsync(CancellationToken ct = default) =>
-    await Set.Include(g => g.Members).ThenInclude(m => m.User).AsSplitQuery().Where(g => g.Status == GroupStatus.Riding).ToListAsync(ct);
+  public async Task<IReadOnlyList<Group>> ListRidingAsync(CancellationToken cancellationToken = default) =>
+    await Set.Include(group => group.Members).ThenInclude(groupMember => groupMember.User).AsSplitQuery().Where(group => group.Status == GroupStatus.Riding).ToListAsync(cancellationToken);
 }

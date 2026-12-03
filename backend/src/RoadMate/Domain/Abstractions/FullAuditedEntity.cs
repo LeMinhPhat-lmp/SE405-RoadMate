@@ -7,6 +7,6 @@ public abstract class FullAuditedEntity : AuditableEntity, ISoftDeletableEntity
   public Guid? DeletedBy { get; private set; }
   public bool IsDeleted => DeletedAt is not null;
 
-  public void SoftDelete(Guid by, DateTimeOffset at) { DeletedAt = at; DeletedBy = by; }
+  public void SoftDelete(Guid deletedByUserId, DateTimeOffset deletedAt) { DeletedAt = deletedAt; DeletedBy = deletedByUserId; }
   public void Restore() { DeletedAt = null; DeletedBy = null; }
 }

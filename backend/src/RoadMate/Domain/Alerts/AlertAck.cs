@@ -21,11 +21,11 @@ public sealed class AlertAck : Entity
   public static AlertAck Create(Guid alertId, Guid contactId, string token, DateTimeOffset expiresAt) =>
     new() { Id = Guid.NewGuid(), AlertId = alertId, ContactId = contactId, Token = token, ExpiresAt = expiresAt };
 
-  public Result Acknowledge(DateTimeOffset now, bool alertIsOpen)
+  public Result Acknowledge(DateTimeOffset acknowledgedAt, bool isAlertOpen)
   {
     if (IsAcked) return Result.Success();                               // idempotent
-    if (now >= ExpiresAt || !alertIsOpen) return Errors.AckInvalid;
-    AckedAt = now;
+    if (acknowledgedAt >= ExpiresAt || !isAlertOpen) return Errors.AckInvalid;
+    AckedAt = acknowledgedAt;
     return Result.Success();
   }
 }

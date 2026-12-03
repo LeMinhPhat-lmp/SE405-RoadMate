@@ -1,3 +1,3 @@
 namespace RoadMate.Application.Common;
 
-public class ForeignKeyViolationException(Exception? inner = null) : Exception("Vi phạm khoá ngoại.", inner);
+public class ForeignKeyViolationException(Exception? innerException = null) : Exception("Vi phạm khoá ngoại.", innerException);

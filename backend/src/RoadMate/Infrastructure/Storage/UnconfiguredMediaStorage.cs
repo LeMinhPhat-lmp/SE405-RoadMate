@@ -9,7 +9,7 @@ public class UnconfiguredMediaStorage : IMediaStorage
   public static readonly Error NotConfigured = Error.NotConfigured("STORAGE_NOT_CONFIGURED",
     "Chưa cấu hình Firebase Storage (Firebase:CredentialPath trỏ tới service account hợp lệ và Storage:Bucket).");
 
-  public Result<SignedUpload> CreateUploadUrl(string objectPath, string contentType, long maxBytes) => NotConfigured;
+  public Result<SignedUpload> CreateUploadUrl(string objectPath, string contentType, long maximumBytes) => NotConfigured;
   public Result<SignedUrl> CreateDownloadUrl(string objectPath) => NotConfigured;
-  public Task<Result<StoredObject>> GetObjectAsync(string objectPath, CancellationToken ct) => Task.FromResult<Result<StoredObject>>(NotConfigured);
+  public Task<Result<StoredObject>> GetObjectAsync(string objectPath, CancellationToken cancellationToken) => Task.FromResult<Result<StoredObject>>(NotConfigured);
 }

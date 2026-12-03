@@ -11,34 +11,34 @@ namespace RoadMate.Api.ErrorHandling;
 /// Trả ProblemDetails thống nhất, KHÔNG lộ stack trace/chi tiết nội bộ ra client (trừ môi trường Development),
 /// và ghi log đầy đủ (exception + traceId + correlationId nằm sẵn trong LogContext).
 /// </summary>
-public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log, IHostEnvironment env) : IExceptionHandler
+public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger, IHostEnvironment hostEnvironment) : IExceptionHandler
 {
   /// <summary>Nginx dùng 499 cho "client đóng kết nối trước khi server trả lời".</summary>
   private const int ClientClosedRequest = 499;
 
-  public async ValueTask<bool> TryHandleAsync(HttpContext http, Exception ex, CancellationToken ct)
+  public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
   {
-    if (ex is OperationCanceledException && http.RequestAborted.IsCancellationRequested)
+    if (exception is OperationCanceledException && httpContext.RequestAborted.IsCancellationRequested)
     {
-      log.LogInformation("Client huỷ request {Method} {Path}", http.Request.Method, http.Request.Path);
-      http.Response.StatusCode = ClientClosedRequest;
+      logger.LogInformation("Client huỷ request {Method} {Path}", httpContext.Request.Method, httpContext.Request.Path);
+      httpContext.Response.StatusCode = ClientClosedRequest;
       return true;
     }
 
-    var error = Map(ex);
-    var status = error.Type.ToStatusCode();
-    if (status >= 500) log.LogError(ex, "Lỗi không xử lý được ở {Method} {Path} -> {Status} {Code}", http.Request.Method, http.Request.Path, status, error.Code);
-    else log.LogWarning(ex, "Request bị từ chối do exception ở {Method} {Path} -> {Status} {Code}", http.Request.Method, http.Request.Path, status, error.Code);
+    var mappedError = Map(exception);
+    var statusCode = mappedError.Type.ToStatusCode();
+    if (statusCode >= 500) logger.LogError(exception, "Lỗi không xử lý được ở {Method} {Path} -> {Status} {Code}", httpContext.Request.Method, httpContext.Request.Path, statusCode, mappedError.Code);
+    else logger.LogWarning(exception, "Request bị từ chối do exception ở {Method} {Path} -> {Status} {Code}", httpContext.Request.Method, httpContext.Request.Path, statusCode, mappedError.Code);
 
-    var pd = ProblemFactory.Create(http, status, error.Code, error.Message);
-    if (env.IsDevelopment()) pd.Extensions["exception"] = $"{ex.GetType().Name}: {ex.Message}";
+    var problemDetails = ProblemFactory.Create(httpContext, statusCode, mappedError.Code, mappedError.Message);
+    if (hostEnvironment.IsDevelopment()) problemDetails.Extensions["exception"] = $"{exception.GetType().Name}: {exception.Message}";
 
-    http.Response.StatusCode = status;
-    await http.Response.WriteAsJsonAsync(pd, options: null, contentType: "application/problem+json", cancellationToken: ct);
+    httpContext.Response.StatusCode = statusCode;
+    await httpContext.Response.WriteAsJsonAsync(problemDetails, options: null, contentType: "application/problem+json", cancellationToken: cancellationToken);
     return true;
   }
 
-  private static Error Map(Exception ex) => ex switch
+  private static Error Map(Exception exception) => exception switch
   {
     UnauthorizedAccessException => Error.Unauthorized("UNAUTHORIZED", "Bạn chưa đăng nhập hoặc phiên đăng nhập không hợp lệ."),
     BadHttpRequestException or JsonException => Error.Validation("BAD_REQUEST", "Dữ liệu gửi lên không đúng định dạng."),

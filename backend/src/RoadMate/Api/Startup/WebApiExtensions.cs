@@ -15,53 +15,53 @@ public static class WebApiExtensions
   public const int MapsPermitPerMinute = 120;
   public const int PublicPermitPerMinute = 60;
 
-  public static IServiceCollection AddWebApi(this IServiceCollection services, IConfiguration cfg, IHostEnvironment env)
+  public static IServiceCollection AddWebApi(this IServiceCollection services, IConfiguration configuration, IHostEnvironment hostEnvironment)
   {
-    services.AddControllers(o => { o.Filters.Add<SyncedUserFilter>(); o.Filters.Add<ValidationFilter>(); })
-      .AddJsonOptions(o => o.JsonSerializerOptions.Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping);
+    services.AddControllers(mvcOptions => { mvcOptions.Filters.Add<SyncedUserFilter>(); mvcOptions.Filters.Add<ValidationFilter>(); })
+      .AddJsonOptions(jsonOptions => jsonOptions.JsonSerializerOptions.Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping);
     services.AddExceptionHandler<GlobalExceptionHandler>();
-    services.AddProblemDetails(o => o.CustomizeProblemDetails = ctx =>
+    services.AddProblemDetails(problemDetailsOptions => problemDetailsOptions.CustomizeProblemDetails = problemDetailsContext =>
     {
       // Áp dụng cho ProblemDetails do framework tự sinh (404 không có route, 401/403, 415…).
-      var http = ctx.HttpContext;
-      ctx.ProblemDetails.Extensions["traceId"] = System.Diagnostics.Activity.Current?.TraceId.ToString() ?? http.TraceIdentifier;
-      if (http.Items.TryGetValue(CorrelationKeys.ItemKey, out var id)) ctx.ProblemDetails.Extensions["correlationId"] = id;
+      var httpContext = problemDetailsContext.HttpContext;
+      problemDetailsContext.ProblemDetails.Extensions["traceId"] = System.Diagnostics.Activity.Current?.TraceId.ToString() ?? httpContext.TraceIdentifier;
+      if (httpContext.Items.TryGetValue(CorrelationKeys.ItemKey, out var correlationId)) problemDetailsContext.ProblemDetails.Extensions["correlationId"] = correlationId;
     });
-    services.AddAppCors(cfg, env);
+    services.AddAppCors(configuration, hostEnvironment);
     services.AddAppRateLimiter();
-    services.AddForwardedHeadersIfEnabled(cfg);
+    services.AddForwardedHeadersIfEnabled(configuration);
     return services;
   }
 
   /// <summary>CORS: chỉ các origin trong Cors:AllowedOrigins (vd trang theo dõi của người thân). Dev mà chưa khai báo thì mở hết.</summary>
-  private static void AddAppCors(this IServiceCollection services, IConfiguration cfg, IHostEnvironment env)
+  private static void AddAppCors(this IServiceCollection services, IConfiguration configuration, IHostEnvironment hostEnvironment)
   {
-    var origins = cfg.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
-    services.AddCors(o => o.AddDefaultPolicy(p =>
+    var allowedOrigins = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+    services.AddCors(corsOptions => corsOptions.AddDefaultPolicy(policyBuilder =>
     {
-      if (origins.Length > 0) p.WithOrigins(origins);
-      else if (env.IsDevelopment()) p.AllowAnyOrigin();
-      p.AllowAnyHeader().AllowAnyMethod().WithExposedHeaders(CorrelationKeys.HeaderName);
+      if (allowedOrigins.Length > 0) policyBuilder.WithOrigins(allowedOrigins);
+      else if (hostEnvironment.IsDevelopment()) policyBuilder.AllowAnyOrigin();
+      policyBuilder.AllowAnyHeader().AllowAnyMethod().WithExposedHeaders(CorrelationKeys.HeaderName);
     }));
   }
 
-  private static void AddAppRateLimiter(this IServiceCollection services) => services.AddRateLimiter(o =>
+  private static void AddAppRateLimiter(this IServiceCollection services) => services.AddRateLimiter(rateLimiterOptions =>
   {
-    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    o.OnRejected = async (ctx, ct) =>
+    rateLimiterOptions.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    rateLimiterOptions.OnRejected = async (rejectedContext, cancellationToken) =>
     {
-      var http = ctx.HttpContext;
-      if (ctx.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)) http.Response.Headers.RetryAfter = ((int)retryAfter.TotalSeconds).ToString();
-      var pd = ProblemFactory.Create(http, StatusCodes.Status429TooManyRequests, "TOO_MANY_REQUESTS", "Bạn gửi quá nhiều yêu cầu, hãy thử lại sau.");
-      http.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-      await http.Response.WriteAsJsonAsync(pd, options: null, contentType: "application/problem+json", cancellationToken: ct);
+      var httpContext = rejectedContext.HttpContext;
+      if (rejectedContext.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)) httpContext.Response.Headers.RetryAfter = ((int)retryAfter.TotalSeconds).ToString();
+      var problemDetails = ProblemFactory.Create(httpContext, StatusCodes.Status429TooManyRequests, "TOO_MANY_REQUESTS", "Bạn gửi quá nhiều yêu cầu, hãy thử lại sau.");
+      httpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+      await httpContext.Response.WriteAsJsonAsync(problemDetails, options: null, contentType: "application/problem+json", cancellationToken: cancellationToken);
     };
-    o.AddPolicy("public", ctx => RateLimitPartition.GetFixedWindowLimiter(
-      ctx.Connection.RemoteIpAddress?.ToString() ?? "anon",
+    rateLimiterOptions.AddPolicy("public", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+      httpContext.Connection.RemoteIpAddress?.ToString() ?? "anon",
       _ => new FixedWindowRateLimiterOptions { PermitLimit = PublicPermitPerMinute, Window = TimeSpan.FromMinutes(1) }));
     // UseRateLimiter chạy TRƯỚC UseAuthentication nên chưa có ctx.User: phân vùng theo hash của token (hoặc X-Dev-Uid khi dev), thiếu thì theo IP.
-    o.AddPolicy("maps", ctx => RateLimitPartition.GetFixedWindowLimiter(
-      MapsPartitionKey(ctx),
+    rateLimiterOptions.AddPolicy("maps", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+      MapsPartitionKey(httpContext),
       _ => new FixedWindowRateLimiterOptions { PermitLimit = MapsPermitPerMinute, Window = TimeSpan.FromMinutes(1) }));
   });
 
@@ -69,22 +69,22 @@ public static class WebApiExtensions
   /// ForwardedHeaders:Enabled=true khi chạy sau reverse proxy (Caddy/Nginx) để RemoteIpAddress là IP thật của client
   /// (rate limit theo IP và log đúng). Chỉ bật khi API KHÔNG mở thẳng ra Internet, vì sẽ tin header X-Forwarded-* từ mọi nguồn.
   /// </summary>
-  private static void AddForwardedHeadersIfEnabled(this IServiceCollection services, IConfiguration cfg)
+  private static void AddForwardedHeadersIfEnabled(this IServiceCollection services, IConfiguration configuration)
   {
-    if (!cfg.GetValue<bool>("ForwardedHeaders:Enabled")) return;
-    services.Configure<ForwardedHeadersOptions>(o =>
+    if (!configuration.GetValue<bool>("ForwardedHeaders:Enabled")) return;
+    services.Configure<ForwardedHeadersOptions>(forwardedHeadersOptions =>
     {
-      o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-      o.KnownIPNetworks.Clear();
-      o.KnownProxies.Clear();
+      forwardedHeadersOptions.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+      forwardedHeadersOptions.KnownIPNetworks.Clear();
+      forwardedHeadersOptions.KnownProxies.Clear();
     });
   }
 
-  private static string MapsPartitionKey(HttpContext ctx)
+  private static string MapsPartitionKey(HttpContext httpContext)
   {
-    var raw = ctx.Request.Headers.Authorization.ToString();
-    if (string.IsNullOrEmpty(raw)) raw = ctx.Request.Headers["X-Dev-Uid"].ToString();
-    if (string.IsNullOrEmpty(raw)) return "ip:" + (ctx.Connection.RemoteIpAddress?.ToString() ?? "anon");
-    return "u:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)))[..16];
+    var identityHeader = httpContext.Request.Headers.Authorization.ToString();
+    if (string.IsNullOrEmpty(identityHeader)) identityHeader = httpContext.Request.Headers["X-Dev-Uid"].ToString();
+    if (string.IsNullOrEmpty(identityHeader)) return "ip:" + (httpContext.Connection.RemoteIpAddress?.ToString() ?? "anon");
+    return "u:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identityHeader)))[..16];
   }
 }

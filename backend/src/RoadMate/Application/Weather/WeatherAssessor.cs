@@ -10,22 +10,22 @@ public static class WeatherAssessor
   /// Cảnh báo thời tiết xấu trong <see cref="WeatherOptions.LookaheadHours"/> giờ tới (gồm cả hiện tại): mưa to, gió giật mạnh, giông.
   /// Mỗi loại chỉ báo một lần, ở thời điểm sớm nhất.
   /// </summary>
-  public static List<WeatherWarningResponse> Assess(WeatherForecast f, WeatherOptions o, DateTime now)
+  public static List<WeatherWarningResponse> Assess(WeatherForecast weatherForecast, WeatherOptions weatherOptions, DateTime currentUtcTime)
   {
-    var warnings = new Dictionary<string, WeatherWarningResponse>();
-    void Add(string code, string message, DateTime at) => warnings.TryAdd(code, new WeatherWarningResponse(code, message, at));
+    var warningsByCode = new Dictionary<string, WeatherWarningResponse>();
+    void Add(string warningCode, string message, DateTime occurredAt) => warningsByCode.TryAdd(warningCode, new WeatherWarningResponse(warningCode, message, occurredAt));
 
-    Check(f.Current.Time, f.Current.PrecipitationMm, f.Current.GustKmh, f.Current.WeatherCode);
-    var from = new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0, DateTimeKind.Utc);
-    foreach (var h in f.Hourly.Where(h => h.Time >= from && h.Time <= now.AddHours(o.LookaheadHours)))
-      Check(h.Time, h.PrecipitationMm, h.GustKmh, h.WeatherCode);
-    return warnings.Values.OrderBy(w => w.At).ToList();
+    Check(weatherForecast.Current.Time, weatherForecast.Current.PrecipitationMm, weatherForecast.Current.GustKmh, weatherForecast.Current.WeatherCode);
+    var currentHourStart = new DateTime(currentUtcTime.Year, currentUtcTime.Month, currentUtcTime.Day, currentUtcTime.Hour, 0, 0, DateTimeKind.Utc);
+    foreach (var hourlyEntry in weatherForecast.Hourly.Where(entry => entry.Time >= currentHourStart && entry.Time <= currentUtcTime.AddHours(weatherOptions.LookaheadHours)))
+      Check(hourlyEntry.Time, hourlyEntry.PrecipitationMm, hourlyEntry.GustKmh, hourlyEntry.WeatherCode);
+    return warningsByCode.Values.OrderBy(warning => warning.At).ToList();
 
-    void Check(DateTime at, double rainMm, double gustKmh, int code)
+    void Check(DateTime forecastTime, double precipitationMillimeters, double windGustKilometersPerHour, int weatherCode)
     {
-      if (rainMm >= o.HeavyRainMmPerHour) Add(HeavyRain, $"Mưa to khoảng {rainMm:0.#} mm/giờ", at);
-      if (gustKmh >= o.StrongGustKmh) Add(StrongWind, $"Gió giật mạnh khoảng {gustKmh:0} km/h", at);
-      if (WeatherCodes.IsThunderstorm(code)) Add(Thunderstorm, $"Dự báo {WeatherCodes.Describe(code).ToLowerInvariant()}", at);
+      if (precipitationMillimeters >= weatherOptions.HeavyRainMmPerHour) Add(HeavyRain, $"Mưa to khoảng {precipitationMillimeters:0.#} mm/giờ", forecastTime);
+      if (windGustKilometersPerHour >= weatherOptions.StrongGustKmh) Add(StrongWind, $"Gió giật mạnh khoảng {windGustKilometersPerHour:0} km/h", forecastTime);
+      if (WeatherCodes.IsThunderstorm(weatherCode)) Add(Thunderstorm, $"Dự báo {WeatherCodes.Describe(weatherCode).ToLowerInvariant()}", forecastTime);
     }
   }
 }

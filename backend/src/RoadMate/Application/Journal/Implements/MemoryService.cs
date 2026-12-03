@@ -11,56 +11,56 @@ using RoadMate.Domain.Trips;
 
 namespace RoadMate.Application.Journal.Implements;
 
-public class MemoryService(ITripRepository trips, IMemoryRepository memories, IMediaReferenceChecker media, IUnitOfWork uow, IMediaStorage storage,
-  TimeProvider clock, ILogger<MemoryService> log) : IMemoryService
+public class MemoryService(ITripRepository tripRepository, IMemoryRepository memoryRepository, IMediaReferenceChecker mediaReferenceChecker, IUnitOfWork unitOfWork, IMediaStorage mediaStorage,
+  TimeProvider timeProvider, ILogger<MemoryService> logger) : IMemoryService
 {
-  public async Task<Result<List<MemoryResponse>>> ListAsync(Guid userId, Guid tripId, CancellationToken ct)
+  public async Task<Result<List<MemoryResponse>>> ListAsync(Guid userId, Guid tripId, CancellationToken cancellationToken)
   {
-    if (await trips.GetOwnedAsync(tripId, userId, ct) is null) return Errors.TripNotFound;
-    return (await memories.ListByTripAsync(tripId, ct)).Select(m => m.ToDto(storage)).ToList();
+    if (await tripRepository.GetOwnedAsync(tripId, userId, cancellationToken) is null) return Errors.TripNotFound;
+    return (await memoryRepository.ListByTripAsync(tripId, cancellationToken)).Select(memory => memory.ToDto(mediaStorage)).ToList();
   }
 
-  public async Task<Result<CursorPageResponse<MemoryResponse>>> ListPageAsync(Guid userId, Guid tripId, string? cursor, int? limit, CancellationToken ct)
+  public async Task<Result<CursorPageResponse<MemoryResponse>>> ListPageAsync(Guid userId, Guid tripId, string? cursor, int? limit, CancellationToken cancellationToken)
   {
-    if (!CursorPosition.TryDecode(cursor, out var after)) return CursorPagination.InvalidCursor;
-    if (await trips.GetOwnedAsync(tripId, userId, ct) is null) return Errors.TripNotFound;
-    var page = await memories.ListByTripPageAsync(tripId, after, CursorPagination.NormalizeLimit(limit), ct);
-    return new CursorPageResponse<MemoryResponse>(page.Items.Select(m => m.ToDto(storage)).ToList(), page.NextCursor, page.HasMore);
+    if (!CursorPosition.TryDecode(cursor, out var cursorPosition)) return CursorPagination.InvalidCursor;
+    if (await tripRepository.GetOwnedAsync(tripId, userId, cancellationToken) is null) return Errors.TripNotFound;
+    var memoryPage = await memoryRepository.ListByTripPageAsync(tripId, cursorPosition, CursorPagination.NormalizeLimit(limit), cancellationToken);
+    return new CursorPageResponse<MemoryResponse>(memoryPage.Items.Select(memory => memory.ToDto(mediaStorage)).ToList(), memoryPage.NextCursor, memoryPage.HasMore);
   }
 
-  public async Task<Result<MemoryResponse>> AddAsync(Guid userId, Guid tripId, MemoryRequest req, CancellationToken ct)
+  public async Task<Result<MemoryResponse>> AddAsync(Guid userId, Guid tripId, MemoryRequest request, CancellationToken cancellationToken)
   {
-    if (await trips.GetOwnedAsync(tripId, userId, ct) is null) return Errors.TripNotFound;
-    var draft = req.ToDraft();
-    var created = Memory.Create(tripId, draft, clock.GetUtcNow());
-    if (created.IsFailure) return created.Error;
-    var checkedMedia = await media.CheckAsync(userId, tripId, draft.Type, draft.MediaPath, null, ct);
-    if (checkedMedia.IsFailure) return checkedMedia.Error;
-    await memories.AddAsync(created.Value, ct);
-    await uow.SaveChangesAsync(ct);
-    log.LogInformation("Thêm kỷ niệm {MemoryId} ({Type}) vào chuyến {TripId}", created.Value.Id, created.Value.Type, tripId);
-    return created.Value.ToDto(storage);
+    if (await tripRepository.GetOwnedAsync(tripId, userId, cancellationToken) is null) return Errors.TripNotFound;
+    var memoryDraft = request.ToDraft();
+    var createMemoryResult = Memory.Create(tripId, memoryDraft, timeProvider.GetUtcNow());
+    if (createMemoryResult.IsFailure) return createMemoryResult.Error;
+    var mediaCheckResult = await mediaReferenceChecker.CheckAsync(userId, tripId, memoryDraft.Type, memoryDraft.MediaPath, null, cancellationToken);
+    if (mediaCheckResult.IsFailure) return mediaCheckResult.Error;
+    await memoryRepository.AddAsync(createMemoryResult.Value, cancellationToken);
+    await unitOfWork.SaveChangesAsync(cancellationToken);
+    logger.LogInformation("Thêm kỷ niệm {MemoryId} ({Type}) vào chuyến {TripId}", createMemoryResult.Value.Id, createMemoryResult.Value.Type, tripId);
+    return createMemoryResult.Value.ToDto(mediaStorage);
   }
 
-  public async Task<Result<MemoryResponse>> UpdateAsync(Guid userId, Guid memoryId, MemoryRequest req, CancellationToken ct)
+  public async Task<Result<MemoryResponse>> UpdateAsync(Guid userId, Guid memoryId, MemoryRequest request, CancellationToken cancellationToken)
   {
-    var m = await memories.GetOwnedAsync(memoryId, userId, ct);
-    if (m is null) return Errors.MemoryNotFound;
-    var draft = req.ToDraft();
-    var checkedMedia = await media.CheckAsync(userId, m.TripId, draft.Type, draft.MediaPath, m.MediaPath, ct);
-    if (checkedMedia.IsFailure) return checkedMedia.Error;
-    var applied = m.ApplyChanges(draft, clock.GetUtcNow());
-    if (applied.IsFailure) return applied.Error;
-    await uow.SaveChangesAsync(ct);
-    return m.ToDto(storage);
+    var memory = await memoryRepository.GetOwnedAsync(memoryId, userId, cancellationToken);
+    if (memory is null) return Errors.MemoryNotFound;
+    var memoryDraft = request.ToDraft();
+    var mediaCheckResult = await mediaReferenceChecker.CheckAsync(userId, memory.TripId, memoryDraft.Type, memoryDraft.MediaPath, memory.MediaPath, cancellationToken);
+    if (mediaCheckResult.IsFailure) return mediaCheckResult.Error;
+    var applyResult = memory.ApplyChanges(memoryDraft, timeProvider.GetUtcNow());
+    if (applyResult.IsFailure) return applyResult.Error;
+    await unitOfWork.SaveChangesAsync(cancellationToken);
+    return memory.ToDto(mediaStorage);
   }
 
-  public async Task<Result> DeleteAsync(Guid userId, Guid memoryId, CancellationToken ct)
+  public async Task<Result> DeleteAsync(Guid userId, Guid memoryId, CancellationToken cancellationToken)
   {
-    var m = await memories.GetOwnedAsync(memoryId, userId, ct);
-    if (m is null) return Errors.MemoryNotFound;
-    memories.Delete(m);                  // soft delete; the Storage file is kept (only purged later)
-    await uow.SaveChangesAsync(ct);
+    var memory = await memoryRepository.GetOwnedAsync(memoryId, userId, cancellationToken);
+    if (memory is null) return Errors.MemoryNotFound;
+    memoryRepository.Delete(memory);                  // soft delete; the Storage file is kept (only purged later)
+    await unitOfWork.SaveChangesAsync(cancellationToken);
     return Result.Success();
   }
 }

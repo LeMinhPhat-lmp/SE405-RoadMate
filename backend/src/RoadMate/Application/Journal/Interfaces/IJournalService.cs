@@ -5,6 +5,6 @@ namespace RoadMate.Application.Journal.Interfaces;
 
 public interface IJournalService
 {
-  /// <summary>Timeline theo ngày (theo múi giờ <paramref name="tzOffsetHours"/>) gồm điểm dừng, kỷ niệm và thống kê.</summary>
-  Task<Result<JournalResponse>> GetJournalAsync(Guid userId, Guid tripId, int tzOffsetHours, CancellationToken ct);
+  /// <summary>Timeline theo ngày (theo múi giờ <paramref name="timezoneOffsetHours"/>) gồm điểm dừng, kỷ niệm và thống kê.</summary>
+  Task<Result<JournalResponse>> GetJournalAsync(Guid userId, Guid tripId, int timezoneOffsetHours, CancellationToken cancellationToken);
 }

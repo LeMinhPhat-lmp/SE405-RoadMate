@@ -7,12 +7,12 @@ using RoadMate.Domain.Events;
 namespace RoadMate.Application.Handlers;
 
 /// <summary>Data arrived again: auto-close open lost-signal alerts (resolvedBy = system) and clear the trip flag.</summary>
-public sealed class LocationReportedClosesLostSignal(IAlertRepository alerts, ITripRepository trips) : IDomainEventHandler<LocationReported>
+public sealed class LocationReportedClosesLostSignal(IAlertRepository alertRepository, ITripRepository tripRepository) : IDomainEventHandler<LocationReported>
 {
-  public async Task HandleAsync(LocationReported e, CancellationToken ct)
+  public async Task HandleAsync(LocationReported locationReportedEvent, CancellationToken cancellationToken)
   {
-    if (!e.ClearsLostSignal) return;
-    foreach (var a in await alerts.ListOpenByTripAsync(e.TripId, AlertType.LostSignal, ct)) a.Close(AlertStatus.Resolved, AlertResolver.System, e.OccurredAt);
-    (await trips.GetByIdAsync(e.TripId, trackChanges: true, ct))?.MarkSignalRestored();
+    if (!locationReportedEvent.ClearsLostSignal) return;
+    foreach (var alert in await alertRepository.ListOpenByTripAsync(locationReportedEvent.TripId, AlertType.LostSignal, cancellationToken)) alert.Close(AlertStatus.Resolved, AlertResolver.System, locationReportedEvent.OccurredAt);
+    (await tripRepository.GetByIdAsync(locationReportedEvent.TripId, shouldTrackChanges: true, cancellationToken))?.MarkSignalRestored();
   }
 }

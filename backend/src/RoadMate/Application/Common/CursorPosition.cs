@@ -8,50 +8,50 @@ public sealed record CursorPosition(DateTimeOffset SortAt, Guid Id)
 {
   public string Encode()
   {
-    var raw = $"{SortAt.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture)}:{Id:N}";
-    return Convert.ToBase64String(Encoding.UTF8.GetBytes(raw)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    var rawPayload = $"{SortAt.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture)}:{Id:N}";
+    return Convert.ToBase64String(Encoding.UTF8.GetBytes(rawPayload)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
   }
 
-  public static bool TryDecode(string? token, out CursorPosition? cursor)
+  public static bool TryDecode(string? cursorToken, out CursorPosition? cursorPosition)
   {
-    if (string.IsNullOrWhiteSpace(token))
+    if (string.IsNullOrWhiteSpace(cursorToken))
     {
-      cursor = null;
+      cursorPosition = null;
       return true;
     }
 
     try
     {
-      var s = token.Trim().Replace('-', '+').Replace('_', '/');
-      switch (s.Length % 4)
+      var base64Text = cursorToken.Trim().Replace('-', '+').Replace('_', '/');
+      switch (base64Text.Length % 4)
       {
-        case 2: s += "=="; break;
-        case 3: s += "="; break;
-        case 1: cursor = null; return false;
+        case 2: base64Text += "=="; break;
+        case 3: base64Text += "="; break;
+        case 1: cursorPosition = null; return false;
       }
 
-      var decoded = Encoding.UTF8.GetString(Convert.FromBase64String(s));
-      var sep = decoded.IndexOf(':');
-      if (sep <= 0 || sep >= decoded.Length - 1)
+      var decodedPayload = Encoding.UTF8.GetString(Convert.FromBase64String(base64Text));
+      var separatorIndex = decodedPayload.IndexOf(':');
+      if (separatorIndex <= 0 || separatorIndex >= decodedPayload.Length - 1)
       {
-        cursor = null;
+        cursorPosition = null;
         return false;
       }
 
-      if (!long.TryParse(decoded.AsSpan(0, sep), NumberStyles.Integer, CultureInfo.InvariantCulture, out var ticks) ||
-          ticks < DateTimeOffset.MinValue.Ticks || ticks > DateTimeOffset.MaxValue.Ticks ||
-          !Guid.TryParseExact(decoded.AsSpan(sep + 1), "N", out var id))
+      if (!long.TryParse(decodedPayload.AsSpan(0, separatorIndex), NumberStyles.Integer, CultureInfo.InvariantCulture, out var sortTicks) ||
+          sortTicks < DateTimeOffset.MinValue.Ticks || sortTicks > DateTimeOffset.MaxValue.Ticks ||
+          !Guid.TryParseExact(decodedPayload.AsSpan(separatorIndex + 1), "N", out var entityId))
       {
-        cursor = null;
+        cursorPosition = null;
         return false;
       }
 
-      cursor = new CursorPosition(new DateTimeOffset(ticks, TimeSpan.Zero), id);
+      cursorPosition = new CursorPosition(new DateTimeOffset(sortTicks, TimeSpan.Zero), entityId);
       return true;
     }
     catch (FormatException)
     {
-      cursor = null;
+      cursorPosition = null;
       return false;
     }
   }

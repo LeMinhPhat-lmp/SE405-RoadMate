@@ -7,26 +7,26 @@ namespace RoadMate.Application.Abstractions.Maps;
 /// <summary>Builder query string cho nhà cung cấp bản đồ: bỏ qua giá trị rỗng, luôn URL-encode, số theo invariant culture.</summary>
 public sealed class MapQuery
 {
-  private readonly List<KeyValuePair<string, string>> _items = [];
+  private readonly List<KeyValuePair<string, string>> _queryParameters = [];
 
-  public MapQuery Add(string name, string? value)
+  public MapQuery Add(string parameterName, string? value)
   {
-    if (!string.IsNullOrWhiteSpace(value)) _items.Add(new(name, value));
+    if (!string.IsNullOrWhiteSpace(value)) _queryParameters.Add(new(parameterName, value));
     return this;
   }
 
-  public MapQuery Add(string name, int value) => Add(name, value.ToString(CultureInfo.InvariantCulture));
-  public MapQuery Add(string name, bool value) => Add(name, value ? "true" : "false");
+  public MapQuery Add(string parameterName, int value) => Add(parameterName, value.ToString(CultureInfo.InvariantCulture));
+  public MapQuery Add(string parameterName, bool isEnabled) => Add(parameterName, isEnabled ? "true" : "false");
 
   /// <summary>Thêm khi điều kiện đúng (tham số tuỳ chọn chỉ gửi khi cần).</summary>
-  public MapQuery AddIf(bool condition, string name, string value) => condition ? Add(name, value) : this;
+  public MapQuery AddIf(bool shouldInclude, string parameterName, string value) => shouldInclude ? Add(parameterName, value) : this;
 
   /// <summary>Toạ độ dạng "lat,lng".</summary>
-  public MapQuery AddLatLng(string name, double lat, double lng) => Add(name, $"{lat.ToCoordinate()},{lng.ToCoordinate()}");
+  public MapQuery AddLatLng(string parameterName, double latitude, double longitude) => Add(parameterName, $"{latitude.ToCoordinate()},{longitude.ToCoordinate()}");
 
   /// <summary>Danh sách toạ độ "lat,lng" ngăn cách bằng <paramref name="separator"/> (Distance Matrix dùng '|').</summary>
-  public MapQuery AddLatLngList(string name, IEnumerable<LatLng> points, char separator) =>
-    Add(name, string.Join(separator, points.Select(p => $"{p.Lat.ToCoordinate()},{p.Lng.ToCoordinate()}")));
+  public MapQuery AddLatLngList(string parameterName, IEnumerable<LatLng> points, char separator) =>
+    Add(parameterName, string.Join(separator, points.Select(point => $"{point.Lat.ToCoordinate()},{point.Lng.ToCoordinate()}")));
 
-  public string Build() => string.Join("&", _items.Select(i => $"{Uri.EscapeDataString(i.Key)}={Uri.EscapeDataString(i.Value)}"));
+  public string Build() => string.Join("&", _queryParameters.Select(parameter => $"{Uri.EscapeDataString(parameter.Key)}={Uri.EscapeDataString(parameter.Value)}"));
 }

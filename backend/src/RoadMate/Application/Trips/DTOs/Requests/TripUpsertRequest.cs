@@ -8,5 +8,5 @@ public record TripUpsertRequest(string Title, LocationResponse Origin, LocationR
   int? IdleMinutes, string? CrashSensitivity, bool LiveShare, List<Guid>? AlertContactIds)
 {
   internal IReadOnlyList<WaypointSpec> ToSpecs() =>
-    (Waypoints ?? []).Select(w => new WaypointSpec(w.Name, RoadMate.Domain.ValueObjects.GeoPoint.Create(w.Lat, w.Lng).Value, w.PlannedStayMin)).ToList();
+    (Waypoints ?? []).Select(waypoint => new WaypointSpec(waypoint.Name, RoadMate.Domain.ValueObjects.GeoPoint.Create(waypoint.Lat, waypoint.Lng).Value, waypoint.PlannedStayMin)).ToList();
 }

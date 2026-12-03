@@ -33,7 +33,7 @@ public sealed class User : FullAuditedEntity, IAggregateRoot
   public string? FcmToken { get; private set; }
 
   public IReadOnlyCollection<EmergencyContact> Contacts => _contacts.AsReadOnly();
-  public int ActiveContactCount => _contacts.Count(c => !c.IsDeleted);
+  public int ActiveContactCount => _contacts.Count(contact => !contact.IsDeleted);
 
   public static User Create(string firebaseUid, string? email, string name)
   {
@@ -62,30 +62,30 @@ public sealed class User : FullAuditedEntity, IAggregateRoot
     }
   }
 
-  public Result UpdateProfile(ProfileUpdate u)
+  public Result UpdateProfile(ProfileUpdate profileUpdate)
   {
-    if (u.IdleMinutes is { } im && (im < 1 || im > 240))
+    if (profileUpdate.IdleMinutes is { } idleMinutes && (idleMinutes < 1 || idleMinutes > 240))
     {
       return Errors.InvalidIdle;
     }
-    if (!string.IsNullOrWhiteSpace(u.Name))
+    if (!string.IsNullOrWhiteSpace(profileUpdate.Name))
     {
-      Name = u.Name.Trim();
+      Name = profileUpdate.Name.Trim();
     }
-    if (u.AvatarUrl != null) AvatarUrl = u.AvatarUrl;
-    if (u.BloodType != null) BloodType = u.BloodType;
-    if (u.MedicalNotes != null) MedicalNotes = u.MedicalNotes;
-    if (u.VehicleType != null) VehicleType = u.VehicleType;
-    if (u.PlateNumber != null) PlateNumber = u.PlateNumber;
-    if (u.IdleMinutes is { } imVal) IdleMinutes = imVal;
-    if (u.CrashSensitivity is { } csVal) CrashSensitivity = csVal;
-    if (u.Language != null) Language = u.Language;
-    if (u.Theme != null) Theme = u.Theme;
-    if (!string.IsNullOrWhiteSpace(u.FcmToken)) FcmToken = u.FcmToken;
+    if (profileUpdate.AvatarUrl != null) AvatarUrl = profileUpdate.AvatarUrl;
+    if (profileUpdate.BloodType != null) BloodType = profileUpdate.BloodType;
+    if (profileUpdate.MedicalNotes != null) MedicalNotes = profileUpdate.MedicalNotes;
+    if (profileUpdate.VehicleType != null) VehicleType = profileUpdate.VehicleType;
+    if (profileUpdate.PlateNumber != null) PlateNumber = profileUpdate.PlateNumber;
+    if (profileUpdate.IdleMinutes is { } updatedIdleMinutes) IdleMinutes = updatedIdleMinutes;
+    if (profileUpdate.CrashSensitivity is { } updatedCrashSensitivity) CrashSensitivity = updatedCrashSensitivity;
+    if (profileUpdate.Language != null) Language = profileUpdate.Language;
+    if (profileUpdate.Theme != null) Theme = profileUpdate.Theme;
+    if (!string.IsNullOrWhiteSpace(profileUpdate.FcmToken)) FcmToken = profileUpdate.FcmToken;
     return Result.Success();
   }
 
-  public Result<EmergencyContact> AddContact(string name, PhoneNumber phone, string? relation, int? priority, Guid? linkedUserId)
+  public Result<EmergencyContact> AddContact(string name, PhoneNumber phoneNumber, string? relation, int? priority, Guid? linkedUserId)
   {
     if (string.IsNullOrWhiteSpace(name))
     {
@@ -95,20 +95,20 @@ public sealed class User : FullAuditedEntity, IAggregateRoot
     {
       return Errors.ContactLimit;
     }
-    int prio = priority.HasValue ? priority.Value : ActiveContactCount + 1;
-    var c = EmergencyContact.Create(Id, name, phone, relation, prio, linkedUserId);
-    _contacts.Add(c);
-    return c;
+    int contactPriority = priority.HasValue ? priority.Value : ActiveContactCount + 1;
+    var emergencyContact = EmergencyContact.Create(Id, name, phoneNumber, relation, contactPriority, linkedUserId);
+    _contacts.Add(emergencyContact);
+    return emergencyContact;
   }
 
-  public Result<EmergencyContact> RemoveContact(Guid contactId, Guid actor, DateTimeOffset now)
+  public Result<EmergencyContact> RemoveContact(Guid contactId, Guid actorUserId, DateTimeOffset deletedAt)
   {
-    var contact = _contacts.FirstOrDefault(c => c.Id == contactId);
-    if (contact is null)
+    var emergencyContact = _contacts.FirstOrDefault(contact => contact.Id == contactId);
+    if (emergencyContact is null)
     {
       return Errors.ContactNotFound;
     }
-    contact.SoftDelete(actor, now);
-    return contact;
+    emergencyContact.SoftDelete(actorUserId, deletedAt);
+    return emergencyContact;
   }
 }

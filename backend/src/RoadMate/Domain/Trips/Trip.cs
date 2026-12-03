@@ -50,7 +50,7 @@ public sealed class Trip : FullAuditedEntity, IAggregateRoot
   public IReadOnlyCollection<TripWaypoint> Waypoints => _waypoints.AsReadOnly();
   public IReadOnlyCollection<TripAlertRecipient> Recipients => _recipients.AsReadOnly();
 
-  public static Result<Trip> Create(Guid ownerId, TripDetails details, IReadOnlyList<WaypointSpec> waypoints, IReadOnlyCollection<Guid> recipientContactIds)
+  public static Result<Trip> Create(Guid ownerId, TripDetails details, IReadOnlyList<WaypointSpec> waypointSpecs, IReadOnlyCollection<Guid> recipientContactIds)
   {
     var trip = new Trip
     {
@@ -58,75 +58,75 @@ public sealed class Trip : FullAuditedEntity, IAggregateRoot
       OwnerId = ownerId,
       Status = TripStatus.Draft
     };
-    var dResult = trip.UpdateDetails(details);
-    if (!dResult.IsSuccess) return dResult.Error;
-    var wResult = trip.ReplaceWaypoints(waypoints);
-    if (wResult.IsFailure) return wResult.Error;
+    var detailsUpdateResult = trip.UpdateDetails(details);
+    if (!detailsUpdateResult.IsSuccess) return detailsUpdateResult.Error;
+    var waypointsUpdateResult = trip.ReplaceWaypoints(waypointSpecs);
+    if (waypointsUpdateResult.IsFailure) return waypointsUpdateResult.Error;
     trip.SetRecipients(recipientContactIds);
     return trip;
   }
 
-  public Result UpdateDetails(TripDetails d)
+  public Result UpdateDetails(TripDetails details)
   {
     if (Status > TripStatus.Draft) return Errors.TripNotDraft;
-    Title = d.Title.Trim();
-    OriginName = d.OriginName;
-    OriginLat = d.Origin.Lat;
-    OriginLng = d.Origin.Lng;
-    DestName = d.DestName;
-    DestLat = d.Destination.Lat;
-    DestLng = d.Destination.Lng;
-    PlannedPolyline = d.PlannedPolyline;
-    DistanceKm = d.DistanceKm;
-    EtaMinutes = d.EtaMinutes;
-    AvoidHighway = d.AvoidHighway;
-    AvoidToll = d.AvoidToll;
-    ExpectedReturnTime = d.ExpectedReturnTime;
-    IdleMinutes = d.IdleMinutes;
-    CrashSensitivity = d.CrashSensitivity;
-    LiveShare = d.LiveShare;
+    Title = details.Title.Trim();
+    OriginName = details.OriginName;
+    OriginLat = details.Origin.Lat;
+    OriginLng = details.Origin.Lng;
+    DestName = details.DestName;
+    DestLat = details.Destination.Lat;
+    DestLng = details.Destination.Lng;
+    PlannedPolyline = details.PlannedPolyline;
+    DistanceKm = details.DistanceKm;
+    EtaMinutes = details.EtaMinutes;
+    AvoidHighway = details.AvoidHighway;
+    AvoidToll = details.AvoidToll;
+    ExpectedReturnTime = details.ExpectedReturnTime;
+    IdleMinutes = details.IdleMinutes;
+    CrashSensitivity = details.CrashSensitivity;
+    LiveShare = details.LiveShare;
     return Result.Success();
   }
 
-  public Result ReplaceWaypoints(IReadOnlyList<WaypointSpec> specs)
+  public Result ReplaceWaypoints(IReadOnlyList<WaypointSpec> waypointSpecs)
   {
     if (Status > TripStatus.Draft) return Errors.TripNotDraft;
-    if (specs.Count > Errors.MaxWaypoints) return Errors.TooManyWaypoints;
+    if (waypointSpecs.Count > Errors.MaxWaypoints) return Errors.TooManyWaypoints;
     _waypoints.Clear();
-    for (int i = 0; i < specs.Count; i++)
+    for (int waypointIndex = 0; waypointIndex < waypointSpecs.Count; waypointIndex++)
     {
-      _waypoints.Add(TripWaypoint.Create(Id, i, specs[i]));
+      _waypoints.Add(TripWaypoint.Create(Id, waypointIndex, waypointSpecs[waypointIndex]));
     }
     return Result.Success();
   }
 
   public void SetRecipients(IReadOnlyCollection<Guid> contactIds)
   {
-    _recipients.RemoveAll(r => !contactIds.Contains(r.ContactId));
-    foreach (var id in contactIds.Distinct().Where(id => !_recipients.Any(r => r.ContactId == id)))
+    _recipients.RemoveAll(recipient => !contactIds.Contains(recipient.ContactId));
+    foreach (var contactId in contactIds.Distinct().Where(contactId => !_recipients.Any(recipient => recipient.ContactId == contactId)))
     {
-      _recipients.Add(TripAlertRecipient.Create(Id, id));
+      _recipients.Add(TripAlertRecipient.Create(Id, contactId));
     }
   }
 
-  public void SetRoute(string polyline, double? distanceKm, int? etaMinutes)
+  public void SetRoute(string polyline, double? distanceKilometers, int? estimatedArrivalMinutes)
   {
     PlannedPolyline = polyline;
-    if (distanceKm.HasValue) DistanceKm = distanceKm.Value;
-    if (etaMinutes.HasValue) EtaMinutes = etaMinutes.Value;
+    if (distanceKilometers.HasValue) DistanceKm = distanceKilometers.Value;
+    if (estimatedArrivalMinutes.HasValue) EtaMinutes = estimatedArrivalMinutes.Value;
   }
 
-  public Result Start(DateTimeOffset now, DateTimeOffset? expectedReturn = null, bool? liveShare = null)
+  public Result Start(DateTimeOffset startedAt, DateTimeOffset? expectedReturnTime = null, bool? isLiveShareEnabled = null)
   {
     if (Status > TripStatus.Draft) return Errors.TripNotDraft;
-    if (expectedReturn.HasValue)
+    if (expectedReturnTime.HasValue)
     {
-      if (expectedReturn.Value <= now) return Errors.InvalidReturnTime;
-      ExpectedReturnTime = expectedReturn.Value;
+      if (expectedReturnTime.Value <= startedAt) return Errors.InvalidReturnTime;
+      ExpectedReturnTime = expectedReturnTime.Value;
     }
-    if (liveShare.HasValue) LiveShare = liveShare.Value;
+    if (isLiveShareEnabled.HasValue) LiveShare = isLiveShareEnabled.Value;
     Status = TripStatus.Active;
-    StartTime = now;
+    StartTime = startedAt;
     if (LiveShare)
     {
       if (TrackingToken == null) TrackingToken = TokenGenerator.NewToken();
@@ -135,39 +135,39 @@ public sealed class Trip : FullAuditedEntity, IAggregateRoot
     return Result.Success();
   }
 
-  public Result Finish(DateTimeOffset now, TimeSpan linkGrace = default, TripStatisticsValues? stats = null)
+  public Result Finish(DateTimeOffset finishedAt, TimeSpan trackingLinkGracePeriod = default, TripStatisticsValues? statisticsValues = null)
   {
     if (Status != TripStatus.Active) return Errors.TripNotActive;
     Status = TripStatus.Finished;
-    EndTime = now;
+    EndTime = finishedAt;
     RestUntil = null;
     LateReturnRemindedAt = null;
     if (TrackingToken != null)
     {
-      TrackingExpiresAt = now + linkGrace;
+      TrackingExpiresAt = finishedAt + trackingLinkGracePeriod;
     }
-    if (stats != null)
+    if (statisticsValues != null)
     {
-      SetStats(stats);
+      SetStats(statisticsValues);
     }
-    AddEvent(new TripFinished(Id, OwnerId, now));
+    AddEvent(new TripFinished(Id, OwnerId, finishedAt));
     return Result.Success();
   }
 
-  public void SetStats(TripStatisticsValues values)
+  public void SetStats(TripStatisticsValues statisticsValues)
   {
     if (Stats == null)
     {
       Stats = TripStats.CreateFor(Id);
     }
-    Stats.Set(values);
+    Stats.Set(statisticsValues);
   }
 
-  public Result SetRest(int minutes, DateTimeOffset now)
+  public Result SetRest(int restDurationMinutes, DateTimeOffset currentTime)
   {
     if (Status != TripStatus.Active) return Errors.TripNotActive;
-    if (minutes < 5 || minutes > 480) return Errors.InvalidRest;
-    RestUntil = now.AddMinutes(minutes);
+    if (restDurationMinutes < 5 || restDurationMinutes > 480) return Errors.InvalidRest;
+    RestUntil = currentTime.AddMinutes(restDurationMinutes);
     return Result.Success();
   }
 
@@ -178,19 +178,19 @@ public sealed class Trip : FullAuditedEntity, IAggregateRoot
     return Result.Success();
   }
 
-  public Result ExtendExpectedReturn(DateTimeOffset newTime, DateTimeOffset now)
+  public Result ExtendExpectedReturn(DateTimeOffset newExpectedReturnTime, DateTimeOffset currentTime)
   {
     if (Status != TripStatus.Active) return Errors.TripNotActive;
-    if (newTime <= now) return Errors.InvalidReturnTime;
-    ExpectedReturnTime = newTime;
+    if (newExpectedReturnTime <= currentTime) return Errors.InvalidReturnTime;
+    ExpectedReturnTime = newExpectedReturnTime;
     LateReturnRemindedAt = null;
-    AddEvent(new ExpectedReturnExtended(Id, OwnerId, newTime));
+    AddEvent(new ExpectedReturnExtended(Id, OwnerId, newExpectedReturnTime));
     return Result.Success();
   }
 
-  public void MarkLateReturnReminded(DateTimeOffset now)
+  public void MarkLateReturnReminded(DateTimeOffset remindedAt)
   {
-    LateReturnRemindedAt = now;
+    LateReturnRemindedAt = remindedAt;
   }
 
   public Result RotateTrackingToken()
@@ -220,7 +220,7 @@ public sealed class Trip : FullAuditedEntity, IAggregateRoot
 
   public void ForceDetachGroup() => GroupId = null;
 
-  public bool ApplyLivePosition(GeoPoint at, double? speed, int? battery, bool networkOk, DateTimeOffset reportedAt, DateTimeOffset receivedAt)
+  public bool ApplyLivePosition(GeoPoint location, double? speed, int? batteryLevel, bool isNetworkAvailable, DateTimeOffset reportedAt, DateTimeOffset receivedAt)
   {
     if (Live == null) Live = TripLive.CreateFor(Id);
     if (Live.ReportedAt != default && reportedAt < Live.ReportedAt)
@@ -228,18 +228,18 @@ public sealed class Trip : FullAuditedEntity, IAggregateRoot
       Live.Refresh(receivedAt);
       return false;
     }
-    Live.Apply(at.Lat, at.Lng, speed, battery, networkOk, reportedAt, receivedAt);
-    ReportLocation(at, battery, receivedAt);
+    Live.Apply(location.Lat, location.Lng, speed, batteryLevel, isNetworkAvailable, reportedAt, receivedAt);
+    ReportLocation(location, batteryLevel, receivedAt);
     return true;
   }
 
-  public void ReportLocation(GeoPoint at, int? battery, DateTimeOffset now) =>
-    AddEvent(new LocationReported(Id, OwnerId, GroupId, at, battery, LostSignalAlertOpen, now));
+  public void ReportLocation(GeoPoint location, int? batteryLevel, DateTimeOffset reportedAt) =>
+    AddEvent(new LocationReported(Id, OwnerId, GroupId, location, batteryLevel, LostSignalAlertOpen, reportedAt));
 
-  public void MarkLostSignalRaised(DateTimeOffset now)
+  public void MarkLostSignalRaised(DateTimeOffset raisedAt)
   {
     LostSignalAlertOpen = true;
-    AddEvent(new LostSignalRaised(Id, now));
+    AddEvent(new LostSignalRaised(Id, raisedAt));
   }
 
   public void MarkSignalRestored() => LostSignalAlertOpen = false;

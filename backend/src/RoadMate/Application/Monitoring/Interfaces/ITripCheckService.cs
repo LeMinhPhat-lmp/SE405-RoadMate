@@ -11,5 +11,5 @@ namespace RoadMate.Application.Monitoring.Interfaces;
 
 public interface ITripCheckService
 {
-  Task CheckAsync(Guid tripId, CancellationToken ct);
+  Task CheckAsync(Guid tripId, CancellationToken cancellationToken);
 }

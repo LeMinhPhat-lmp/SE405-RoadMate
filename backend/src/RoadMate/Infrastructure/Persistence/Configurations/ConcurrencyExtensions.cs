@@ -10,6 +10,6 @@ namespace RoadMate.Infrastructure.Persistence.Configurations;
 /// <summary>xmin (PostgreSQL system column) as optimistic-concurrency token: two writers changing the same aggregate row cannot both win.</summary>
 internal static class ConcurrencyExtensions
 {
-  public static void UseXmin<T>(this EntityTypeBuilder<T> e) where T : class =>
-    e.Property<uint>("xmin").HasColumnName("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
+  public static void UseXmin<T>(this EntityTypeBuilder<T> entityBuilder) where T : class =>
+    entityBuilder.Property<uint>("xmin").HasColumnName("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
 }

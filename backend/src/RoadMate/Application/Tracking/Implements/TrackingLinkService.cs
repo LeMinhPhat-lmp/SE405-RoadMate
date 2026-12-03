@@ -7,24 +7,24 @@ using RoadMate.Domain.Common;
 
 namespace RoadMate.Application.Tracking.Implements;
 
-public class TrackingLinkService(ITripRepository trips, IUnitOfWork uow, IOptions<TrackingOptions> tracking) : ITrackingLinkService
+public class TrackingLinkService(ITripRepository tripRepository, IUnitOfWork unitOfWork, IOptions<TrackingOptions> trackingOptions) : ITrackingLinkService
 {
-  public async Task<Result<TrackingLinkResponse>> CreateLinkAsync(Guid userId, Guid tripId, CancellationToken ct)
+  public async Task<Result<TrackingLinkResponse>> CreateLinkAsync(Guid userId, Guid tripId, CancellationToken cancellationToken)
   {
-    var trip = await trips.GetOwnedAsync(tripId, userId, ct);
+    var trip = await tripRepository.GetOwnedAsync(tripId, userId, cancellationToken);
     if (trip is null) return Errors.TripNotFound;
-    var rotated = trip.RotateTrackingToken();      // a new token replaces the old one: the old link dies
-    if (rotated.IsFailure) return rotated.Error;
-    await uow.SaveChangesAsync(ct);
-    return new TrackingLinkResponse(TrackingUrl.Build(tracking.Value.BaseUrl, trip.TrackingToken)!, trip.TrackingToken!);
+    var rotateResult = trip.RotateTrackingToken();      // a new token replaces the old one: the old link dies
+    if (rotateResult.IsFailure) return rotateResult.Error;
+    await unitOfWork.SaveChangesAsync(cancellationToken);
+    return new TrackingLinkResponse(TrackingUrl.Build(trackingOptions.Value.BaseUrl, trip.TrackingToken)!, trip.TrackingToken!);
   }
 
-  public async Task<Result> DisableLinkAsync(Guid userId, Guid tripId, CancellationToken ct)
+  public async Task<Result> DisableLinkAsync(Guid userId, Guid tripId, CancellationToken cancellationToken)
   {
-    var trip = await trips.GetOwnedAsync(tripId, userId, ct);
+    var trip = await tripRepository.GetOwnedAsync(tripId, userId, cancellationToken);
     if (trip is null) return Errors.TripNotFound;
     trip.DisableTracking();
-    await uow.SaveChangesAsync(ct);
+    await unitOfWork.SaveChangesAsync(cancellationToken);
     return Result.Success();
   }
 }

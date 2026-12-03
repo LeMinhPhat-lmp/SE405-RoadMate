@@ -6,7 +6,7 @@ namespace RoadMate.Application.Accounts.Interfaces;
 
 public interface IAuthService
 {
-  Task<Result<UserResponse>> SyncAsync(TokenIdentity identity, SyncRequest req, CancellationToken ct);
-  Task<Result<UserResponse>> GetMeAsync(Guid userId, CancellationToken ct);
-  Task<Result<UserResponse>> UpdateMeAsync(Guid userId, UpdateProfileRequest request, CancellationToken ct);
+  Task<Result<UserResponse>> SyncAsync(TokenIdentity tokenIdentity, SyncRequest request, CancellationToken cancellationToken);
+  Task<Result<UserResponse>> GetMeAsync(Guid userId, CancellationToken cancellationToken);
+  Task<Result<UserResponse>> UpdateMeAsync(Guid userId, UpdateProfileRequest request, CancellationToken cancellationToken);
 }

@@ -9,16 +9,16 @@ namespace RoadMate.Application.Groups.Validators;
 
 public sealed class MeetingPointRequestValidator : AbstractValidator<MeetingPointRequest>
 {
-  public MeetingPointRequestValidator(TimeProvider clock)
+  public MeetingPointRequestValidator(TimeProvider timeProvider)
   {
-    RuleFor(x => x)
-      .Must(r => GeoPoint.Create(r.Lat, r.Lng).IsSuccess)
+    RuleFor(request => request)
+      .Must(request => GeoPoint.Create(request.Lat, request.Lng).IsSuccess)
       .OverridePropertyName("Location")
       .WithError(Errors.InvalidLocation);
 
-    RuleFor(x => x.DepartAt)
-      .Must(d => d!.Value.ToUtcOffset() > clock.GetUtcNow())
-      .When(x => x.DepartAt.HasValue)
+    RuleFor(request => request.DepartAt)
+      .Must(departAt => departAt!.Value.ToUtcOffset() > timeProvider.GetUtcNow())
+      .When(request => request.DepartAt.HasValue)
       .WithError(GroupErrors.InvalidDepartTime);
   }
 }

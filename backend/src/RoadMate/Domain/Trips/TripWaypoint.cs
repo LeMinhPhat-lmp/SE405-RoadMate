@@ -12,6 +12,6 @@ public sealed class TripWaypoint : Entity
   public double Lng { get; private set; }
   public int? PlannedStayMin { get; private set; }
 
-  internal static TripWaypoint Create(Guid tripId, int seq, WaypointSpec s) =>
-    new() { Id = Guid.NewGuid(), TripId = tripId, Seq = seq, Name = s.Name, Lat = s.Point.Lat, Lng = s.Point.Lng, PlannedStayMin = s.PlannedStayMin };
+  internal static TripWaypoint Create(Guid tripId, int sequence, WaypointSpec waypointSpec) =>
+    new() { Id = Guid.NewGuid(), TripId = tripId, Seq = sequence, Name = waypointSpec.Name, Lat = waypointSpec.Point.Lat, Lng = waypointSpec.Point.Lng, PlannedStayMin = waypointSpec.PlannedStayMin };
 }

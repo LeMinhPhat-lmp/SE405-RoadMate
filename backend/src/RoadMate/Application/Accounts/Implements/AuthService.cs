@@ -9,45 +9,45 @@ using RoadMate.Domain.Users;
 
 namespace RoadMate.Application.Accounts.Implements;
 
-public class AuthService(IUserRepository users, IEmergencyContactRepository contacts, IUnitOfWork uow) : IAuthService
+public class AuthService(IUserRepository userRepository, IEmergencyContactRepository emergencyContactRepository, IUnitOfWork unitOfWork) : IAuthService
 {
-  public async Task<Result<UserResponse>> SyncAsync(TokenIdentity id, SyncRequest req, CancellationToken ct)
+  public async Task<Result<UserResponse>> SyncAsync(TokenIdentity tokenIdentity, SyncRequest request, CancellationToken cancellationToken)
   {
-    var user = await users.GetByFirebaseUidAsync(id.FirebaseUid, ct);
+    var user = await userRepository.GetByFirebaseUidAsync(tokenIdentity.FirebaseUid, cancellationToken);
     if (user is null)
     {
-      user = User.Create(id.FirebaseUid, id.Email, req.Name ?? id.Name ?? id.Email?.Split('@')[0] ?? "Người dùng");
-      await users.AddAsync(user, ct);
+      user = User.Create(tokenIdentity.FirebaseUid, tokenIdentity.Email, request.Name ?? tokenIdentity.Name ?? tokenIdentity.Email?.Split('@')[0] ?? "Người dùng");
+      await userRepository.AddAsync(user, cancellationToken);
     }
-    user.ApplyAuthSync(null, req.FcmToken, id.VerifiedPhone);
+    user.ApplyAuthSync(null, request.FcmToken, tokenIdentity.VerifiedPhone);
     try
     {
-      if (!string.IsNullOrWhiteSpace(id.VerifiedPhone)) await contacts.LinkByPhoneAsync(id.VerifiedPhone, user.Id, ct);
-      await uow.SaveChangesAsync(ct);
+      if (!string.IsNullOrWhiteSpace(tokenIdentity.VerifiedPhone)) await emergencyContactRepository.LinkByPhoneAsync(tokenIdentity.VerifiedPhone, user.Id, cancellationToken);
+      await unitOfWork.SaveChangesAsync(cancellationToken);
     }
     catch (UniqueViolationException)
     {
       // Two first-time syncs raced: the other request created the user; return that one.
-      uow.DiscardChanges();
-      var existing = await users.GetByFirebaseUidAsync(id.FirebaseUid, ct);
-      return existing is null ? Errors.UserNotSynced : existing.ToResponse();
+      unitOfWork.DiscardChanges();
+      var existingUser = await userRepository.GetByFirebaseUidAsync(tokenIdentity.FirebaseUid, cancellationToken);
+      return existingUser is null ? Errors.UserNotSynced : existingUser.ToResponse();
     }
     return user.ToResponse();
   }
 
-  public async Task<Result<UserResponse>> GetMeAsync(Guid userId, CancellationToken ct)
+  public async Task<Result<UserResponse>> GetMeAsync(Guid userId, CancellationToken cancellationToken)
   {
-    var u = await users.GetByIdAsync(userId, cancellationToken: ct);
-    return u is null ? Errors.UserNotSynced : u.ToResponse();
+    var user = await userRepository.GetByIdAsync(userId, cancellationToken: cancellationToken);
+    return user is null ? Errors.UserNotSynced : user.ToResponse();
   }
 
-  public async Task<Result<UserResponse>> UpdateMeAsync(Guid userId, UpdateProfileRequest r, CancellationToken ct)
+  public async Task<Result<UserResponse>> UpdateMeAsync(Guid userId, UpdateProfileRequest request, CancellationToken cancellationToken)
   {
-    var u = await users.GetByIdAsync(userId, trackChanges: true, ct);
-    if (u is null) return Errors.UserNotSynced;
-    var updated = u.UpdateProfile(r.ToUpdate());
-    if (updated.IsFailure) return updated.Error;
-    await uow.SaveChangesAsync(ct);
-    return u.ToResponse();
+    var user = await userRepository.GetByIdAsync(userId, shouldTrackChanges: true, cancellationToken);
+    if (user is null) return Errors.UserNotSynced;
+    var profileUpdateResult = user.UpdateProfile(request.ToUpdate());
+    if (profileUpdateResult.IsFailure) return profileUpdateResult.Error;
+    await unitOfWork.SaveChangesAsync(cancellationToken);
+    return user.ToResponse();
   }
 }

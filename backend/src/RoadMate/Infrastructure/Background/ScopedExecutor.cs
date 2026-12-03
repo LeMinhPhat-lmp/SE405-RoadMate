@@ -3,11 +3,11 @@ using RoadMate.Application.Abstractions.Messaging;
 namespace RoadMate.Infrastructure.Background;
 
 /// <summary>Runs work in a fresh scope (own DbContext/change tracker): a failure in one item cannot poison the next.</summary>
-public sealed class ScopedExecutor(IServiceScopeFactory scopes) : IIsolatedExecutor
+public sealed class ScopedExecutor(IServiceScopeFactory serviceScopeFactory) : IIsolatedExecutor
 {
-  public async Task RunAsync<TService>(Func<TService, Task> work, CancellationToken ct) where TService : notnull
+  public async Task RunAsync<TService>(Func<TService, Task> work, CancellationToken cancellationToken) where TService : notnull
   {
-    await using var scope = scopes.CreateAsyncScope();
-    await work(scope.ServiceProvider.GetRequiredService<TService>());
+    await using var serviceScope = serviceScopeFactory.CreateAsyncScope();
+    await work(serviceScope.ServiceProvider.GetRequiredService<TService>());
   }
 }

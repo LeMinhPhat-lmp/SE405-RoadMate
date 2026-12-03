@@ -5,5 +5,5 @@ namespace RoadMate.Application.Contacts.Mappers;
 
 public static class ContactMappers
 {
-  public static ContactResponse ToDto(this EmergencyContact c) => new(c.Id, c.Name, c.Phone, c.Relation, c.Priority, c.LinkedUserId != null);
+  public static ContactResponse ToDto(this EmergencyContact emergencyContact) => new(emergencyContact.Id, emergencyContact.Name, emergencyContact.Phone, emergencyContact.Relation, emergencyContact.Priority, emergencyContact.LinkedUserId != null);
 }

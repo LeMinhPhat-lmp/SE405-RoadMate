@@ -11,50 +11,50 @@ public static class EnvLoader
   private static readonly StringComparer PathComparer =
     OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-  public static IReadOnlyList<string> LoadForProcess(string[] args, params string?[] startDirectories)
+  public static IReadOnlyList<string> LoadForProcess(string[] arguments, params string?[] startDirectories)
   {
-    var loaded = new List<string>();
-    var seen = new HashSet<string>(PathComparer);
-    var dirs = ResolveStartDirectories(startDirectories);
-    var envName = ResolveEnvironmentName(args);
-
-    if (!string.IsNullOrWhiteSpace(envName))
-      TryLoadFile($".env.{envName}", loaded, seen, dirs);
-
-    TryLoadFile(".env", loaded, seen, dirs);
-
-    if (string.IsNullOrWhiteSpace(envName))
-    {
-      var resolvedEnv = ResolveEnvironmentName(args);
-      if (!string.IsNullOrWhiteSpace(resolvedEnv))
-        TryLoadFile($".env.{resolvedEnv}", loaded, seen, dirs);
-    }
-
-    return loaded;
-  }
-
-  public static IReadOnlyList<string> Load(string? environmentName, IEnumerable<string>? alreadyLoaded = null, params string?[] startDirectories)
-  {
-    var seen = new HashSet<string>(alreadyLoaded ?? [], PathComparer);
-    var loaded = new List<string>();
-    var dirs = ResolveStartDirectories(startDirectories);
+    var loadedFiles = new List<string>();
+    var seenFiles = new HashSet<string>(PathComparer);
+    var searchDirectories = ResolveStartDirectories(startDirectories);
+    var environmentName = ResolveEnvironmentName(arguments);
 
     if (!string.IsNullOrWhiteSpace(environmentName))
-      TryLoadFile($".env.{environmentName}", loaded, seen, dirs);
+      TryLoadFile($".env.{environmentName}", loadedFiles, seenFiles, searchDirectories);
 
-    TryLoadFile(".env", loaded, seen, dirs);
-    return loaded;
+    TryLoadFile(".env", loadedFiles, seenFiles, searchDirectories);
+
+    if (string.IsNullOrWhiteSpace(environmentName))
+    {
+      var resolvedEnvironmentName = ResolveEnvironmentName(arguments);
+      if (!string.IsNullOrWhiteSpace(resolvedEnvironmentName))
+        TryLoadFile($".env.{resolvedEnvironmentName}", loadedFiles, seenFiles, searchDirectories);
+    }
+
+    return loadedFiles;
   }
 
-  public static string? ResolveEnvironmentName(string[] args)
+  public static IReadOnlyList<string> Load(string? environmentName, IEnumerable<string>? alreadyLoadedFiles = null, params string?[] startDirectories)
   {
-    for (var i = 0; i < args.Length; i++)
+    var seenFiles = new HashSet<string>(alreadyLoadedFiles ?? [], PathComparer);
+    var loadedFiles = new List<string>();
+    var searchDirectories = ResolveStartDirectories(startDirectories);
+
+    if (!string.IsNullOrWhiteSpace(environmentName))
+      TryLoadFile($".env.{environmentName}", loadedFiles, seenFiles, searchDirectories);
+
+    TryLoadFile(".env", loadedFiles, seenFiles, searchDirectories);
+    return loadedFiles;
+  }
+
+  public static string? ResolveEnvironmentName(string[] arguments)
+  {
+    for (var argumentIndex = 0; argumentIndex < arguments.Length; argumentIndex++)
     {
-      var arg = args[i];
-      if (arg.Equals("--environment", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
-        return args[i + 1];
-      if (arg.StartsWith("--environment=", StringComparison.OrdinalIgnoreCase))
-        return arg["--environment=".Length..];
+      var argument = arguments[argumentIndex];
+      if (argument.Equals("--environment", StringComparison.OrdinalIgnoreCase) && argumentIndex + 1 < arguments.Length)
+        return arguments[argumentIndex + 1];
+      if (argument.StartsWith("--environment=", StringComparison.OrdinalIgnoreCase))
+        return argument["--environment=".Length..];
     }
 
     return Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
@@ -63,51 +63,51 @@ public static class EnvLoader
 
   public static string? FindFileUpward(string fileName, params string?[] startDirectories)
   {
-    var dirs = ResolveStartDirectories(startDirectories);
-    var checkedDirs = new HashSet<string>(PathComparer);
+    var searchDirectories = ResolveStartDirectories(startDirectories);
+    var checkedDirectories = new HashSet<string>(PathComparer);
 
-    foreach (var start in dirs)
+    foreach (var startDirectory in searchDirectories)
     {
-      var dir = new DirectoryInfo(start);
-      while (dir is not null)
+      var currentDirectory = new DirectoryInfo(startDirectory);
+      while (currentDirectory is not null)
       {
-        if (checkedDirs.Add(dir.FullName))
+        if (checkedDirectories.Add(currentDirectory.FullName))
         {
-          var candidate = Path.Combine(dir.FullName, fileName);
-          if (File.Exists(candidate))
-            return Path.GetFullPath(candidate);
+          var candidatePath = Path.Combine(currentDirectory.FullName, fileName);
+          if (File.Exists(candidatePath))
+            return Path.GetFullPath(candidatePath);
         }
-        dir = dir.Parent;
+        currentDirectory = currentDirectory.Parent;
       }
     }
 
     return null;
   }
 
-  private static void TryLoadFile(string fileName, List<string> loaded, HashSet<string> seen, string[] dirs)
+  private static void TryLoadFile(string fileName, List<string> loadedFiles, HashSet<string> seenFiles, string[] searchDirectories)
   {
-    var path = FindFileUpward(fileName, dirs);
-    if (path is null || !seen.Add(path)) return;
+    var resolvedFilePath = FindFileUpward(fileName, searchDirectories);
+    if (resolvedFilePath is null || !seenFiles.Add(resolvedFilePath)) return;
 
-    Env.NoClobber().Load(path);
-    loaded.Add(path);
+    Env.NoClobber().Load(resolvedFilePath);
+    loadedFiles.Add(resolvedFilePath);
   }
 
   private static string[] ResolveStartDirectories(string?[] startDirectories)
   {
-    var candidates = startDirectories.Length > 0
+    var candidateDirectories = startDirectories.Length > 0
       ? startDirectories
       : [Directory.GetCurrentDirectory(), AppContext.BaseDirectory];
 
-    var result = new List<string>();
-    var seen = new HashSet<string>(PathComparer);
-    foreach (var dir in candidates)
+    var resolvedDirectories = new List<string>();
+    var seenDirectories = new HashSet<string>(PathComparer);
+    foreach (var candidateDirectory in candidateDirectories)
     {
-      if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
-      var full = Path.GetFullPath(dir);
-      if (seen.Add(full)) result.Add(full);
+      if (string.IsNullOrWhiteSpace(candidateDirectory) || !Directory.Exists(candidateDirectory)) continue;
+      var fullPath = Path.GetFullPath(candidateDirectory);
+      if (seenDirectories.Add(fullPath)) resolvedDirectories.Add(fullPath);
     }
 
-    return [.. result];
+    return [.. resolvedDirectories];
   }
 }

@@ -10,5 +10,5 @@ namespace RoadMate.Infrastructure.Persistence.Configurations;
 /// <summary>Unique (TripId, RecordedAt): makes the bulk insert idempotent (ON CONFLICT DO NOTHING) when the app retries a batch.</summary>
 public class TripPointConfiguration : IEntityTypeConfiguration<TripPoint>
 {
-  public void Configure(EntityTypeBuilder<TripPoint> e) => e.HasIndex(x => new { x.TripId, x.RecordedAt }).IsUnique();
+  public void Configure(EntityTypeBuilder<TripPoint> entityBuilder) => entityBuilder.HasIndex(tripPoint => new { tripPoint.TripId, tripPoint.RecordedAt }).IsUnique();
 }

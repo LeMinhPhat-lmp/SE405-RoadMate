@@ -6,44 +6,44 @@ namespace RoadMate.Application.Common;
 public static class JsonElementExtensions
 {
   /// <summary>Property con (object/array/…); null nếu e không phải object, không có property hoặc giá trị là null.</summary>
-  public static JsonElement? GetOrNull(this JsonElement e, string name) =>
-    e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
-      ? v : null;
+  public static JsonElement? GetOrNull(this JsonElement jsonElement, string propertyName) =>
+    jsonElement.ValueKind == JsonValueKind.Object && jsonElement.TryGetProperty(propertyName, out var propertyValue) && propertyValue.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
+      ? propertyValue : null;
 
   /// <summary>Đi qua chuỗi property lồng nhau (vd: "geometry", "location"); null nếu đứt giữa chừng.</summary>
-  public static JsonElement? GetPath(this JsonElement e, params string[] path)
+  public static JsonElement? GetPath(this JsonElement jsonElement, params string[] propertyPath)
   {
-    JsonElement cur = e;
-    foreach (var name in path)
+    JsonElement currentElement = jsonElement;
+    foreach (var propertyName in propertyPath)
     {
-      var next = cur.GetOrNull(name);
-      if (next is null) return null;
-      cur = next.Value;
+      var childElement = currentElement.GetOrNull(propertyName);
+      if (childElement is null) return null;
+      currentElement = childElement.Value;
     }
-    return cur;
+    return currentElement;
   }
 
   /// <summary>Giá trị chuỗi của property; null nếu không có hoặc không phải chuỗi.</summary>
-  public static string? GetStringOrNull(this JsonElement e, string name) =>
-    e.GetOrNull(name) is { ValueKind: JsonValueKind.String } v ? v.GetString() : null;
+  public static string? GetStringOrNull(this JsonElement jsonElement, string propertyName) =>
+    jsonElement.GetOrNull(propertyName) is { ValueKind: JsonValueKind.String } stringElement ? stringElement.GetString() : null;
 
-  public static double? GetDoubleOrNull(this JsonElement e, string name) =>
-    e.GetOrNull(name) is { ValueKind: JsonValueKind.Number } v && v.TryGetDouble(out var d) ? d : null;
+  public static double? GetDoubleOrNull(this JsonElement jsonElement, string propertyName) =>
+    jsonElement.GetOrNull(propertyName) is { ValueKind: JsonValueKind.Number } numberElement && numberElement.TryGetDouble(out var numberValue) ? numberValue : null;
 
-  public static bool GetBoolOrDefault(this JsonElement e, string name, bool fallback = false) =>
-    e.GetOrNull(name) is { } v && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : fallback;
+  public static bool GetBoolOrDefault(this JsonElement jsonElement, string propertyName, bool defaultValue = false) =>
+    jsonElement.GetOrNull(propertyName) is { } booleanElement && booleanElement.ValueKind is JsonValueKind.True or JsonValueKind.False ? booleanElement.GetBoolean() : defaultValue;
 
   /// <summary>Mảng chuỗi; rỗng nếu không có.</summary>
-  public static List<string> GetStringArray(this JsonElement e, string name)
+  public static List<string> GetStringArray(this JsonElement jsonElement, string propertyName)
   {
-    var list = new List<string>();
-    if (e.GetOrNull(name) is { ValueKind: JsonValueKind.Array } arr)
-      foreach (var item in arr.EnumerateArray())
-        if (item.ValueKind == JsonValueKind.String && item.GetString() is { } s) list.Add(s);
-    return list;
+    var stringValues = new List<string>();
+    if (jsonElement.GetOrNull(propertyName) is { ValueKind: JsonValueKind.Array } arrayElement)
+      foreach (var arrayItem in arrayElement.EnumerateArray())
+        if (arrayItem.ValueKind == JsonValueKind.String && arrayItem.GetString() is { } stringValue) stringValues.Add(stringValue);
+    return stringValues;
   }
 
   /// <summary>Các phần tử của mảng property; rỗng nếu không có / không phải mảng.</summary>
-  public static IEnumerable<JsonElement> GetArray(this JsonElement e, string name) =>
-    e.GetOrNull(name) is { ValueKind: JsonValueKind.Array } arr ? arr.EnumerateArray() : Enumerable.Empty<JsonElement>();
+  public static IEnumerable<JsonElement> GetArray(this JsonElement jsonElement, string propertyName) =>
+    jsonElement.GetOrNull(propertyName) is { ValueKind: JsonValueKind.Array } arrayElement ? arrayElement.EnumerateArray() : Enumerable.Empty<JsonElement>();
 }

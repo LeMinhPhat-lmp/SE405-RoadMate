@@ -6,10 +6,10 @@ using RoadMate.Domain.Common;
 
 namespace RoadMate.Infrastructure.Notifications;
 
-public sealed class SmsChannel(ISmsProvider provider, IOptions<SmsOptions> options) : INotificationChannel
+public sealed class SmsChannel(ISmsProvider smsProvider, IOptions<SmsOptions> smsOptions) : INotificationChannel
 {
   public DeliveryChannel Channel => DeliveryChannel.Sms;
 
-  public Task<Result<string>> SendAsync(NotificationMessage m, CancellationToken ct) =>
-    provider.SendAsync(m.Recipient, options.Value.StripDiacritics ? TextHelper.StripDiacritics(m.Body) : m.Body, ct);
+  public Task<Result<string>> SendAsync(NotificationMessage notificationMessage, CancellationToken cancellationToken) =>
+    smsProvider.SendAsync(notificationMessage.Recipient, smsOptions.Value.StripDiacritics ? TextHelper.StripDiacritics(notificationMessage.Body) : notificationMessage.Body, cancellationToken);
 }

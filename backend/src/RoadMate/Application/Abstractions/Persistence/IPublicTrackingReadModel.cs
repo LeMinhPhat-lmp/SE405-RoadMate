@@ -8,7 +8,7 @@ namespace RoadMate.Application.Abstractions.Persistence;
 
 public interface IPublicTrackingReadModel
 {
-  /// <summary>Null when the token is unknown or expired at <paramref name="now"/>.</summary>
-  Task<PublicTrackResponse?> GetAsync(string token, DateTimeOffset now, CancellationToken ct = default);
-  Task<PublicRouteResponse?> GetRouteAsync(string token, DateTimeOffset now, int maxPoints, CancellationToken ct = default);
+  /// <summary>Null when the token is unknown or expired at <paramref name="currentTime"/>.</summary>
+  Task<PublicTrackResponse?> GetAsync(string trackingToken, DateTimeOffset currentTime, CancellationToken cancellationToken = default);
+  Task<PublicRouteResponse?> GetRouteAsync(string trackingToken, DateTimeOffset currentTime, int maximumPoints, CancellationToken cancellationToken = default);
 }

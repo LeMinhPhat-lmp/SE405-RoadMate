@@ -9,5 +9,5 @@ namespace RoadMate.Infrastructure.Persistence.Configurations;
 
 public class TripLiveConfiguration : IEntityTypeConfiguration<TripLive>
 {
-  public void Configure(EntityTypeBuilder<TripLive> e) => e.HasIndex(x => x.TripId).IsUnique();
+  public void Configure(EntityTypeBuilder<TripLive> entityBuilder) => entityBuilder.HasIndex(tripLive => tripLive.TripId).IsUnique();
 }

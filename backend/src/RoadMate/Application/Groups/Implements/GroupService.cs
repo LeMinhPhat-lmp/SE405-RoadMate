@@ -10,119 +10,119 @@ using RoadMate.Domain.Groups;
 namespace RoadMate.Application.Groups.Implements;
 
 /// <summary>Orchestration only; membership/leadership/limits are rules of the <c>Group</c> aggregate.</summary>
-public class GroupService(IGroupRepository groups, IUserRepository users, ITripRepository trips, IUnitOfWork uow, IGroupReadModel read,
-  IOptions<GroupOptions> options, TimeProvider clock, ILogger<GroupService> log) : IGroupService
+public class GroupService(IGroupRepository groupRepository, IUserRepository userRepository, ITripRepository tripRepository, IUnitOfWork unitOfWork, IGroupReadModel groupReadModel,
+  IOptions<GroupOptions> groupOptions, TimeProvider timeProvider, ILogger<GroupService> logger) : IGroupService
 {
   private const int MaxCodeAttempts = 5;
-  private int Max => options.Value.MaxMembers;
+  private int Max => groupOptions.Value.MaxMembers;
 
-  public async Task<Result<GroupResponse>> CreateAsync(Guid userId, CreateGroupRequest req, CancellationToken ct)
+  public async Task<Result<GroupResponse>> CreateAsync(Guid userId, CreateGroupRequest request, CancellationToken cancellationToken)
   {
-    if (await users.GetByIdAsync(userId, cancellationToken: ct) is null) return Errors.UserNotSynced;
-    var now = clock.GetUtcNow();
-    for (var attempt = 1; attempt <= MaxCodeAttempts; attempt++)
+    if (await userRepository.GetByIdAsync(userId, cancellationToken: cancellationToken) is null) return Errors.UserNotSynced;
+    var currentTime = timeProvider.GetUtcNow();
+    for (var attemptNumber = 1; attemptNumber <= MaxCodeAttempts; attemptNumber++)
     {
-      var created = Group.Create(userId, req.Name, req.MeetingName, req.MeetingLat, req.MeetingLng, req.DepartAt.ToUtcOffset(), GroupCode.Generate(), now);
-      if (created.IsFailure) return created.Error;
-      await groups.AddAsync(created.Value, ct);
-      try { await uow.SaveChangesAsync(ct); }
+      var createGroupResult = Group.Create(userId, request.Name, request.MeetingName, request.MeetingLat, request.MeetingLng, request.DepartAt.ToUtcOffset(), GroupCode.Generate(), currentTime);
+      if (createGroupResult.IsFailure) return createGroupResult.Error;
+      await groupRepository.AddAsync(createGroupResult.Value, cancellationToken);
+      try { await unitOfWork.SaveChangesAsync(cancellationToken); }
       catch (UniqueViolationException)
       {
-        log.LogWarning("Mã nhóm {Code} bị trùng, thử mã khác (lần {Attempt})", created.Value.Code, attempt);
-        uow.DiscardChanges();
+        logger.LogWarning("Mã nhóm {Code} bị trùng, thử mã khác (lần {Attempt})", createGroupResult.Value.Code, attemptNumber);
+        unitOfWork.DiscardChanges();
         continue;
       }
-      log.LogInformation("Nhóm {GroupId} được tạo bởi {UserId}", created.Value.Id, userId);
-      return await DtoAsync(created.Value.Id, userId, ct);
+      logger.LogInformation("Nhóm {GroupId} được tạo bởi {UserId}", createGroupResult.Value.Id, userId);
+      return await DtoAsync(createGroupResult.Value.Id, userId, cancellationToken);
     }
     return Error.Failure("CODE_GENERATION_FAILED", "Không tạo được mã nhóm, hãy thử lại.");
   }
 
-  public async Task<Result<GroupResponse>> JoinAsync(Guid userId, JoinGroupRequest req, CancellationToken ct)
+  public async Task<Result<GroupResponse>> JoinAsync(Guid userId, JoinGroupRequest request, CancellationToken cancellationToken)
   {
-    var code = GroupCode.Normalize(req.Code);
-    if (code is null) return GroupErrors.InvalidCode;
-    var group = await groups.GetByCodeAsync(code, ct);
+    var normalizedCode = GroupCode.Normalize(request.Code);
+    if (normalizedCode is null) return GroupErrors.InvalidCode;
+    var group = await groupRepository.GetByCodeAsync(normalizedCode, cancellationToken);
     if (group is null) return GroupErrors.CodeNotFound;
-    if (!group.IsMember(userId) && await users.GetByIdAsync(userId, cancellationToken: ct) is null) return Errors.UserNotSynced;
-    var joined = group.Join(userId, clock.GetUtcNow(), Max);
-    if (joined.IsFailure) return joined.Error;
-    try { await uow.SaveChangesAsync(ct); }
-    catch (UniqueViolationException) { uow.DiscardChanges(); }      // two concurrent joins: already in
-    log.LogInformation("User {UserId} vào nhóm {GroupId}", userId, group.Id);
-    return await DtoAsync(group.Id, userId, ct);
+    if (!group.IsMember(userId) && await userRepository.GetByIdAsync(userId, cancellationToken: cancellationToken) is null) return Errors.UserNotSynced;
+    var joinResult = group.Join(userId, timeProvider.GetUtcNow(), Max);
+    if (joinResult.IsFailure) return joinResult.Error;
+    try { await unitOfWork.SaveChangesAsync(cancellationToken); }
+    catch (UniqueViolationException) { unitOfWork.DiscardChanges(); }      // two concurrent joins: already in
+    logger.LogInformation("User {UserId} vào nhóm {GroupId}", userId, group.Id);
+    return await DtoAsync(group.Id, userId, cancellationToken);
   }
 
-  public Task<Result> LeaveAsync(Guid userId, Guid groupId, CancellationToken ct) =>
-    MutateAsync(userId, groupId, leaderOnly: false, g => g.Leave(userId, clock.GetUtcNow()), ct);
+  public Task<Result> LeaveAsync(Guid userId, Guid groupId, CancellationToken cancellationToken) =>
+    MutateAsync(userId, groupId, isLeaderOnly: false, group => group.Leave(userId, timeProvider.GetUtcNow()), cancellationToken);
 
-  public Task<Result> RemoveMemberAsync(Guid userId, Guid groupId, Guid memberUserId, CancellationToken ct) =>
-    MutateAsync(userId, groupId, leaderOnly: true, g => g.RemoveMember(userId, memberUserId, clock.GetUtcNow()), ct);
+  public Task<Result> RemoveMemberAsync(Guid userId, Guid groupId, Guid memberUserId, CancellationToken cancellationToken) =>
+    MutateAsync(userId, groupId, isLeaderOnly: true, group => group.RemoveMember(userId, memberUserId, timeProvider.GetUtcNow()), cancellationToken);
 
-  public async Task<Result<List<GroupListItemResponse>>> ListMineAsync(Guid userId, CancellationToken ct) => (await read.ListForUserAsync(userId, ct)).ToList();
+  public async Task<Result<List<GroupListItemResponse>>> ListMineAsync(Guid userId, CancellationToken cancellationToken) => (await groupReadModel.ListForUserAsync(userId, cancellationToken)).ToList();
 
-  public async Task<Result<GroupResponse>> GetAsync(Guid userId, Guid groupId, CancellationToken ct) => await DtoAsync(groupId, userId, ct);
+  public async Task<Result<GroupResponse>> GetAsync(Guid userId, Guid groupId, CancellationToken cancellationToken) => await DtoAsync(groupId, userId, cancellationToken);
 
-  public Task<Result<GroupResponse>> SetMeetingPointAsync(Guid userId, Guid groupId, MeetingPointRequest req, CancellationToken ct) =>
-    MutateWithDtoAsync(userId, groupId, g => g.SetMeetingPoint(userId, req.Name, req.Lat, req.Lng, req.DepartAt.ToUtcOffset(), clock.GetUtcNow()), ct);
+  public Task<Result<GroupResponse>> SetMeetingPointAsync(Guid userId, Guid groupId, MeetingPointRequest request, CancellationToken cancellationToken) =>
+    MutateWithDtoAsync(userId, groupId, group => group.SetMeetingPoint(userId, request.Name, request.Lat, request.Lng, request.DepartAt.ToUtcOffset(), timeProvider.GetUtcNow()), cancellationToken);
 
-  public Task<Result<GroupResponse>> StartAsync(Guid userId, Guid groupId, CancellationToken ct) =>
-    MutateWithDtoAsync(userId, groupId, g => g.Start(userId, clock.GetUtcNow()), ct);
+  public Task<Result<GroupResponse>> StartAsync(Guid userId, Guid groupId, CancellationToken cancellationToken) =>
+    MutateWithDtoAsync(userId, groupId, group => group.Start(userId, timeProvider.GetUtcNow()), cancellationToken);
 
-  public Task<Result> CloseAsync(Guid userId, Guid groupId, CancellationToken ct) =>
-    MutateAsync(userId, groupId, leaderOnly: true, g => g.Close(userId, clock.GetUtcNow()), ct);
+  public Task<Result> CloseAsync(Guid userId, Guid groupId, CancellationToken cancellationToken) =>
+    MutateAsync(userId, groupId, isLeaderOnly: true, group => group.Close(userId, timeProvider.GetUtcNow()), cancellationToken);
 
-  public async Task<Result<GroupResponse>> RegenerateCodeAsync(Guid userId, Guid groupId, CancellationToken ct)
+  public async Task<Result<GroupResponse>> RegenerateCodeAsync(Guid userId, Guid groupId, CancellationToken cancellationToken)
   {
-    for (var attempt = 1; attempt <= MaxCodeAttempts; attempt++)
+    for (var attemptNumber = 1; attemptNumber <= MaxCodeAttempts; attemptNumber++)
     {
-      var group = await groups.GetWithMembersAsync(groupId, ct);
+      var group = await groupRepository.GetWithMembersAsync(groupId, cancellationToken);
       if (group is null || !group.IsMember(userId)) return GroupErrors.NotFound;
-      var r = group.RegenerateCode(userId, GroupCode.Generate(), clock.GetUtcNow());
-      if (r.IsFailure) return r.Error;
-      try { await uow.SaveChangesAsync(ct); return await DtoAsync(groupId, userId, ct); }
-      catch (UniqueViolationException) { uow.DiscardChanges(); }
+      var regenerateResult = group.RegenerateCode(userId, GroupCode.Generate(), timeProvider.GetUtcNow());
+      if (regenerateResult.IsFailure) return regenerateResult.Error;
+      try { await unitOfWork.SaveChangesAsync(cancellationToken); return await DtoAsync(groupId, userId, cancellationToken); }
+      catch (UniqueViolationException) { unitOfWork.DiscardChanges(); }
     }
     return Error.Failure("CODE_GENERATION_FAILED", "Không tạo được mã nhóm, hãy thử lại.");
   }
 
-  public async Task<Result> AttachTripAsync(Guid userId, Guid tripId, Guid? groupId, CancellationToken ct)
+  public async Task<Result> AttachTripAsync(Guid userId, Guid tripId, Guid? groupId, CancellationToken cancellationToken)
   {
-    var trip = await trips.GetOwnedAsync(tripId, userId, ct);
+    var trip = await tripRepository.GetOwnedAsync(tripId, userId, cancellationToken);
     if (trip is null) return Errors.TripNotFound;
-    if (groupId is null) return await SaveAsync(trip.DetachGroup(), ct);
-    var group = await groups.GetWithMembersAsync(groupId.Value, ct);
+    if (groupId is null) return await SaveAsync(trip.DetachGroup(), cancellationToken);
+    var group = await groupRepository.GetWithMembersAsync(groupId.Value, cancellationToken);
     if (group is null || !group.IsMember(userId)) return GroupErrors.NotFound;
     if (group.Status == GroupStatus.Closed) return GroupErrors.Closed;
-    return await SaveAsync(trip.AttachGroup(group.Id), ct);
+    return await SaveAsync(trip.AttachGroup(group.Id), cancellationToken);
   }
 
-  private async Task<Result> SaveAsync(Result r, CancellationToken ct)
+  private async Task<Result> SaveAsync(Result mutationResult, CancellationToken cancellationToken)
   {
-    if (r.IsFailure) return r;
-    await uow.SaveChangesAsync(ct);
+    if (mutationResult.IsFailure) return mutationResult;
+    await unitOfWork.SaveChangesAsync(cancellationToken);
     return Result.Success();
   }
 
   /// <summary>Not-a-member always looks like "group not found" (the group's existence is not leaked).</summary>
-  private async Task<Result> MutateAsync(Guid userId, Guid groupId, bool leaderOnly, Func<Group, Result> change, CancellationToken ct)
+  private async Task<Result> MutateAsync(Guid userId, Guid groupId, bool isLeaderOnly, Func<Group, Result> mutation, CancellationToken cancellationToken)
   {
-    var group = await groups.GetWithMembersAsync(groupId, ct);
+    var group = await groupRepository.GetWithMembersAsync(groupId, cancellationToken);
     if (group is null || !group.IsMember(userId)) return GroupErrors.NotFound;
-    if (leaderOnly && group.LeaderId != userId) return GroupErrors.NotLeader;
-    return await SaveAsync(change(group), ct);
+    if (isLeaderOnly && group.LeaderId != userId) return GroupErrors.NotLeader;
+    return await SaveAsync(mutation(group), cancellationToken);
   }
 
-  private async Task<Result<GroupResponse>> MutateWithDtoAsync(Guid userId, Guid groupId, Func<Group, Result> change, CancellationToken ct)
+  private async Task<Result<GroupResponse>> MutateWithDtoAsync(Guid userId, Guid groupId, Func<Group, Result> mutation, CancellationToken cancellationToken)
   {
-    var group = await groups.GetWithMembersAsync(groupId, ct);
+    var group = await groupRepository.GetWithMembersAsync(groupId, cancellationToken);
     if (group is null || !group.IsMember(userId)) return GroupErrors.NotFound;
-    var r = change(group);
-    if (r.IsFailure) return r.Error;
-    await uow.SaveChangesAsync(ct);
-    return await DtoAsync(groupId, userId, ct);
+    var mutationResult = mutation(group);
+    if (mutationResult.IsFailure) return mutationResult.Error;
+    await unitOfWork.SaveChangesAsync(cancellationToken);
+    return await DtoAsync(groupId, userId, cancellationToken);
   }
 
-  private async Task<Result<GroupResponse>> DtoAsync(Guid groupId, Guid userId, CancellationToken ct) =>
-    await read.GetAsync(groupId, userId, ct) ?? (Result<GroupResponse>)GroupErrors.NotFound;
+  private async Task<Result<GroupResponse>> DtoAsync(Guid groupId, Guid userId, CancellationToken cancellationToken) =>
+    await groupReadModel.GetAsync(groupId, userId, cancellationToken) ?? (Result<GroupResponse>)GroupErrors.NotFound;
 }

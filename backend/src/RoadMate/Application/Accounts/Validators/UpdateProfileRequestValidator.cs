@@ -7,7 +7,7 @@ public sealed class UpdateProfileRequestValidator : AbstractValidator<UpdateProf
 {
   public UpdateProfileRequestValidator()
   {
-    RuleFor(x => x.CrashSensitivity).ValidCrashSensitivity();
-    RuleFor(x => x.IdleMinutes).ValidIdleMinutes();
+    RuleFor(request => request.CrashSensitivity).ValidCrashSensitivity();
+    RuleFor(request => request.IdleMinutes).ValidIdleMinutes();
   }
 }

@@ -20,55 +20,55 @@ namespace RoadMate.Infrastructure;
 /// <summary>Registers every port implementation. Called once by the Api composition root.</summary>
 public static class DependencyInjection
 {
-  public static IServiceCollection AddInfrastructure(this IServiceCollection s, IConfiguration cfg)
+  public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
   {
-    s.AddDbContext<AppDbContext>(o => o.UseNpgsql(cfg.GetConnectionString("Default")));
+    services.AddDbContext<AppDbContext>(dbContextOptions => dbContextOptions.UseNpgsql(configuration.GetConnectionString("Default")));
 
-    s.AddScoped<IUnitOfWork, UnitOfWork>();
-    s.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
-    s.AddScoped<IUserRepository, UserRepository>();
-    s.AddScoped<IEmergencyContactRepository, EmergencyContactRepository>();
-    s.AddScoped<ITripRepository, TripRepository>();
-    s.AddScoped<IMemoryRepository, MemoryRepository>();
-    s.AddScoped<IAlertRepository, AlertRepository>();
-    s.AddScoped<IAlertAckRepository, AlertAckRepository>();
-    s.AddScoped<INotificationDeliveryRepository, NotificationDeliveryRepository>();
-    s.AddScoped<IGroupRepository, GroupRepository>();
-    s.AddScoped<IGroupMessageRepository, GroupMessageRepository>();
-    s.AddScoped<TripTelemetryStore>();
-    s.AddScoped<ITripTelemetryWriter>(sp => sp.GetRequiredService<TripTelemetryStore>());
-    s.AddScoped<ITripPointReader>(sp => sp.GetRequiredService<TripTelemetryStore>());
-    s.AddScoped<IGroupMemberLocationWriter, GroupMemberLocationWriter>();
-    s.AddScoped<IAlertReadModel, AlertReadModel>();
-    s.AddScoped<IGroupReadModel, GroupReadModel>();
-    s.AddScoped<IPublicTrackingReadModel, PublicTrackingReadModel>();
+    services.AddScoped<IUnitOfWork, UnitOfWork>();
+    services.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
+    services.AddScoped<IUserRepository, UserRepository>();
+    services.AddScoped<IEmergencyContactRepository, EmergencyContactRepository>();
+    services.AddScoped<ITripRepository, TripRepository>();
+    services.AddScoped<IMemoryRepository, MemoryRepository>();
+    services.AddScoped<IAlertRepository, AlertRepository>();
+    services.AddScoped<IAlertAckRepository, AlertAckRepository>();
+    services.AddScoped<INotificationDeliveryRepository, NotificationDeliveryRepository>();
+    services.AddScoped<IGroupRepository, GroupRepository>();
+    services.AddScoped<IGroupMessageRepository, GroupMessageRepository>();
+    services.AddScoped<TripTelemetryStore>();
+    services.AddScoped<ITripTelemetryWriter>(serviceProvider => serviceProvider.GetRequiredService<TripTelemetryStore>());
+    services.AddScoped<ITripPointReader>(serviceProvider => serviceProvider.GetRequiredService<TripTelemetryStore>());
+    services.AddScoped<IGroupMemberLocationWriter, GroupMemberLocationWriter>();
+    services.AddScoped<IAlertReadModel, AlertReadModel>();
+    services.AddScoped<IGroupReadModel, GroupReadModel>();
+    services.AddScoped<IPublicTrackingReadModel, PublicTrackingReadModel>();
 
-    s.AddSingleton<IIsolatedExecutor, ScopedExecutor>();
-    s.AddSingleton<ICooldown, MemoryCooldown>();
-    s.AddMemoryCache();
-    s.AddHealthChecks().AddDbContextCheck<AppDbContext>("db", tags: ["ready"]);
+    services.AddSingleton<IIsolatedExecutor, ScopedExecutor>();
+    services.AddSingleton<ICooldown, MemoryCooldown>();
+    services.AddMemoryCache();
+    services.AddHealthChecks().AddDbContextCheck<AppDbContext>("db", tags: ["ready"]);
 
     // Firebase: one context decides between the real FCM/GCS adapters and the safe log-only/503 ones.
-    s.AddSingleton<FirebaseContext>();
-    s.AddSingleton<IPushProvider>(sp => sp.GetRequiredService<FirebaseContext>().IsConfigured
-      ? ActivatorUtilities.CreateInstance<FcmPushSender>(sp) : ActivatorUtilities.CreateInstance<LogPushSender>(sp));
-    s.AddSingleton<IMediaStorage>(sp =>
+    services.AddSingleton<FirebaseContext>();
+    services.AddSingleton<IPushProvider>(serviceProvider => serviceProvider.GetRequiredService<FirebaseContext>().IsConfigured
+      ? ActivatorUtilities.CreateInstance<FcmPushSender>(serviceProvider) : ActivatorUtilities.CreateInstance<LogPushSender>(serviceProvider));
+    services.AddSingleton<IMediaStorage>(serviceProvider =>
     {
-      var fb = sp.GetRequiredService<FirebaseContext>();
-      return fb.IsConfigured
-        ? new GcsMediaStorage(fb.ServiceAccount!, StorageClient.Create(fb.Credential), sp.GetRequiredService<IOptions<StorageOptions>>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<GcsMediaStorage>>())
+      var firebaseContext = serviceProvider.GetRequiredService<FirebaseContext>();
+      return firebaseContext.IsConfigured
+        ? new GcsMediaStorage(firebaseContext.ServiceAccount!, StorageClient.Create(firebaseContext.Credential), serviceProvider.GetRequiredService<IOptions<StorageOptions>>(), serviceProvider.GetRequiredService<TimeProvider>(), serviceProvider.GetRequiredService<ILogger<GcsMediaStorage>>())
         : new UnconfiguredMediaStorage();
     });
-    s.AddSingleton<INotificationChannel, SmsChannel>();
-    s.AddSingleton<INotificationChannel, PushChannel>();
+    services.AddSingleton<INotificationChannel, SmsChannel>();
+    services.AddSingleton<INotificationChannel, PushChannel>();
 
     // SMS provider: Sms:Provider=esms → real gateway, anything else → log only (safe for dev). The body contains keys: HTTP logging removed.
-    if (string.Equals(cfg["Sms:Provider"], "esms", StringComparison.OrdinalIgnoreCase)) s.AddHttpClient<ISmsProvider, ESmsSender>().RemoveAllLoggers();
-    else s.AddSingleton<ISmsProvider, LogSmsSender>();
+    if (string.Equals(configuration["Sms:Provider"], "esms", StringComparison.OrdinalIgnoreCase)) services.AddHttpClient<ISmsProvider, ESmsSender>().RemoveAllLoggers();
+    else services.AddSingleton<ISmsProvider, LogSmsSender>();
 
     // The URL carries api_key: no HTTP logging for these clients.
-    s.AddHttpClient<IMapGateway, GoongClient>().RemoveAllLoggers();
-    s.AddHttpClient<IWeatherClient, OpenMeteoClient>();
-    return s;
+    services.AddHttpClient<IMapGateway, GoongClient>().RemoveAllLoggers();
+    services.AddHttpClient<IWeatherClient, OpenMeteoClient>();
+    return services;
   }
 }

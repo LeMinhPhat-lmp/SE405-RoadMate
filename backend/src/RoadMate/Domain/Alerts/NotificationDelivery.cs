@@ -70,22 +70,22 @@ public sealed class NotificationDelivery : Entity
     return Result.Success();
   }
 
-  public Result Claim(string workerId, DateTimeOffset now, TimeSpan lease)
+  public Result Claim(string workerId, DateTimeOffset currentTime, TimeSpan leaseDuration)
   {
-    bool eligible = (Status == DeliveryStatus.Queued && NextAttemptAt <= now)
-                 || (Status == DeliveryStatus.Processing && LockedUntil.HasValue && LockedUntil.Value < now);
-    if (!eligible)
+    bool isEligible = (Status == DeliveryStatus.Queued && NextAttemptAt <= currentTime)
+                 || (Status == DeliveryStatus.Processing && LockedUntil.HasValue && LockedUntil.Value < currentTime);
+    if (!isEligible)
     {
       return Errors.DeliveryInvalidState;
     }
     Status = DeliveryStatus.Processing;
     Attempts++;
     LockedBy = workerId;
-    LockedUntil = now + lease;
+    LockedUntil = currentTime + leaseDuration;
     return Result.Success();
   }
 
-  public Result MarkSent(string providerMessageId, DateTimeOffset now)
+  public Result MarkSent(string providerMessageId, DateTimeOffset sentAt)
   {
     if (Status != DeliveryStatus.Processing)
     {
@@ -93,27 +93,27 @@ public sealed class NotificationDelivery : Entity
     }
     Status = DeliveryStatus.Sent;
     ProviderMessageId = providerMessageId;
-    SentAt = now;
+    SentAt = sentAt;
     Error = null;
     LockedBy = null;
     LockedUntil = null;
     return Result.Success();
   }
 
-  public Result MarkFailed(string error, DateTimeOffset now, DeliveryRetryPolicy policy)
+  public Result MarkFailed(string errorMessage, DateTimeOffset failedAt, DeliveryRetryPolicy retryPolicy)
   {
     if (Status != DeliveryStatus.Processing)
     {
       return Errors.DeliveryInvalidState;
     }
-    Error = error.Length > 500 ? error.Substring(0, 500) : error;
+    Error = errorMessage.Length > 500 ? errorMessage.Substring(0, 500) : errorMessage;
     LockedBy = null;
     LockedUntil = null;
-    if (Attempts < policy.MaxAttempts)
+    if (Attempts < retryPolicy.MaxAttempts)
     {
       Status = DeliveryStatus.Queued;
-      var backoffIndex = Math.Min(Attempts, policy.Backoff.Count) - 1;
-      NextAttemptAt = now + policy.Backoff[backoffIndex];
+      var backoffIndex = Math.Min(Attempts, retryPolicy.Backoff.Count) - 1;
+      NextAttemptAt = failedAt + retryPolicy.Backoff[backoffIndex];
     }
     else
     {

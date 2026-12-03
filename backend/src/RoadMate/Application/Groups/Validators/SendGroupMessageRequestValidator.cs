@@ -8,7 +8,7 @@ public sealed class SendGroupMessageRequestValidator : AbstractValidator<SendGro
 {
   public SendGroupMessageRequestValidator()
   {
-    RuleFor(x => x.QuickType)
+    RuleFor(request => request.QuickType)
       .Must(QuickMessages.IsValid)
       .WithErrorCode("INVALID_QUICK_TYPE")
       .WithMessage($"quickType phải là một trong: {string.Join(", ", QuickMessages.All)}.");

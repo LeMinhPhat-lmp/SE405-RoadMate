@@ -13,18 +13,18 @@ public sealed class SimulateAlertRequestValidator : AbstractValidator<SimulateAl
   private const double DefaultLat = 10.7769;
   private const double DefaultLng = 106.7009;
 
-  public SimulateAlertRequestValidator(IOptions<DebugOptions> debug)
+  public SimulateAlertRequestValidator(IOptions<DebugOptions> debugOptions)
   {
     // Keep 404 SIMULATOR_DISABLED precedence when the debug simulator is turned off.
-    When(_ => debug.Value.EnableSimulator, () =>
+    When(_ => debugOptions.Value.EnableSimulator, () =>
     {
-      RuleFor(x => x.Type)
-        .Must(t => t is null || EnumWire.TryParse<AlertType>(t, out _))
+      RuleFor(request => request.Type)
+        .Must(alertTypeValue => alertTypeValue is null || EnumWire.TryParse<AlertType>(alertTypeValue, out _))
         .WithErrorCode("INVALID_TYPE")
         .WithMessage($"type phải thuộc: {EnumWire.JoinWire<AlertType>()}.");
 
-      RuleFor(x => x)
-        .Must(r => GeoPoint.Create(r.Lat ?? DefaultLat, r.Lng ?? DefaultLng).IsSuccess)
+      RuleFor(request => request)
+        .Must(request => GeoPoint.Create(request.Lat ?? DefaultLat, request.Lng ?? DefaultLng).IsSuccess)
         .OverridePropertyName("Location")
         .WithError(Errors.InvalidLocation);
     });

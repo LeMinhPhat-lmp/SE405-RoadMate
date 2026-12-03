@@ -10,8 +10,8 @@ public sealed class HeartbeatRequestValidator : AbstractValidator<HeartbeatReque
 {
   public HeartbeatRequestValidator()
   {
-    RuleFor(x => x)
-      .Must(r => GeoPoint.Create(r.Lat, r.Lng).IsSuccess)
+    RuleFor(request => request)
+      .Must(request => GeoPoint.Create(request.Lat, request.Lng).IsSuccess)
       .OverridePropertyName("Location")
       .WithError(Errors.InvalidLocation);
   }

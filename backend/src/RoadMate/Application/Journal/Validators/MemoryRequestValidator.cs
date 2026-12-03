@@ -10,8 +10,8 @@ public sealed class MemoryRequestValidator : AbstractValidator<MemoryRequest>
 {
   public MemoryRequestValidator()
   {
-    RuleFor(x => x.Type)
-      .Must(t => EnumWire.TryParse<MemoryType>(t, out _))
+    RuleFor(request => request.Type)
+      .Must(memoryTypeValue => EnumWire.TryParse<MemoryType>(memoryTypeValue, out _))
       .WithErrorCode("INVALID_TYPE")
       .WithMessage("type phải là photo|note|video.");
   }

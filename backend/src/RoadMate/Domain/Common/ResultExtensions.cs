@@ -3,32 +3,32 @@ namespace RoadMate.Domain.Common;
 /// <summary>Railway helpers that remove <c>if (x.IsFailure) return x.Error;</c> boilerplate. Failure short-circuits, error is preserved.</summary>
 public static class ResultExtensions
 {
-  public static Result<TOut> Map<TIn, TOut>(this Result<TIn> r, Func<TIn, TOut> map) =>
-    r.IsFailure ? r.Error : map(r.Value);
+  public static Result<TOut> Map<TIn, TOut>(this Result<TIn> result, Func<TIn, TOut> mapper) =>
+    result.IsFailure ? result.Error : mapper(result.Value);
 
-  public static Result<TOut> Bind<TIn, TOut>(this Result<TIn> r, Func<TIn, Result<TOut>> next) =>
-    r.IsFailure ? r.Error : next(r.Value);
+  public static Result<TOut> Bind<TIn, TOut>(this Result<TIn> result, Func<TIn, Result<TOut>> binder) =>
+    result.IsFailure ? result.Error : binder(result.Value);
 
-  public static Result Bind<TIn>(this Result<TIn> r, Func<TIn, Result> next) =>
-    r.IsFailure ? r.Error : next(r.Value);
+  public static Result Bind<TIn>(this Result<TIn> result, Func<TIn, Result> binder) =>
+    result.IsFailure ? result.Error : binder(result.Value);
 
-  public static Result<T> Ensure<T>(this Result<T> r, Func<T, bool> predicate, Error error) =>
-    r.IsFailure ? r : predicate(r.Value) ? r : error;
+  public static Result<T> Ensure<T>(this Result<T> result, Func<T, bool> predicate, Error error) =>
+    result.IsFailure ? result : predicate(result.Value) ? result : error;
 
-  public static Result<T> Tap<T>(this Result<T> r, Action<T> action)
+  public static Result<T> Tap<T>(this Result<T> result, Action<T> action)
   {
-    if (r.IsSuccess) action(r.Value);
-    return r;
+    if (result.IsSuccess) action(result.Value);
+    return result;
   }
 
-  public static TOut Match<TIn, TOut>(this Result<TIn> r, Func<TIn, TOut> ok, Func<Error, TOut> fail) =>
-    r.IsSuccess ? ok(r.Value) : fail(r.Error);
+  public static TOut Match<TIn, TOut>(this Result<TIn> result, Func<TIn, TOut> onSuccess, Func<Error, TOut> onFailure) =>
+    result.IsSuccess ? onSuccess(result.Value) : onFailure(result.Error);
 
-  public static Result OnFailure(this Result r, Action<Error> action)
+  public static Result OnFailure(this Result result, Action<Error> action)
   {
-    if (r.IsFailure) action(r.Error);
-    return r;
+    if (result.IsFailure) action(result.Error);
+    return result;
   }
 
-  public static Result<T> ToResult<T>(this T? value, Error ifNull) where T : class => value is null ? ifNull : value;
+  public static Result<T> ToResult<T>(this T? value, Error nullError) where T : class => value is null ? nullError : value;
 }

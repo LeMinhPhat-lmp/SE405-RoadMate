@@ -15,17 +15,17 @@ namespace RoadMate.Api.Startup;
 public static class OptionsExtensions
 {
   /// <summary>Đăng ký mọi *Options và section cấu hình tương ứng trong appsettings.</summary>
-  public static IServiceCollection AddAppOptions(this IServiceCollection services, IConfiguration cfg) => services
-    .Configure<AlertOptions>(cfg.GetSection("Alert"))
-    .Configure<TrackingOptions>(cfg.GetSection("Tracking"))
-    .Configure<GoongOptions>(cfg.GetSection("Goong"))
-    .Configure<MapOptions>(cfg.GetSection("Goong"))
-    .Configure<SmsOptions>(cfg.GetSection("Sms"))
-    .Configure<DebugOptions>(cfg.GetSection("Debug"))
-    .Configure<SafetyOptions>(cfg.GetSection("Safety"))
-    .Configure<GroupOptions>(cfg.GetSection("Groups"))
-    .Configure<WeatherOptions>(cfg.GetSection("Weather"))
-    .Configure<StorageOptions>(cfg.GetSection("Storage"))
-    .Configure<FirebaseOptions>(cfg.GetSection("Firebase"))
-    .Configure<ObservabilityOptions>(cfg.GetSection(ObservabilityOptions.Section));
+  public static IServiceCollection AddAppOptions(this IServiceCollection services, IConfiguration configuration) => services
+    .Configure<AlertOptions>(configuration.GetSection("Alert"))
+    .Configure<TrackingOptions>(configuration.GetSection("Tracking"))
+    .Configure<GoongOptions>(configuration.GetSection("Goong"))
+    .Configure<MapOptions>(configuration.GetSection("Goong"))
+    .Configure<SmsOptions>(configuration.GetSection("Sms"))
+    .Configure<DebugOptions>(configuration.GetSection("Debug"))
+    .Configure<SafetyOptions>(configuration.GetSection("Safety"))
+    .Configure<GroupOptions>(configuration.GetSection("Groups"))
+    .Configure<WeatherOptions>(configuration.GetSection("Weather"))
+    .Configure<StorageOptions>(configuration.GetSection("Storage"))
+    .Configure<FirebaseOptions>(configuration.GetSection("Firebase"))
+    .Configure<ObservabilityOptions>(configuration.GetSection(ObservabilityOptions.Section));
 }

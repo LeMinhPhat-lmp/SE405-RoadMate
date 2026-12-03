@@ -7,25 +7,25 @@ namespace RoadMate.Infrastructure.Persistence;
 public static class ModelBuilderExtensions
 {
   /// <summary>Mọi Entity đều tự sinh Id bằng Guid.NewGuid() trong Domain; cấu hình ValueGeneratedNever để EF Core nhận diện entity con thêm vào aggregate đang tracked là Added thay vì Modified.</summary>
-  public static ModelBuilder ApplyClientGeneratedIds(this ModelBuilder b)
+  public static ModelBuilder ApplyClientGeneratedIds(this ModelBuilder modelBuilder)
   {
-    foreach (var et in b.Model.GetEntityTypes().Where(t => typeof(Entity).IsAssignableFrom(t.ClrType)))
+    foreach (var entityType in modelBuilder.Model.GetEntityTypes().Where(entityMetadata => typeof(Entity).IsAssignableFrom(entityMetadata.ClrType)))
     {
-      b.Entity(et.ClrType).Property(nameof(Entity.Id)).ValueGeneratedNever();
+      modelBuilder.Entity(entityType.ClrType).Property(nameof(Entity.Id)).ValueGeneratedNever();
     }
-    return b;
+    return modelBuilder;
   }
 
   /// <summary>Mọi entity ISoftDeletableEntity tự động ẩn bản ghi đã xoá mềm (dùng IgnoreQueryFilters() để xem lại).</summary>
-  public static ModelBuilder ApplySoftDeleteQueryFilters(this ModelBuilder b)
+  public static ModelBuilder ApplySoftDeleteQueryFilters(this ModelBuilder modelBuilder)
   {
-    foreach (var et in b.Model.GetEntityTypes().Where(t => typeof(ISoftDeletableEntity).IsAssignableFrom(t.ClrType)))
+    foreach (var entityType in modelBuilder.Model.GetEntityTypes().Where(entityMetadata => typeof(ISoftDeletableEntity).IsAssignableFrom(entityMetadata.ClrType)))
     {
-      var p = Expression.Parameter(et.ClrType, "e");
-      var deletedAt = Expression.Property(p, nameof(ISoftDeletableEntity.DeletedAt));
-      var body = Expression.Equal(deletedAt, Expression.Constant(null, typeof(DateTimeOffset?)));
-      et.SetQueryFilter(Expression.Lambda(body, p));
+      var entityParameter = Expression.Parameter(entityType.ClrType, "e");
+      var deletedAtProperty = Expression.Property(entityParameter, nameof(ISoftDeletableEntity.DeletedAt));
+      var filterExpression = Expression.Equal(deletedAtProperty, Expression.Constant(null, typeof(DateTimeOffset?)));
+      entityType.SetQueryFilter(Expression.Lambda(filterExpression, entityParameter));
     }
-    return b;
+    return modelBuilder;
   }
 }

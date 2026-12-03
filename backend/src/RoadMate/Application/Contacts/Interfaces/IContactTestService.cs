@@ -5,5 +5,5 @@ namespace RoadMate.Application.Contacts.Interfaces;
 
 public interface IContactTestService
 {
-  Task<Result<List<DeliveryResponse>>> TestAsync(Guid userId, Guid contactId, CancellationToken ct);
+  Task<Result<List<DeliveryResponse>>> TestAsync(Guid userId, Guid contactId, CancellationToken cancellationToken);
 }

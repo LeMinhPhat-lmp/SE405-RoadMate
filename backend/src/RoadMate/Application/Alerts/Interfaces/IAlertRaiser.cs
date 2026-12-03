@@ -9,5 +9,5 @@ namespace RoadMate.Application.Alerts.Interfaces;
 /// <summary>Single place where alerts are created (user, simulator, server monitors): idempotency, policy, outbox planning, one commit.</summary>
 public interface IAlertRaiser
 {
-  Task<Result<RaisedAlert>> RaiseAsync(RaiseAlertCommand cmd, DateTimeOffset now, CancellationToken ct);
+  Task<Result<RaisedAlert>> RaiseAsync(RaiseAlertCommand command, DateTimeOffset currentTime, CancellationToken cancellationToken);
 }

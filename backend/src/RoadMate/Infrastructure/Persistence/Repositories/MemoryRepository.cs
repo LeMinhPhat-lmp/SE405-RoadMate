@@ -6,27 +6,27 @@ using RoadMate.Domain.Trips;
 
 namespace RoadMate.Infrastructure.Persistence.Repositories;
 
-public class MemoryRepository(AppDbContext db, ICurrentUser user, TimeProvider clock) : SoftDeleteRepositoryBase<Memory>(db, user, clock), IMemoryRepository
+public class MemoryRepository(AppDbContext dbContext, ICurrentUser currentUser, TimeProvider timeProvider) : SoftDeleteRepositoryBase<Memory>(dbContext, currentUser, timeProvider), IMemoryRepository
 {
-  public Task<Memory?> GetOwnedAsync(Guid memoryId, Guid ownerId, CancellationToken ct = default) =>
-    Set.FirstOrDefaultAsync(m => m.Id == memoryId && Db.Trips.Any(t => t.Id == m.TripId && t.OwnerId == ownerId), ct);
+  public Task<Memory?> GetOwnedAsync(Guid memoryId, Guid ownerId, CancellationToken cancellationToken = default) =>
+    Set.FirstOrDefaultAsync(memory => memory.Id == memoryId && Db.Trips.Any(trip => trip.Id == memory.TripId && trip.OwnerId == ownerId), cancellationToken);
 
-  public async Task<IReadOnlyList<Memory>> ListByTripAsync(Guid tripId, CancellationToken ct = default) =>
-    await Set.AsNoTracking().Where(m => m.TripId == tripId).OrderBy(m => m.TakenAt).ThenBy(m => m.Id).ToListAsync(ct);
+  public async Task<IReadOnlyList<Memory>> ListByTripAsync(Guid tripId, CancellationToken cancellationToken = default) =>
+    await Set.AsNoTracking().Where(memory => memory.TripId == tripId).OrderBy(memory => memory.TakenAt).ThenBy(memory => memory.Id).ToListAsync(cancellationToken);
 
-  public async Task<CursorPage<Memory>> ListByTripPageAsync(Guid tripId, CursorPosition? after, int limit, CancellationToken ct = default)
+  public async Task<CursorPage<Memory>> ListByTripPageAsync(Guid tripId, CursorPosition? cursorPosition, int limit, CancellationToken cancellationToken = default)
   {
-    var take = CursorPagination.NormalizeLimit(limit);
-    IQueryable<Memory> q = Set.AsNoTracking().Where(m => m.TripId == tripId);
+    var normalizedLimit = CursorPagination.NormalizeLimit(limit);
+    IQueryable<Memory> memoryQuery = Set.AsNoTracking().Where(memory => memory.TripId == tripId);
 
-    if (after is not null)
+    if (cursorPosition is not null)
     {
-      var afterAt = after.SortAt;
-      var afterId = after.Id;
-      q = q.Where(m => m.TakenAt > afterAt || (m.TakenAt == afterAt && m.Id.CompareTo(afterId) > 0));
+      var cursorSortAt = cursorPosition.SortAt;
+      var cursorId = cursorPosition.Id;
+      memoryQuery = memoryQuery.Where(memory => memory.TakenAt > cursorSortAt || (memory.TakenAt == cursorSortAt && memory.Id.CompareTo(cursorId) > 0));
     }
 
-    var rows = await q.OrderBy(m => m.TakenAt).ThenBy(m => m.Id).Take(take + 1).ToListAsync(ct);
-    return CursorPagination.ToPage(rows, take, m => new CursorPosition(m.TakenAt, m.Id));
+    var memories = await memoryQuery.OrderBy(memory => memory.TakenAt).ThenBy(memory => memory.Id).Take(normalizedLimit + 1).ToListAsync(cancellationToken);
+    return CursorPagination.ToPage(memories, normalizedLimit, memory => new CursorPosition(memory.TakenAt, memory.Id));
   }
 }

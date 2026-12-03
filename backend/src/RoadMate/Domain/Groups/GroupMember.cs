@@ -19,11 +19,11 @@ public sealed class GroupMember : Entity
   public DateTimeOffset? StragglingSince { get; internal set; }
   public User? User { get; private set; }
 
-  internal static GroupMember Create(Guid groupId, Guid userId, GroupRole role, DateTimeOffset now) =>
-    new() { Id = Guid.NewGuid(), GroupId = groupId, UserId = userId, Role = role, JoinedAt = now };
+  internal static GroupMember Create(Guid groupId, Guid userId, GroupRole role, DateTimeOffset joinedAt) =>
+    new() { Id = Guid.NewGuid(), GroupId = groupId, UserId = userId, Role = role, JoinedAt = joinedAt };
 
-  internal void Report(GeoPoint at, int? battery, DateTimeOffset now)
+  internal void Report(GeoPoint location, int? batteryLevel, DateTimeOffset reportedAt)
   {
-    LastLat = at.Lat; LastLng = at.Lng; LastBattery = battery; LocationUpdatedAt = now;
+    LastLat = location.Lat; LastLng = location.Lng; LastBattery = batteryLevel; LocationUpdatedAt = reportedAt;
   }
 }

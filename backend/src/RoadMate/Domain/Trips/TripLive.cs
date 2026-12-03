@@ -22,13 +22,13 @@ public sealed class TripLive : Entity
   internal static TripLive CreateFor(Guid tripId) =>
     new() { Id = Guid.NewGuid(), TripId = tripId };
 
-  internal void Apply(double lat, double lng, double? speed, int? battery, bool networkOk, DateTimeOffset reportedAt, DateTimeOffset receivedAt)
+  internal void Apply(double latitude, double longitude, double? speed, int? batteryLevel, bool isNetworkAvailable, DateTimeOffset reportedAt, DateTimeOffset receivedAt)
   {
-    Lat = lat;
-    Lng = lng;
+    Lat = latitude;
+    Lng = longitude;
     Speed = speed;
-    Battery = battery ?? Battery;
-    NetworkOk = networkOk;
+    Battery = batteryLevel ?? Battery;
+    NetworkOk = isNetworkAvailable;
     ReportedAt = reportedAt;
     UpdatedAt = receivedAt;
   }

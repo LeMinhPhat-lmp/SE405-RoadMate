@@ -2,14 +2,15 @@ namespace RoadMate.Domain.Common;
 
 public static class Geo
 {
-  public static double HaversineMeters(double lat1, double lng1, double lat2, double lng2)
+  public static double HaversineMeters(double originLatitude, double originLongitude, double destinationLatitude, double destinationLongitude)
   {
-    const double R = 6371000;
-    double dLat = double.DegreesToRadians(lat2 - lat1), dLng = double.DegreesToRadians(lng2 - lng1);
-    double a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) +
-      Math.Cos(double.DegreesToRadians(lat1)) * Math.Cos(double.DegreesToRadians(lat2)) * Math.Sin(dLng / 2) * Math.Sin(dLng / 2);
-    return 2 * R * Math.Asin(Math.Sqrt(a));
+    const double EarthRadiusMeters = 6371000;
+    double latitudeDeltaRadians = double.DegreesToRadians(destinationLatitude - originLatitude);
+    double longitudeDeltaRadians = double.DegreesToRadians(destinationLongitude - originLongitude);
+    double haversineFactor = Math.Sin(latitudeDeltaRadians / 2) * Math.Sin(latitudeDeltaRadians / 2) +
+      Math.Cos(double.DegreesToRadians(originLatitude)) * Math.Cos(double.DegreesToRadians(destinationLatitude)) * Math.Sin(longitudeDeltaRadians / 2) * Math.Sin(longitudeDeltaRadians / 2);
+    return 2 * EarthRadiusMeters * Math.Asin(Math.Sqrt(haversineFactor));
   }
 
-  public static bool ValidLatLng(double lat, double lng) => lat is >= -90 and <= 90 && lng is >= -180 and <= 180;
+  public static bool ValidLatLng(double latitude, double longitude) => latitude is >= -90 and <= 90 && longitude is >= -180 and <= 180;
 }

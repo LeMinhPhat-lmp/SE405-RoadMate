@@ -12,38 +12,38 @@ using RoadMate.Domain.ValueObjects;
 
 namespace RoadMate.Application.Alerts.Implements;
 
-public class AlertService(ITripRepository trips, IAlertRaiser raiser, IAlertReadModel read, TimeProvider clock) : IAlertService
+public class AlertService(ITripRepository tripRepository, IAlertRaiser alertRaiser, IAlertReadModel alertReadModel, TimeProvider timeProvider) : IAlertService
 {
-  public async Task<Result<AlertResponse>> CreateAsync(Guid userId, Guid tripId, CreateAlertRequest req, CancellationToken ct)
+  public async Task<Result<AlertResponse>> CreateAsync(Guid userId, Guid tripId, CreateAlertRequest request, CancellationToken cancellationToken)
   {
     // Request shape (clientId/type/coordinates) was validated by the request validator.
-    var trip = await trips.GetOwnedActiveAsync(tripId, userId, false, ct);
-    if (trip.IsFailure) return trip.Error;
-    EnumWire.TryParse<AlertType>(req.Type, out var type);
-    var cmd = new RaiseAlertCommand(tripId, userId, ClientRequestId.Create(req.ClientId).Value, type, GeoPoint.Create(req.Lat, req.Lng).Value, req.Battery, null);
-    var raised = await raiser.RaiseAsync(cmd, clock.GetUtcNow(), ct);
-    if (raised.IsFailure) return raised.Error;
-    return raised.Value.Created
-      ? raised.Value.Alert.ToDto(raised.Value.Plan.Deliveries, raised.Value.Plan.Acks)
-      : await ExistingAsync(raised.Value.Alert, ct);
+    var activeTripResult = await tripRepository.GetOwnedActiveAsync(tripId, userId, false, cancellationToken);
+    if (activeTripResult.IsFailure) return activeTripResult.Error;
+    EnumWire.TryParse<AlertType>(request.Type, out var alertType);
+    var raiseAlertCommand = new RaiseAlertCommand(tripId, userId, ClientRequestId.Create(request.ClientId).Value, alertType, GeoPoint.Create(request.Lat, request.Lng).Value, request.Battery, null);
+    var raisedAlertResult = await alertRaiser.RaiseAsync(raiseAlertCommand, timeProvider.GetUtcNow(), cancellationToken);
+    if (raisedAlertResult.IsFailure) return raisedAlertResult.Error;
+    return raisedAlertResult.Value.Created
+      ? raisedAlertResult.Value.Alert.ToDto(raisedAlertResult.Value.Plan.Deliveries, raisedAlertResult.Value.Plan.Acks)
+      : await ExistingAsync(raisedAlertResult.Value.Alert, cancellationToken);
   }
 
-  public async Task<Result<List<AlertResponse>>> ListAsync(Guid userId, Guid tripId, CancellationToken ct)
+  public async Task<Result<List<AlertResponse>>> ListAsync(Guid userId, Guid tripId, CancellationToken cancellationToken)
   {
-    var trip = await trips.GetOwnedAsync(tripId, userId, ct);
+    var trip = await tripRepository.GetOwnedAsync(tripId, userId, cancellationToken);
     if (trip is null) return Errors.TripNotFound;
-    return (await read.ListForTripAsync(tripId, ct)).ToList();
+    return (await alertReadModel.ListForTripAsync(tripId, cancellationToken)).ToList();
   }
 
-  public async Task<Result<CursorPageResponse<AlertResponse>>> ListPageAsync(Guid userId, Guid tripId, string? cursor, int? limit, CancellationToken ct)
+  public async Task<Result<CursorPageResponse<AlertResponse>>> ListPageAsync(Guid userId, Guid tripId, string? cursor, int? limit, CancellationToken cancellationToken)
   {
-    if (!CursorPosition.TryDecode(cursor, out var after)) return CursorPagination.InvalidCursor;
-    var trip = await trips.GetOwnedAsync(tripId, userId, ct);
+    if (!CursorPosition.TryDecode(cursor, out var cursorPosition)) return CursorPagination.InvalidCursor;
+    var trip = await tripRepository.GetOwnedAsync(tripId, userId, cancellationToken);
     if (trip is null) return Errors.TripNotFound;
-    var page = await read.ListForTripPageAsync(tripId, after, CursorPagination.NormalizeLimit(limit), ct);
-    return new CursorPageResponse<AlertResponse>(page.Items, page.NextCursor, page.HasMore);
+    var alertPage = await alertReadModel.ListForTripPageAsync(tripId, cursorPosition, CursorPagination.NormalizeLimit(limit), cancellationToken);
+    return new CursorPageResponse<AlertResponse>(alertPage.Items, alertPage.NextCursor, alertPage.HasMore);
   }
 
-  private async Task<AlertResponse> ExistingAsync(Alert a, CancellationToken ct) =>
-    (await read.ListForTripAsync(a.TripId, ct)).FirstOrDefault(x => x.Id == a.Id) ?? a.ToDto([], []);
+  private async Task<AlertResponse> ExistingAsync(Alert alert, CancellationToken cancellationToken) =>
+    (await alertReadModel.ListForTripAsync(alert.TripId, cancellationToken)).FirstOrDefault(alertResponse => alertResponse.Id == alert.Id) ?? alert.ToDto([], []);
 }

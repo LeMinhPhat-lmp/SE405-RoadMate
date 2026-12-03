@@ -9,21 +9,21 @@ namespace RoadMate.Api.Startup;
 public static class AuthenticationExtensions
 {
   /// <summary>Firebase ID token (hoặc DevAuth khi phát triển) + ngữ cảnh người dùng hiện tại (Firebase UID -> Id nội bộ).</summary>
-  public static IServiceCollection AddAppAuthentication(this IServiceCollection services, IConfiguration cfg, bool useDevAuth)
+  public static IServiceCollection AddAppAuthentication(this IServiceCollection services, IConfiguration configuration, bool isDevAuthEnabled)
   {
-    if (useDevAuth)
+    if (isDevAuthEnabled)
     {
       services.AddAuthentication(DevAuthHandler.Scheme)
         .AddScheme<AuthenticationSchemeOptions, DevAuthHandler>(DevAuthHandler.Scheme, _ => { });
     }
     else
     {
-      var projectId = cfg["Firebase:ProjectId"] ?? throw new InvalidOperationException("Thiếu Firebase:ProjectId");
-      services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
+      var projectId = configuration["Firebase:ProjectId"] ?? throw new InvalidOperationException("Thiếu Firebase:ProjectId");
+      services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(jwtBearerOptions =>
       {
-        o.Authority = $"https://securetoken.google.com/{projectId}";
-        o.MapInboundClaims = false;
-        o.TokenValidationParameters = new TokenValidationParameters
+        jwtBearerOptions.Authority = $"https://securetoken.google.com/{projectId}";
+        jwtBearerOptions.MapInboundClaims = false;
+        jwtBearerOptions.TokenValidationParameters = new TokenValidationParameters
         {
           ValidateIssuer = true,
           ValidIssuer = $"https://securetoken.google.com/{projectId}",

@@ -8,28 +8,28 @@ public static class OptimisticRetry
 {
   public static readonly Error Conflict = Error.Conflict("CONCURRENCY_CONFLICT", "Dữ liệu vừa được thay đổi, hãy thử lại.");
 
-  public static async Task<Result<T>> RunAsync<T>(IUnitOfWork uow, Func<CancellationToken, Task<Result<T>>> op, int maxAttempts = 3, CancellationToken ct = default)
+  public static async Task<Result<T>> RunAsync<T>(IUnitOfWork unitOfWork, Func<CancellationToken, Task<Result<T>>> operation, int maximumAttempts = 3, CancellationToken cancellationToken = default)
   {
-    for (var attempt = 1; ; attempt++)
+    for (var attemptNumber = 1; ; attemptNumber++)
     {
-      try { return await op(ct); }
+      try { return await operation(cancellationToken); }
       catch (ConcurrencyConflictException)
       {
-        uow.DiscardChanges();
-        if (attempt >= maxAttempts) return Conflict;
+        unitOfWork.DiscardChanges();
+        if (attemptNumber >= maximumAttempts) return Conflict;
       }
     }
   }
 
-  public static async Task<Result> RunAsync(IUnitOfWork uow, Func<CancellationToken, Task<Result>> op, int maxAttempts = 3, CancellationToken ct = default)
+  public static async Task<Result> RunAsync(IUnitOfWork unitOfWork, Func<CancellationToken, Task<Result>> operation, int maximumAttempts = 3, CancellationToken cancellationToken = default)
   {
-    for (var attempt = 1; ; attempt++)
+    for (var attemptNumber = 1; ; attemptNumber++)
     {
-      try { return await op(ct); }
+      try { return await operation(cancellationToken); }
       catch (ConcurrencyConflictException)
       {
-        uow.DiscardChanges();
-        if (attempt >= maxAttempts) return Conflict;
+        unitOfWork.DiscardChanges();
+        if (attemptNumber >= maximumAttempts) return Conflict;
       }
     }
   }

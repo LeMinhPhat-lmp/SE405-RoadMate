@@ -9,8 +9,8 @@ public sealed class JoinGroupRequestValidator : AbstractValidator<JoinGroupReque
 {
   public JoinGroupRequestValidator()
   {
-    RuleFor(x => x.Code)
-      .Must(c => GroupCode.Normalize(c) is not null)
+    RuleFor(request => request.Code)
+      .Must(groupCode => GroupCode.Normalize(groupCode) is not null)
       .WithError(GroupErrors.InvalidCode);
   }
 }

@@ -7,5 +7,5 @@ namespace RoadMate.Application.Alerts.Interfaces;
 /// <summary>Decides whether a REAL notification may go to a phone for this alert (simulator: dry-run / allow-list).</summary>
 public interface ISimulationGate
 {
-  bool AllowsSend(Alert alert, string phone);
+  bool AllowsSend(Alert alert, string phoneNumber);
 }

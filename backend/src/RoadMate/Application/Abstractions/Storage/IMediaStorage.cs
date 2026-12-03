@@ -8,12 +8,12 @@ namespace RoadMate.Application.Abstractions.Storage;
 /// </summary>
 public interface IMediaStorage
 {
-  /// <summary>URL PUT để upload đúng <paramref name="contentType"/> (và tối đa <paramref name="maxBytes"/> nếu bật EnforceSizeLimit).</summary>
-  Result<SignedUpload> CreateUploadUrl(string objectPath, string contentType, long maxBytes);
+  /// <summary>URL PUT để upload đúng <paramref name="contentType"/> (và tối đa <paramref name="maximumBytes"/> nếu bật EnforceSizeLimit).</summary>
+  Result<SignedUpload> CreateUploadUrl(string objectPath, string contentType, long maximumBytes);
 
   /// <summary>URL GET có hạn để đọc object.</summary>
   Result<SignedUrl> CreateDownloadUrl(string objectPath);
 
   /// <summary>Metadata object (kích thước, content type); NotFound nếu chưa upload.</summary>
-  Task<Result<StoredObject>> GetObjectAsync(string objectPath, CancellationToken ct);
+  Task<Result<StoredObject>> GetObjectAsync(string objectPath, CancellationToken cancellationToken);
 }

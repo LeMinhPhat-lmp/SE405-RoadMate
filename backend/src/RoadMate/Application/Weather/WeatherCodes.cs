@@ -3,7 +3,7 @@ namespace RoadMate.Application.Weather;
 /// <summary>Mã thời tiết WMO (Open-Meteo) -> mô tả tiếng Việt (hàm thuần).</summary>
 public static class WeatherCodes
 {
-  public static string Describe(int code) => code switch
+  public static string Describe(int weatherCode) => weatherCode switch
   {
     0 => "Trời quang",
     1 => "Ít mây",
@@ -21,5 +21,5 @@ public static class WeatherCodes
     _ => "Không rõ"
   };
 
-  public static bool IsThunderstorm(int code) => code is 95 or 96 or 99;
+  public static bool IsThunderstorm(int weatherCode) => weatherCode is 95 or 96 or 99;
 }

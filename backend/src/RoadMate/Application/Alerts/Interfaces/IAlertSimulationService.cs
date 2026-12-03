@@ -6,5 +6,5 @@ namespace RoadMate.Application.Alerts.Interfaces;
 
 public interface IAlertSimulationService
 {
-  Task<Result<AlertResponse>> SimulateAsync(Guid userId, SimulateAlertRequest req, CancellationToken ct);
+  Task<Result<AlertResponse>> SimulateAsync(Guid userId, SimulateAlertRequest request, CancellationToken cancellationToken);
 }

@@ -9,9 +9,9 @@ namespace RoadMate.Infrastructure.Persistence.Configurations;
 
 public class MemoryConfiguration : IEntityTypeConfiguration<Memory>
 {
-  public void Configure(EntityTypeBuilder<Memory> e)
+  public void Configure(EntityTypeBuilder<Memory> entityBuilder)
   {
-    e.HasOne(x => x.Trip).WithMany().HasForeignKey(x => x.TripId);
-    e.HasIndex(x => new { x.TripId, x.TakenAt, x.Id });
+    entityBuilder.HasOne(memory => memory.Trip).WithMany().HasForeignKey(memory => memory.TripId);
+    entityBuilder.HasIndex(memory => new { memory.TripId, memory.TakenAt, memory.Id });
   }
 }

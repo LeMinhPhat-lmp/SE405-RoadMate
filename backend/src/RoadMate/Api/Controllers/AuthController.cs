@@ -7,17 +7,17 @@ using RoadMate.Application.Accounts.DTOs.Requests;
 
 namespace RoadMate.Api.Controllers;
 
-public class AuthController(IAuthService svc) : ApiControllerBase
+public class AuthController(IAuthService authService) : ApiControllerBase
 {
   /// <summary>Gọi ngay sau khi đăng nhập Firebase: tạo/cập nhật user và lưu fcmToken.</summary>
   [AllowUnsyncedUser]
   [HttpPost("auth/sync")]
-  public async Task<IActionResult> Sync(SyncRequest req, CancellationToken ct) =>
-    Handle(await svc.SyncAsync(new TokenIdentity(FirebaseUid, User.FindFirstValue("email"), User.FindFirstValue("name"), User.FindFirstValue("phone_number")), req, ct));
+  public async Task<IActionResult> Sync(SyncRequest request, CancellationToken cancellationToken) =>
+    Handle(await authService.SyncAsync(new TokenIdentity(FirebaseUid, User.FindFirstValue("email"), User.FindFirstValue("name"), User.FindFirstValue("phone_number")), request, cancellationToken));
 
   [HttpGet("me")]
-  public async Task<IActionResult> Me(CancellationToken ct) => Handle(await svc.GetMeAsync(UserId, ct));
+  public async Task<IActionResult> Me(CancellationToken cancellationToken) => Handle(await authService.GetMeAsync(UserId, cancellationToken));
 
   [HttpPut("me")]
-  public async Task<IActionResult> UpdateMe(UpdateProfileRequest req, CancellationToken ct) => Handle(await svc.UpdateMeAsync(UserId, req, ct));
+  public async Task<IActionResult> UpdateMe(UpdateProfileRequest request, CancellationToken cancellationToken) => Handle(await authService.UpdateMeAsync(UserId, request, cancellationToken));
 }

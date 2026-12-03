@@ -14,14 +14,14 @@ namespace RoadMate.Application.Monitoring.Implements;
 /// Server-side detection of the two conditions only the server can notice: silence (lost signal) and not coming home (late return).
 /// Each trip is checked in its OWN scope so a failing trip never blocks the others.
 /// </summary>
-public class TripMonitorService(ITripRepository trips, IIsolatedExecutor isolated, ILogger<TripMonitorService> log) : ITripMonitorService
+public class TripMonitorService(ITripRepository tripRepository, IIsolatedExecutor isolatedExecutor, ILogger<TripMonitorService> logger) : ITripMonitorService
 {
-  public async Task RunOnceAsync(CancellationToken ct)
+  public async Task RunOnceAsync(CancellationToken cancellationToken)
   {
-    foreach (var tripId in (await trips.ListActiveForMonitoringAsync(ct)).Select(t => t.Id).ToList())
+    foreach (var tripId in (await tripRepository.ListActiveForMonitoringAsync(cancellationToken)).Select(trip => trip.Id).ToList())
     {
-      try { await isolated.RunAsync<ITripCheckService>(s => s.CheckAsync(tripId, ct), ct); }
-      catch (Exception ex) when (ex is not OperationCanceledException) { log.LogError(ex, "Giám sát chuyến {TripId} lỗi, bỏ qua và tiếp tục chuyến khác", tripId); }
+      try { await isolatedExecutor.RunAsync<ITripCheckService>(tripCheckService => tripCheckService.CheckAsync(tripId, cancellationToken), cancellationToken); }
+      catch (Exception exception) when (exception is not OperationCanceledException) { logger.LogError(exception, "Giám sát chuyến {TripId} lỗi, bỏ qua và tiếp tục chuyến khác", tripId); }
     }
   }
 }

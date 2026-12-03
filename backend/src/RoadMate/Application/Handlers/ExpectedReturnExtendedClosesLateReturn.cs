@@ -7,10 +7,10 @@ using RoadMate.Domain.Events;
 namespace RoadMate.Application.Handlers;
 
 /// <summary>The owner answered "still riding": the late-return alert is no longer valid.</summary>
-public sealed class ExpectedReturnExtendedClosesLateReturn(IAlertRepository alerts) : IDomainEventHandler<ExpectedReturnExtended>
+public sealed class ExpectedReturnExtendedClosesLateReturn(IAlertRepository alertRepository) : IDomainEventHandler<ExpectedReturnExtended>
 {
-  public async Task HandleAsync(ExpectedReturnExtended e, CancellationToken ct)
+  public async Task HandleAsync(ExpectedReturnExtended expectedReturnExtendedEvent, CancellationToken cancellationToken)
   {
-    foreach (var a in await alerts.ListOpenByTripAsync(e.TripId, AlertType.LateReturn, ct)) a.Close(AlertStatus.Resolved, AlertResolver.User, e.OccurredAt);
+    foreach (var alert in await alertRepository.ListOpenByTripAsync(expectedReturnExtendedEvent.TripId, AlertType.LateReturn, cancellationToken)) alert.Close(AlertStatus.Resolved, AlertResolver.User, expectedReturnExtendedEvent.OccurredAt);
   }
 }

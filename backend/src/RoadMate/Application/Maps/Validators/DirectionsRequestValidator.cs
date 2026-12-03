@@ -11,34 +11,34 @@ public sealed class DirectionsRequestValidator : AbstractValidator<DirectionsReq
 {
   public DirectionsRequestValidator()
   {
-    RuleFor(x => x)
-      .Must(r => r.Origin is not null && r.Destination is not null)
+    RuleFor(request => request)
+      .Must(request => request.Origin is not null && request.Destination is not null)
       .OverridePropertyName("Points")
       .WithErrorCode("MISSING_POINTS")
       .WithMessage("Thiếu điểm đi hoặc điểm đến.");
 
-    When(x => x.Origin is not null && x.Destination is not null, () =>
+    When(request => request.Origin is not null && request.Destination is not null, () =>
     {
-      RuleFor(x => x.Waypoints)
-        .Must(w => w is null || w.Count <= RoutingService.MaxWaypoints)
+      RuleFor(request => request.Waypoints)
+        .Must(waypoints => waypoints is null || waypoints.Count <= RoutingService.MaxWaypoints)
         .WithErrorCode("TOO_MANY_WAYPOINTS")
         .WithMessage($"Tối đa {RoutingService.MaxWaypoints} điểm dừng.");
 
-      RuleFor(x => x.Origin)
-        .Must(p => GeoPoint.Create(p.Lat, p.Lng).IsSuccess)
+      RuleFor(request => request.Origin)
+        .Must(origin => GeoPoint.Create(origin.Lat, origin.Lng).IsSuccess)
         .WithError(Errors.InvalidLocation);
 
-      RuleForEach(x => x.Waypoints)
-        .Must(p => p is not null && GeoPoint.Create(p.Lat, p.Lng).IsSuccess)
+      RuleForEach(request => request.Waypoints)
+        .Must(waypoint => waypoint is not null && GeoPoint.Create(waypoint.Lat, waypoint.Lng).IsSuccess)
         .WithError(Errors.InvalidLocation)
-        .When(x => x.Waypoints is not null);
+        .When(request => request.Waypoints is not null);
 
-      RuleFor(x => x.Destination)
-        .Must(p => GeoPoint.Create(p.Lat, p.Lng).IsSuccess)
+      RuleFor(request => request.Destination)
+        .Must(destination => GeoPoint.Create(destination.Lat, destination.Lng).IsSuccess)
         .WithError(Errors.InvalidLocation);
     });
 
-    RuleFor(x => x.Vehicle)
+    RuleFor(request => request.Vehicle)
       .Must(VehicleMap.IsValid)
       .WithErrorCode("INVALID_VEHICLE")
       .WithMessage("vehicle phải là motorbike hoặc car.");

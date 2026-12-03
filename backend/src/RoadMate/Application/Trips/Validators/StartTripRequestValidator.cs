@@ -7,11 +7,11 @@ namespace RoadMate.Application.Trips.Validators;
 
 public sealed class StartTripRequestValidator : AbstractValidator<StartTripRequest>
 {
-  public StartTripRequestValidator(TimeProvider clock)
+  public StartTripRequestValidator(TimeProvider timeProvider)
   {
-    RuleFor(x => x.ExpectedReturnTime)
-      .Must(t => t!.Value.ToUtcOffset() > clock.GetUtcNow())
-      .When(x => x.ExpectedReturnTime.HasValue)
+    RuleFor(request => request.ExpectedReturnTime)
+      .Must(expectedReturnTime => expectedReturnTime!.Value.ToUtcOffset() > timeProvider.GetUtcNow())
+      .When(request => request.ExpectedReturnTime.HasValue)
       .WithError(Errors.InvalidReturnTime);
   }
 }

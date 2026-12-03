@@ -17,27 +17,27 @@ public static class TextHelper
 
   private static Dictionary<char, char> BuildMap()
   {
-    var m = new Dictionary<char, char>();
-    foreach (var (accented, plain) in Groups)
-      foreach (var c in accented)
+    var diacriticMap = new Dictionary<char, char>();
+    foreach (var (accentedCharacters, plainCharacter) in Groups)
+      foreach (var accentedCharacter in accentedCharacters)
       {
-        m[c] = plain;
-        m[char.ToUpperInvariant(c)] = char.ToUpperInvariant(plain);
+        diacriticMap[accentedCharacter] = plainCharacter;
+        diacriticMap[char.ToUpperInvariant(accentedCharacter)] = char.ToUpperInvariant(plainCharacter);
       }
-    return m;
+    return diacriticMap;
   }
 
   /// <summary>"Nguyễn Văn An - Đà Lạt" → "Nguyen Van An - Da Lat". Handles precomposed text and combining marks (U+0300–U+036F).</summary>
-  public static string StripDiacritics(string s)
+  public static string StripDiacritics(string text)
   {
-    var sb = new StringBuilder(s.Length);
-    foreach (var c in s)
+    var strippedBuilder = new StringBuilder(text.Length);
+    foreach (var character in text)
     {
-      if (c is >= '\u0300' and <= '\u036F') continue;
-      sb.Append(Map.TryGetValue(c, out var plain) ? plain : c);
+      if (character is >= '\u0300' and <= '\u036F') continue;
+      strippedBuilder.Append(Map.TryGetValue(character, out var plainCharacter) ? plainCharacter : character);
     }
-    return sb.ToString();
+    return strippedBuilder.ToString();
   }
 
-  public static string StripHtmlTags(string s) => Regex.Replace(s, "<.*?>", "");
+  public static string StripHtmlTags(string htmlText) => Regex.Replace(htmlText, "<.*?>", "");
 }

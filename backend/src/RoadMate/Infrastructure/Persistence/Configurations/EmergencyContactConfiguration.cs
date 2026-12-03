@@ -9,11 +9,11 @@ namespace RoadMate.Infrastructure.Persistence.Configurations;
 
 public class EmergencyContactConfiguration : IEntityTypeConfiguration<EmergencyContact>
 {
-  public void Configure(EntityTypeBuilder<EmergencyContact> e)
+  public void Configure(EntityTypeBuilder<EmergencyContact> entityBuilder)
   {
-    e.Property(x => x.Name).HasMaxLength(200).IsRequired();
-    e.Property(x => x.Phone).HasMaxLength(20).IsRequired();
-    e.HasOne(x => x.LinkedUser).WithMany().HasForeignKey(x => x.LinkedUserId).OnDelete(DeleteBehavior.SetNull);
-    e.HasIndex(x => x.Phone);
+    entityBuilder.Property(emergencyContact => emergencyContact.Name).HasMaxLength(200).IsRequired();
+    entityBuilder.Property(emergencyContact => emergencyContact.Phone).HasMaxLength(20).IsRequired();
+    entityBuilder.HasOne(emergencyContact => emergencyContact.LinkedUser).WithMany().HasForeignKey(emergencyContact => emergencyContact.LinkedUserId).OnDelete(DeleteBehavior.SetNull);
+    entityBuilder.HasIndex(emergencyContact => emergencyContact.Phone);
   }
 }

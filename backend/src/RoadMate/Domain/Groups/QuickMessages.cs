@@ -14,7 +14,7 @@ public static class QuickMessages
   };
 
   public static IReadOnlyCollection<string> All => Labels.Keys;
-  public static bool IsValid(string type) => Labels.ContainsKey(type);
-  public static string? Label(string type) => Labels.GetValueOrDefault(type);
-  public static bool PushesToGroup(string type) => type == NeedHelp;
+  public static bool IsValid(string quickMessageType) => Labels.ContainsKey(quickMessageType);
+  public static string? Label(string quickMessageType) => Labels.GetValueOrDefault(quickMessageType);
+  public static bool PushesToGroup(string quickMessageType) => quickMessageType == NeedHelp;
 }

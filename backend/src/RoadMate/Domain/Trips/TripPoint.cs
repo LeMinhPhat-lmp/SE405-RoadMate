@@ -13,6 +13,6 @@ public sealed class TripPoint : Entity
   public double? Altitude { get; private set; }
   public int? Battery { get; private set; }
   public DateTimeOffset RecordedAt { get; private set; }
-  public static TripPoint Create(Guid tripId, TripPointSample s) =>
-    new() { Id = Guid.NewGuid(), TripId = tripId, Lat = s.Lat, Lng = s.Lng, Speed = s.Speed, Altitude = s.Altitude, Battery = s.Battery, RecordedAt = s.RecordedAt };
+  public static TripPoint Create(Guid tripId, TripPointSample pointSample) =>
+    new() { Id = Guid.NewGuid(), TripId = tripId, Lat = pointSample.Lat, Lng = pointSample.Lng, Speed = pointSample.Speed, Altitude = pointSample.Altitude, Battery = pointSample.Battery, RecordedAt = pointSample.RecordedAt };
 }

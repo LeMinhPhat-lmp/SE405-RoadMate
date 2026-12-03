@@ -10,5 +10,5 @@ namespace RoadMate.Application.Abstractions.Maps;
 public interface IMapGateway
 {
   /// <param name="path">Đường dẫn tương đối, vd "v2/place/autocomplete".</param>
-  Task<Result<JsonElement>> GetAsync(string path, MapQuery query, CancellationToken ct);
+  Task<Result<JsonElement>> GetAsync(string path, MapQuery mapQuery, CancellationToken cancellationToken);
 }

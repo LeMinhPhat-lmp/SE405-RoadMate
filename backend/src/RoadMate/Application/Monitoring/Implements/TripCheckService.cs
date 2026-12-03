@@ -11,60 +11,60 @@ using RoadMate.Domain.ValueObjects;
 
 namespace RoadMate.Application.Monitoring.Implements;
 
-public class TripCheckService(ITripRepository trips, IAlertRepository alerts, IAlertRaiser raiser, IPushNotifier push, IUnitOfWork uow,
-  IOptions<SafetyOptions> options, TimeProvider clock, ILogger<TripCheckService> log) : ITripCheckService
+public class TripCheckService(ITripRepository tripRepository, IAlertRepository alertRepository, IAlertRaiser alertRaiser, IPushNotifier pushNotifier, IUnitOfWork unitOfWork,
+  IOptions<SafetyOptions> safetyOptions, TimeProvider timeProvider, ILogger<TripCheckService> logger) : ITripCheckService
 {
-  public async Task CheckAsync(Guid tripId, CancellationToken ct)
+  public async Task CheckAsync(Guid tripId, CancellationToken cancellationToken)
   {
-    var trip = (await trips.ListActiveForMonitoringAsync(ct)).FirstOrDefault(t => t.Id == tripId);
+    var trip = (await tripRepository.ListActiveForMonitoringAsync(cancellationToken)).FirstOrDefault(activeTrip => activeTrip.Id == tripId);
     if (trip is null) return;
-    var now = clock.GetUtcNow();
-    await CheckLostSignalAsync(trip, now, ct);
-    await CheckLateReturnAsync(trip, now, ct);
+    var currentTime = timeProvider.GetUtcNow();
+    await CheckLostSignalAsync(trip, currentTime, cancellationToken);
+    await CheckLateReturnAsync(trip, currentTime, cancellationToken);
   }
 
   /// <summary>No heartbeat/GPS for too long → lostSignal alert (auto-closed when data returns: LocationReported handler).</summary>
-  private async Task CheckLostSignalAsync(Trip trip, DateTimeOffset now, CancellationToken ct)
+  private async Task CheckLostSignalAsync(Trip trip, DateTimeOffset currentTime, CancellationToken cancellationToken)
   {
-    var lastSeen = trip.Live?.UpdatedAt ?? trip.StartTime ?? now;
-    if (now - lastSeen < TimeSpan.FromMinutes(options.Value.LostSignalMinutes)) return;
-    if (trip.LostSignalAlertOpen || await alerts.HasOpenAsync(trip.Id, AlertType.LostSignal, ct)) return;
-    var r = await RaiseAsync(trip, AlertType.LostSignal, now, ct);
-    if (r) { trip.MarkLostSignalRaised(now); await uow.SaveChangesAsync(ct); }
-    log.LogWarning("Chuyến {TripId} mất tín hiệu từ {LastSeen:o}: {Result}", trip.Id, lastSeen, r ? "đã tạo cảnh báo" : "không tạo được");
+    var lastSeenAt = trip.Live?.UpdatedAt ?? trip.StartTime ?? currentTime;
+    if (currentTime - lastSeenAt < TimeSpan.FromMinutes(safetyOptions.Value.LostSignalMinutes)) return;
+    if (trip.LostSignalAlertOpen || await alertRepository.HasOpenAsync(trip.Id, AlertType.LostSignal, cancellationToken)) return;
+    var wasRaised = await RaiseAsync(trip, AlertType.LostSignal, currentTime, cancellationToken);
+    if (wasRaised) { trip.MarkLostSignalRaised(currentTime); await unitOfWork.SaveChangesAsync(cancellationToken); }
+    logger.LogWarning("Chuyến {TripId} mất tín hiệu từ {LastSeen:o}: {Result}", trip.Id, lastSeenAt, wasRaised ? "đã tạo cảnh báo" : "không tạo được");
   }
 
   /// <summary>Past expected return + grace: remind the owner first; only after the response window SMS the relatives.</summary>
-  private async Task CheckLateReturnAsync(Trip trip, DateTimeOffset now, CancellationToken ct)
+  private async Task CheckLateReturnAsync(Trip trip, DateTimeOffset currentTime, CancellationToken cancellationToken)
   {
-    if (trip.ExpectedReturnTime is not { } expected) return;
-    if (now < expected.AddMinutes(options.Value.LateReturnGraceMinutes)) return;
+    if (trip.ExpectedReturnTime is not { } expectedReturnTime) return;
+    if (currentTime < expectedReturnTime.AddMinutes(safetyOptions.Value.LateReturnGraceMinutes)) return;
     if (trip.LateReturnRemindedAt is not { } remindedAt)
     {
-      await RemindOwnerAsync(trip, ct);
-      trip.MarkLateReturnReminded(now);
-      await uow.SaveChangesAsync(ct);
+      await RemindOwnerAsync(trip, cancellationToken);
+      trip.MarkLateReturnReminded(currentTime);
+      await unitOfWork.SaveChangesAsync(cancellationToken);
       return;
     }
-    if (now - remindedAt < TimeSpan.FromMinutes(options.Value.LateReturnOwnerResponseMinutes)) return;
-    if (await alerts.ExistsSinceAsync(trip.Id, AlertType.LateReturn, remindedAt, ct)) return;
-    var r = await RaiseAsync(trip, AlertType.LateReturn, now, ct);
-    log.LogWarning("Chuyến {TripId} về trễ và chủ chuyến không phản hồi: {Result}", trip.Id, r ? "đã báo người thân" : "không tạo được");
+    if (currentTime - remindedAt < TimeSpan.FromMinutes(safetyOptions.Value.LateReturnOwnerResponseMinutes)) return;
+    if (await alertRepository.ExistsSinceAsync(trip.Id, AlertType.LateReturn, remindedAt, cancellationToken)) return;
+    var wasRaised = await RaiseAsync(trip, AlertType.LateReturn, currentTime, cancellationToken);
+    logger.LogWarning("Chuyến {TripId} về trễ và chủ chuyến không phản hồi: {Result}", trip.Id, wasRaised ? "đã báo người thân" : "không tạo được");
   }
 
-  private async Task<bool> RaiseAsync(Trip trip, AlertType type, DateTimeOffset now, CancellationToken ct)
+  private async Task<bool> RaiseAsync(Trip trip, AlertType alertType, DateTimeOffset currentTime, CancellationToken cancellationToken)
   {
-    var at = trip.Live is { } l ? GeoPoint.Create(l.Lat, l.Lng) : GeoPoint.Create(trip.OriginLat, trip.OriginLng);
-    if (at.IsFailure) return false;
-    var cmd = new RaiseAlertCommand(trip.Id, trip.OwnerId, ClientRequestId.Create($"sys-{EnumWire.ToWire(type)}-{Guid.NewGuid():N}").Value, type, at.Value, trip.Live?.Battery, null);
-    return (await raiser.RaiseAsync(cmd, now, ct)).IsSuccess;
+    var locationResult = trip.Live is { } tripLive ? GeoPoint.Create(tripLive.Lat, tripLive.Lng) : GeoPoint.Create(trip.OriginLat, trip.OriginLng);
+    if (locationResult.IsFailure) return false;
+    var raiseAlertCommand = new RaiseAlertCommand(trip.Id, trip.OwnerId, ClientRequestId.Create($"sys-{EnumWire.ToWire(alertType)}-{Guid.NewGuid():N}").Value, alertType, locationResult.Value, trip.Live?.Battery, null);
+    return (await alertRaiser.RaiseAsync(raiseAlertCommand, currentTime, cancellationToken)).IsSuccess;
   }
 
-  private async Task RemindOwnerAsync(Trip trip, CancellationToken ct)
+  private async Task RemindOwnerAsync(Trip trip, CancellationToken cancellationToken)
   {
-    var sent = await push.NotifyUsersAsync([trip.OwnerId], new PushContent("RoadMate: bạn đã quá giờ dự kiến về",
+    var sentNotificationCount = await pushNotifier.NotifyUsersAsync([trip.OwnerId], new PushContent("RoadMate: bạn đã quá giờ dự kiến về",
       "Bạn có ổn không? Hãy mở app để cập nhật giờ về hoặc kết thúc chuyến, nếu không người thân sẽ được báo.",
-      new Dictionary<string, string> { ["type"] = "late_return_reminder", ["tripId"] = trip.Id.ToString() }), ct);
-    if (sent == 0) log.LogWarning("Chuyến {TripId} quá giờ về nhưng không nhắc được chủ chuyến (chưa có FCM token hoặc gửi lỗi)", trip.Id);
+      new Dictionary<string, string> { ["type"] = "late_return_reminder", ["tripId"] = trip.Id.ToString() }), cancellationToken);
+    if (sentNotificationCount == 0) logger.LogWarning("Chuyến {TripId} quá giờ về nhưng không nhắc được chủ chuyến (chưa có FCM token hoặc gửi lỗi)", trip.Id);
   }
 }

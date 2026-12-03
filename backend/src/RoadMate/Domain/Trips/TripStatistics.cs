@@ -10,30 +10,30 @@ public static class TripStatistics
 {
   public const double GapSeconds = 600, RestKmh = 2, StopSeconds = 120;
 
-  public static TripStatisticsValues Compute(IReadOnlyList<TripPointSample> pts, int alertCount)
+  public static TripStatisticsValues Compute(IReadOnlyList<TripPointSample> tripPoints, int alertCount)
   {
-    double distM = 0, movingDistM = 0, movingSec = 0, restSec = 0, stopSec = 0;
-    var stops = 0; var stopCounted = false;
+    double totalDistanceMeters = 0, movingDistanceMeters = 0, movingSeconds = 0, restSeconds = 0, currentStopSeconds = 0;
+    var stopCount = 0; var hasCountedCurrentStop = false;
 
-    for (var i = 1; i < pts.Count; i++)
+    for (var pointIndex = 1; pointIndex < tripPoints.Count; pointIndex++)
     {
-      var a = pts[i - 1]; var b = pts[i];
-      var seg = Geo.HaversineMeters(a.Lat, a.Lng, b.Lat, b.Lng);
-      var dt = (b.RecordedAt - a.RecordedAt).TotalSeconds;
-      if (dt <= 0 || dt > GapSeconds) continue;
-      distM += seg;
-      var kmh = b.Speed ?? seg / dt * 3.6;
-      if (kmh < RestKmh)
+      var previousPoint = tripPoints[pointIndex - 1]; var currentPoint = tripPoints[pointIndex];
+      var segmentDistanceMeters = Geo.HaversineMeters(previousPoint.Lat, previousPoint.Lng, currentPoint.Lat, currentPoint.Lng);
+      var elapsedSeconds = (currentPoint.RecordedAt - previousPoint.RecordedAt).TotalSeconds;
+      if (elapsedSeconds <= 0 || elapsedSeconds > GapSeconds) continue;
+      totalDistanceMeters += segmentDistanceMeters;
+      var speedKilometersPerHour = currentPoint.Speed ?? segmentDistanceMeters / elapsedSeconds * 3.6;
+      if (speedKilometersPerHour < RestKmh)
       {
-        restSec += dt; stopSec += dt;
-        if (!stopCounted && stopSec >= StopSeconds) { stops++; stopCounted = true; }
+        restSeconds += elapsedSeconds; currentStopSeconds += elapsedSeconds;
+        if (!hasCountedCurrentStop && currentStopSeconds >= StopSeconds) { stopCount++; hasCountedCurrentStop = true; }
       }
-      else { movingSec += dt; movingDistM += seg; stopSec = 0; stopCounted = false; }
+      else { movingSeconds += elapsedSeconds; movingDistanceMeters += segmentDistanceMeters; currentStopSeconds = 0; hasCountedCurrentStop = false; }
     }
 
     return new TripStatisticsValues(
-      Math.Round(distM / 1000, 2), (int)(movingSec / 60), (int)(restSec / 60), stops,
-      pts.Select(p => p.Speed ?? 0).DefaultIfEmpty(0).Max(), movingSec > 0 ? Math.Round(movingDistM / movingSec * 3.6, 1) : 0,
-      pts.Select(p => p.Altitude ?? 0).DefaultIfEmpty(0).Max(), alertCount);
+      Math.Round(totalDistanceMeters / 1000, 2), (int)(movingSeconds / 60), (int)(restSeconds / 60), stopCount,
+      tripPoints.Select(point => point.Speed ?? 0).DefaultIfEmpty(0).Max(), movingSeconds > 0 ? Math.Round(movingDistanceMeters / movingSeconds * 3.6, 1) : 0,
+      tripPoints.Select(point => point.Altitude ?? 0).DefaultIfEmpty(0).Max(), alertCount);
   }
 }

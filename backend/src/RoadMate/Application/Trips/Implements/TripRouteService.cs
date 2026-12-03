@@ -10,25 +10,25 @@ using RoadMate.Domain.Trips;
 
 namespace RoadMate.Application.Trips.Implements;
 
-public class TripRouteService(ITripRepository trips, IRoutingService routing, IUnitOfWork uow) : ITripRouteService
+public class TripRouteService(ITripRepository tripRepository, IRoutingService routingService, IUnitOfWork unitOfWork) : ITripRouteService
 {
-  public async Task<Result<TripRouteResponse>> RefreshAsync(Guid userId, Guid tripId, RefreshRouteRequest req, CancellationToken ct)
+  public async Task<Result<TripRouteResponse>> RefreshAsync(Guid userId, Guid tripId, RefreshRouteRequest request, CancellationToken cancellationToken)
   {
-    var trip = await trips.GetOwnedWithDetailsAsync(tripId, userId, ct);
+    var trip = await tripRepository.GetOwnedWithDetailsAsync(tripId, userId, cancellationToken);
     if (trip is null) return Errors.TripNotFound;
     if (trip.Status == TripStatus.Finished) return Errors.TripFinished;
-    var reroute = req.From is not null;
-    if (reroute && trip.Status != TripStatus.Active) return Errors.TripNotActive;
-    var ordered = trip.Waypoints.OrderBy(w => w.Seq).ToList();
-    var passed = req.PassedWaypoints ?? 0;
-    if (passed < 0 || passed > ordered.Count) return Error.Validation("INVALID_PASSED_WAYPOINTS", $"passedWaypoints phải từ 0 đến {ordered.Count}.");
-    var origin = reroute ? req.From! : new LatLng(trip.OriginLat, trip.OriginLng);
-    var remaining = (reroute ? ordered.Skip(passed) : ordered).Select(w => new LatLng(w.Lat, w.Lng)).ToList();
-    var route = await routing.DirectionsAsync(
-      new DirectionsRequest(origin, new LatLng(trip.DestLat, trip.DestLng), remaining, trip.AvoidHighway, trip.AvoidToll, req.Vehicle), ct);
-    if (route.IsFailure) return route.Error;
-    trip.SetRoute(route.Value.Polyline, reroute ? null : route.Value.DistanceKm, reroute ? null : route.Value.EtaMinutes);
-    await uow.SaveChangesAsync(ct);
-    return new TripRouteResponse(trip.Id, reroute, route.Value);
+    var isReroute = request.From is not null;
+    if (isReroute && trip.Status != TripStatus.Active) return Errors.TripNotActive;
+    var orderedWaypoints = trip.Waypoints.OrderBy(waypoint => waypoint.Seq).ToList();
+    var passedWaypointCount = request.PassedWaypoints ?? 0;
+    if (passedWaypointCount < 0 || passedWaypointCount > orderedWaypoints.Count) return Error.Validation("INVALID_PASSED_WAYPOINTS", $"passedWaypoints phải từ 0 đến {orderedWaypoints.Count}.");
+    var originPoint = isReroute ? request.From! : new LatLng(trip.OriginLat, trip.OriginLng);
+    var remainingWaypoints = (isReroute ? orderedWaypoints.Skip(passedWaypointCount) : orderedWaypoints).Select(waypoint => new LatLng(waypoint.Lat, waypoint.Lng)).ToList();
+    var directionsResult = await routingService.DirectionsAsync(
+      new DirectionsRequest(originPoint, new LatLng(trip.DestLat, trip.DestLng), remainingWaypoints, trip.AvoidHighway, trip.AvoidToll, request.Vehicle), cancellationToken);
+    if (directionsResult.IsFailure) return directionsResult.Error;
+    trip.SetRoute(directionsResult.Value.Polyline, isReroute ? null : directionsResult.Value.DistanceKm, isReroute ? null : directionsResult.Value.EtaMinutes);
+    await unitOfWork.SaveChangesAsync(cancellationToken);
+    return new TripRouteResponse(trip.Id, isReroute, directionsResult.Value);
   }
 }

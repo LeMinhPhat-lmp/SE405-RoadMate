@@ -18,5 +18,5 @@ public static class NearbyCatalog
   };
 
   public static IReadOnlyCollection<string> Types => Keywords.Keys;
-  public static bool TryGetKeyword(string type, out string keyword) => Keywords.TryGetValue(type ?? "", out keyword!);
+  public static bool TryGetKeyword(string placeType, out string keyword) => Keywords.TryGetValue(placeType ?? "", out keyword!);
 }

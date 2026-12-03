@@ -7,13 +7,13 @@ namespace RoadMate.Application.Alerts.Mappers;
 
 public static class AlertMappers
 {
-  public static DeliveryResponse ToDto(this NotificationDelivery d) => new(d.ContactId, EnumWire.ToWire(d.Channel), EnumWire.ToWire(d.Status), d.Error);
-  public static DeliveryResponse ToResponse(this NotificationDelivery d) => d.ToDto();
+  public static DeliveryResponse ToDto(this NotificationDelivery delivery) => new(delivery.ContactId, EnumWire.ToWire(delivery.Channel), EnumWire.ToWire(delivery.Status), delivery.Error);
+  public static DeliveryResponse ToResponse(this NotificationDelivery delivery) => delivery.ToDto();
 
   /// <summary>Deliveries/acks are passed explicitly (the aggregate's navigation collections may not be loaded).</summary>
-  public static AlertResponse ToDto(this Alert a, IEnumerable<NotificationDelivery>? deliveries, IEnumerable<AlertAck> acks) => new(
-    a.Id, a.TripId, EnumWire.ToWire(a.Type), EnumWire.ToWire(a.Status), a.Lat, a.Lng, a.Battery, a.RepeatCount, a.CreatedAt,
-    a.ResolvedAt.ToWire(), a.ResolvedBy is { } r ? EnumWire.ToWire(r) : null, deliveries?.Select(d => d.ToDto()).ToList(),
-    acks.Select(k => new AlertAckResponse(k.ContactId, k.AckedAt.ToWire())).ToList(), a.Simulation is { } s ? EnumWire.ToWire(s) : null);
-  public static AlertResponse ToResponse(this Alert a, IEnumerable<NotificationDelivery>? deliveries, IEnumerable<AlertAck> acks) => a.ToDto(deliveries, acks);
+  public static AlertResponse ToDto(this Alert alert, IEnumerable<NotificationDelivery>? deliveries, IEnumerable<AlertAck> acknowledgments) => new(
+    alert.Id, alert.TripId, EnumWire.ToWire(alert.Type), EnumWire.ToWire(alert.Status), alert.Lat, alert.Lng, alert.Battery, alert.RepeatCount, alert.CreatedAt,
+    alert.ResolvedAt.ToWire(), alert.ResolvedBy is { } resolvedBy ? EnumWire.ToWire(resolvedBy) : null, deliveries?.Select(delivery => delivery.ToDto()).ToList(),
+    acknowledgments.Select(acknowledgment => new AlertAckResponse(acknowledgment.ContactId, acknowledgment.AckedAt.ToWire())).ToList(), alert.Simulation is { } simulationMode ? EnumWire.ToWire(simulationMode) : null);
+  public static AlertResponse ToResponse(this Alert alert, IEnumerable<NotificationDelivery>? deliveries, IEnumerable<AlertAck> acknowledgments) => alert.ToDto(deliveries, acknowledgments);
 }

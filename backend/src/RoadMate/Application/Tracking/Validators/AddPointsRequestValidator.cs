@@ -12,18 +12,18 @@ public sealed class AddPointsRequestValidator : AbstractValidator<AddPointsReque
 
   public AddPointsRequestValidator()
   {
-    RuleFor(x => x.Points)
+    RuleFor(request => request.Points)
       .Cascade(CascadeMode.Stop)
       .NotNull()
         .WithErrorCode("INVALID_POINTS")
         .WithMessage("Danh sách điểm không được để trống.")
-      .Must(p => p.Count <= MaxBatch)
+      .Must(points => points.Count <= MaxBatch)
         .WithErrorCode("BATCH_TOO_LARGE")
         .WithMessage($"Tối đa {MaxBatch} điểm mỗi lần gửi.");
 
-    RuleForEach(x => x.Points)
-      .Must(p => p is not null && GeoPoint.Create(p.Lat, p.Lng).IsSuccess)
+    RuleForEach(request => request.Points)
+      .Must(point => point is not null && GeoPoint.Create(point.Lat, point.Lng).IsSuccess)
       .WithError(Errors.InvalidLocation)
-      .When(x => x.Points is not null);
+      .When(request => request.Points is not null);
   }
 }

@@ -11,74 +11,74 @@ namespace RoadMate.Infrastructure.Storage;
 /// Pre-signed URL V4 cho bucket Firebase Storage. Lưu ý: URL ký đi qua GCS (storage.googleapis.com/{bucket}/{object}),
 /// quyền kiểm soát bằng IAM của service account – Firebase Storage Security Rules KHÔNG áp dụng cho URL này.
 /// </summary>
-public class GcsMediaStorage(ServiceAccountCredential credential, StorageClient client, IOptions<StorageOptions> options,
-  TimeProvider clock, ILogger<GcsMediaStorage> log) : IMediaStorage
+public class GcsMediaStorage(ServiceAccountCredential serviceAccountCredential, StorageClient storageClient, IOptions<StorageOptions> storageOptions,
+  TimeProvider timeProvider, ILogger<GcsMediaStorage> logger) : IMediaStorage
 {
-  private readonly UrlSigner _signer = UrlSigner.FromCredential(credential);
+  private readonly UrlSigner _urlSigner = UrlSigner.FromCredential(serviceAccountCredential);
   private const string SizeRangeHeader = "x-goog-content-length-range";
 
-  public Result<SignedUpload> CreateUploadUrl(string objectPath, string contentType, long maxBytes)
+  public Result<SignedUpload> CreateUploadUrl(string objectPath, string contentType, long maximumBytes)
   {
-    var o = options.Value;
-    var duration = TimeSpan.FromMinutes(Math.Clamp(o.UploadUrlMinutes, 1, 60));
-    var headers = new Dictionary<string, string> { ["Content-Type"] = contentType };
-    var request = new Dictionary<string, IEnumerable<string>>();
-    if (o.EnforceSizeLimit)
+    var settings = storageOptions.Value;
+    var validityDuration = TimeSpan.FromMinutes(Math.Clamp(settings.UploadUrlMinutes, 1, 60));
+    var uploadHeaders = new Dictionary<string, string> { ["Content-Type"] = contentType };
+    var requestHeaders = new Dictionary<string, IEnumerable<string>>();
+    if (settings.EnforceSizeLimit)
     {
-      var range = $"0,{maxBytes}";
-      headers[SizeRangeHeader] = range;
-      request[SizeRangeHeader] = [range];
+      var sizeRange = $"0,{maximumBytes}";
+      uploadHeaders[SizeRangeHeader] = sizeRange;
+      requestHeaders[SizeRangeHeader] = [sizeRange];
     }
 
     try
     {
-      var template = UrlSigner.RequestTemplate
-        .FromBucket(o.Bucket).WithObjectName(objectPath).WithHttpMethod(HttpMethod.Put)
+      var requestTemplate = UrlSigner.RequestTemplate
+        .FromBucket(settings.Bucket).WithObjectName(objectPath).WithHttpMethod(HttpMethod.Put)
         .WithContentHeaders(new Dictionary<string, IEnumerable<string>> { ["Content-Type"] = [contentType] });
-      if (request.Count > 0) template = template.WithRequestHeaders(request);
+      if (requestHeaders.Count > 0) requestTemplate = requestTemplate.WithRequestHeaders(requestHeaders);
 
-      var url = _signer.Sign(template, UrlSigner.Options.FromDuration(duration).WithSigningVersion(SigningVersion.V4));
-      log.LogInformation("Đã ký URL upload {ObjectPath} ({ContentType}, tối đa {MaxBytes}B, hạn {Minutes} phút)", objectPath, contentType, maxBytes, duration.TotalMinutes);
-      return new SignedUpload(url, headers, clock.GetUtcNow().UtcDateTime.Add(duration));
+      var signedUrl = _urlSigner.Sign(requestTemplate, UrlSigner.Options.FromDuration(validityDuration).WithSigningVersion(SigningVersion.V4));
+      logger.LogInformation("Đã ký URL upload {ObjectPath} ({ContentType}, tối đa {MaxBytes}B, hạn {Minutes} phút)", objectPath, contentType, maximumBytes, validityDuration.TotalMinutes);
+      return new SignedUpload(signedUrl, uploadHeaders, timeProvider.GetUtcNow().UtcDateTime.Add(validityDuration));
     }
-    catch (Exception ex) when (ex is not OperationCanceledException)
+    catch (Exception exception) when (exception is not OperationCanceledException)
     {
-      log.LogError(ex, "Ký URL upload thất bại cho {ObjectPath}", objectPath);   // KHÔNG log URL/chữ ký
+      logger.LogError(exception, "Ký URL upload thất bại cho {ObjectPath}", objectPath);   // KHÔNG log URL/chữ ký
       return Error.External("STORAGE_SIGN_FAILED", "Không tạo được URL upload.");
     }
   }
 
   public Result<SignedUrl> CreateDownloadUrl(string objectPath)
   {
-    var o = options.Value;
-    var duration = TimeSpan.FromMinutes(Math.Clamp(o.DownloadUrlMinutes, 1, 24 * 60));
+    var settings = storageOptions.Value;
+    var validityDuration = TimeSpan.FromMinutes(Math.Clamp(settings.DownloadUrlMinutes, 1, 24 * 60));
     try
     {
-      var template = UrlSigner.RequestTemplate.FromBucket(o.Bucket).WithObjectName(objectPath).WithHttpMethod(HttpMethod.Get);
-      var url = _signer.Sign(template, UrlSigner.Options.FromDuration(duration).WithSigningVersion(SigningVersion.V4));
-      return new SignedUrl(url, clock.GetUtcNow().UtcDateTime.Add(duration));
+      var requestTemplate = UrlSigner.RequestTemplate.FromBucket(settings.Bucket).WithObjectName(objectPath).WithHttpMethod(HttpMethod.Get);
+      var signedUrl = _urlSigner.Sign(requestTemplate, UrlSigner.Options.FromDuration(validityDuration).WithSigningVersion(SigningVersion.V4));
+      return new SignedUrl(signedUrl, timeProvider.GetUtcNow().UtcDateTime.Add(validityDuration));
     }
-    catch (Exception ex) when (ex is not OperationCanceledException)
+    catch (Exception exception) when (exception is not OperationCanceledException)
     {
-      log.LogError(ex, "Ký URL đọc thất bại cho {ObjectPath}", objectPath);
+      logger.LogError(exception, "Ký URL đọc thất bại cho {ObjectPath}", objectPath);
       return Error.External("STORAGE_SIGN_FAILED", "Không tạo được URL đọc.");
     }
   }
 
-  public async Task<Result<StoredObject>> GetObjectAsync(string objectPath, CancellationToken ct)
+  public async Task<Result<StoredObject>> GetObjectAsync(string objectPath, CancellationToken cancellationToken)
   {
     try
     {
-      var obj = await client.GetObjectAsync(options.Value.Bucket, objectPath, cancellationToken: ct);
-      return new StoredObject((long)(obj.Size ?? 0), obj.ContentType);
+      var storageObject = await storageClient.GetObjectAsync(storageOptions.Value.Bucket, objectPath, cancellationToken: cancellationToken);
+      return new StoredObject((long)(storageObject.Size ?? 0), storageObject.ContentType);
     }
-    catch (GoogleApiException ex) when (ex.HttpStatusCode == System.Net.HttpStatusCode.NotFound)
+    catch (GoogleApiException exception) when (exception.HttpStatusCode == System.Net.HttpStatusCode.NotFound)
     {
       return Error.NotFound("MEDIA_NOT_UPLOADED", "File chưa được upload lên Storage.");
     }
-    catch (GoogleApiException ex)
+    catch (GoogleApiException exception)
     {
-      log.LogError(ex, "Đọc metadata {ObjectPath} thất bại (HTTP {Status})", objectPath, (int)ex.HttpStatusCode);
+      logger.LogError(exception, "Đọc metadata {ObjectPath} thất bại (HTTP {Status})", objectPath, (int)exception.HttpStatusCode);
       return Error.External("STORAGE_UNAVAILABLE", "Không kiểm tra được file trên Storage.");
     }
   }

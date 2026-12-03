@@ -9,9 +9,9 @@ namespace RoadMate.Infrastructure.Persistence.Configurations;
 
 public class GroupMessageConfiguration : IEntityTypeConfiguration<GroupMessage>
 {
-  public void Configure(EntityTypeBuilder<GroupMessage> e)
+  public void Configure(EntityTypeBuilder<GroupMessage> entityBuilder)
   {
-    e.HasOne(x => x.Sender).WithMany().HasForeignKey(x => x.SenderId);
-    e.HasIndex(x => new { x.GroupId, x.CreatedAt, x.Id });
+    entityBuilder.HasOne(groupMessage => groupMessage.Sender).WithMany().HasForeignKey(groupMessage => groupMessage.SenderId);
+    entityBuilder.HasIndex(groupMessage => new { groupMessage.GroupId, groupMessage.CreatedAt, groupMessage.Id });
   }
 }

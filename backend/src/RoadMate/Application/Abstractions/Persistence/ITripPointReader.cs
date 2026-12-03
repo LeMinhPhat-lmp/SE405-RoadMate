@@ -5,6 +5,6 @@ namespace RoadMate.Application.Abstractions.Persistence;
 
 public interface ITripPointReader
 {
-  Task<IReadOnlyList<TripPointSample>> ListAsync(Guid tripId, CancellationToken ct = default);
-  Task<IReadOnlyList<TripPointSample>> LastAsync(Guid tripId, int take, CancellationToken ct = default);
+  Task<IReadOnlyList<TripPointSample>> ListAsync(Guid tripId, CancellationToken cancellationToken = default);
+  Task<IReadOnlyList<TripPointSample>> LastAsync(Guid tripId, int count, CancellationToken cancellationToken = default);
 }

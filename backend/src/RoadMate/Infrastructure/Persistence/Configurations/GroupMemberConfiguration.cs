@@ -9,9 +9,9 @@ namespace RoadMate.Infrastructure.Persistence.Configurations;
 
 public class GroupMemberConfiguration : IEntityTypeConfiguration<GroupMember>
 {
-  public void Configure(EntityTypeBuilder<GroupMember> e)
+  public void Configure(EntityTypeBuilder<GroupMember> entityBuilder)
   {
-    e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId);
-    e.HasIndex(x => new { x.GroupId, x.UserId }).IsUnique();
+    entityBuilder.HasOne(groupMember => groupMember.User).WithMany().HasForeignKey(groupMember => groupMember.UserId);
+    entityBuilder.HasIndex(groupMember => new { groupMember.GroupId, groupMember.UserId }).IsUnique();
   }
 }

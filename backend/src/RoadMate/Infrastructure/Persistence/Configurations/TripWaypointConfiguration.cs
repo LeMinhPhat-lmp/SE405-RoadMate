@@ -9,5 +9,5 @@ namespace RoadMate.Infrastructure.Persistence.Configurations;
 
 public class TripWaypointConfiguration : IEntityTypeConfiguration<TripWaypoint>
 {
-  public void Configure(EntityTypeBuilder<TripWaypoint> e) => e.HasIndex(x => new { x.TripId, x.Seq });
+  public void Configure(EntityTypeBuilder<TripWaypoint> entityBuilder) => entityBuilder.HasIndex(tripWaypoint => new { tripWaypoint.TripId, tripWaypoint.Seq });
 }

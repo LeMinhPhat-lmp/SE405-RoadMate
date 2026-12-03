@@ -10,12 +10,12 @@ public sealed class RefreshRouteRequestValidator : AbstractValidator<RefreshRout
 {
   public RefreshRouteRequestValidator()
   {
-    RuleFor(x => x.From)
-      .Must(p => GeoPoint.Create(p!.Lat, p.Lng).IsSuccess)
-      .When(x => x.From is not null)
+    RuleFor(request => request.From)
+      .Must(originPoint => GeoPoint.Create(originPoint!.Lat, originPoint.Lng).IsSuccess)
+      .When(request => request.From is not null)
       .WithError(Errors.InvalidLocation);
 
-    RuleFor(x => x.Vehicle)
+    RuleFor(request => request.Vehicle)
       .Must(VehicleMap.IsValid)
       .WithErrorCode("INVALID_VEHICLE")
       .WithMessage("vehicle phải là motorbike hoặc car.");

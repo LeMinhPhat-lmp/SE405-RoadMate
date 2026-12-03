@@ -15,47 +15,47 @@ public sealed class FirebaseContext
   public ServiceAccountCredential? ServiceAccount { get; }
   public bool IsConfigured => Credential is not null && ServiceAccount is not null;
 
-  public FirebaseContext(IOptions<FirebaseOptions> options, ILogger<FirebaseContext> log, IHostEnvironment? env = null)
+  public FirebaseContext(IOptions<FirebaseOptions> firebaseOptions, ILogger<FirebaseContext> logger, IHostEnvironment? hostEnvironment = null)
   {
-    var configuredPath = options.Value.CredentialPath;
+    var configuredPath = firebaseOptions.Value.CredentialPath;
     if (string.IsNullOrWhiteSpace(configuredPath)) return;
 
-    var resolvedPath = ResolveCredentialPath(configuredPath, env?.ContentRootPath);
-    if (resolvedPath is null) { log.LogWarning("[CONFIG] Firebase:CredentialPath trỏ tới file không tồn tại: {Path}", configuredPath); return; }
+    var resolvedPath = ResolveCredentialPath(configuredPath, hostEnvironment?.ContentRootPath);
+    if (resolvedPath is null) { logger.LogWarning("[CONFIG] Firebase:CredentialPath trỏ tới file không tồn tại: {Path}", configuredPath); return; }
     try
     {
-      var credential = GoogleCredential.FromFile(resolvedPath);
-      ServiceAccount = credential.UnderlyingCredential as ServiceAccountCredential;
-      if (ServiceAccount is null) { log.LogError("[CONFIG] File {Path} không phải service account (cần để ký URL Storage).", resolvedPath); return; }
-      Credential = credential;
-      if (FirebaseApp.DefaultInstance is null) FirebaseApp.Create(new AppOptions { Credential = credential });
+      var googleCredential = GoogleCredential.FromFile(resolvedPath);
+      ServiceAccount = googleCredential.UnderlyingCredential as ServiceAccountCredential;
+      if (ServiceAccount is null) { logger.LogError("[CONFIG] File {Path} không phải service account (cần để ký URL Storage).", resolvedPath); return; }
+      Credential = googleCredential;
+      if (FirebaseApp.DefaultInstance is null) FirebaseApp.Create(new AppOptions { Credential = googleCredential });
     }
-    catch (Exception ex)
+    catch (Exception exception)
     {
-      log.LogError("[CONFIG] Không đọc được service account tại {Path}: {Reason}", resolvedPath, ex.GetType().Name);
+      logger.LogError("[CONFIG] Không đọc được service account tại {Path}: {Reason}", resolvedPath, exception.GetType().Name);
     }
   }
 
-  public static string? ResolveCredentialPath(string path, string? contentRootPath = null)
+  public static string? ResolveCredentialPath(string credentialPath, string? contentRootPath = null)
   {
-    if (string.IsNullOrWhiteSpace(path)) return null;
-    if (Path.IsPathRooted(path)) return File.Exists(path) ? Path.GetFullPath(path) : null;
+    if (string.IsNullOrWhiteSpace(credentialPath)) return null;
+    if (Path.IsPathRooted(credentialPath)) return File.Exists(credentialPath) ? Path.GetFullPath(credentialPath) : null;
 
-    var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-    var checkedDirs = new HashSet<string>(comparer);
+    var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    var checkedDirectories = new HashSet<string>(pathComparer);
 
-    foreach (var start in new[] { contentRootPath, Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
+    foreach (var startDirectoryPath in new[] { contentRootPath, Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
     {
-      if (string.IsNullOrWhiteSpace(start) || !Directory.Exists(start)) continue;
-      var dir = new DirectoryInfo(Path.GetFullPath(start));
-      while (dir is not null)
+      if (string.IsNullOrWhiteSpace(startDirectoryPath) || !Directory.Exists(startDirectoryPath)) continue;
+      var currentDirectory = new DirectoryInfo(Path.GetFullPath(startDirectoryPath));
+      while (currentDirectory is not null)
       {
-        if (checkedDirs.Add(dir.FullName))
+        if (checkedDirectories.Add(currentDirectory.FullName))
         {
-          var candidate = Path.GetFullPath(Path.Combine(dir.FullName, path));
-          if (File.Exists(candidate)) return candidate;
+          var candidatePath = Path.GetFullPath(Path.Combine(currentDirectory.FullName, credentialPath));
+          if (File.Exists(candidatePath)) return candidatePath;
         }
-        dir = dir.Parent;
+        currentDirectory = currentDirectory.Parent;
       }
     }
 

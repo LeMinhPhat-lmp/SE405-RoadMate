@@ -8,5 +8,5 @@ namespace RoadMate.Application.Alerts.Interfaces;
 
 public interface IAlertRepeatProcessor
 {
-  Task<int> ProcessDueAsync(string workerId, CancellationToken ct);
+  Task<int> ProcessDueAsync(string workerId, CancellationToken cancellationToken);
 }

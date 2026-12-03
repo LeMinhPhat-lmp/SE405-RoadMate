@@ -12,7 +12,7 @@ using RoadMate.Application.Maps.Interfaces;
 
 namespace RoadMate.Application.Maps.Implements;
 
-public partial class RoutingService(IMapGateway goong, IOptions<MapOptions> options) : IRoutingService
+public partial class RoutingService(IMapGateway mapGateway, IOptions<MapOptions> mapOptions) : IRoutingService
 {
   public const int MaxWaypoints = 20;
   public const int MaxMatrixOrigins = 10;
@@ -23,134 +23,134 @@ public partial class RoutingService(IMapGateway goong, IOptions<MapOptions> opti
   [GeneratedRegex(@"cao\s*tốc|cao\s*toc", RegexOptions.IgnoreCase)] private static partial Regex HighwayRegex();
   [GeneratedRegex(@"thu\s*phí|thu\s*phi|\bBOT\b", RegexOptions.IgnoreCase)] private static partial Regex TollRegex();
 
-  public async Task<Result<DirectionsResponse>> DirectionsAsync(DirectionsRequest req, CancellationToken ct)
+  public async Task<Result<DirectionsResponse>> DirectionsAsync(DirectionsRequest request, CancellationToken cancellationToken)
   {
-    var waypoints = req.Waypoints ?? [];
-    var pts = new List<LatLng> { req.Origin };
-    pts.AddRange(waypoints);
-    pts.Add(req.Destination);
+    var waypoints = request.Waypoints ?? [];
+    var routePoints = new List<LatLng> { request.Origin };
+    routePoints.AddRange(waypoints);
+    routePoints.Add(request.Destination);
 
-    var o = options.Value;
-    var vehicle = VehicleMap.Resolve(req.Vehicle, o);
-    if (vehicle.IsFailure) return vehicle.Error;
+    var settings = mapOptions.Value;
+    var resolvedVehicleResult = VehicleMap.Resolve(request.Vehicle, settings);
+    if (resolvedVehicleResult.IsFailure) return resolvedVehicleResult.Error;
 
     // Các chặng độc lập nhau → chạy song song (giới hạn số request đồng thời để không dính rate limit của Goong).
-    using var gate = new SemaphoreSlim(Math.Clamp(o.MaxParallelRequests, 1, 8));
-    var tasks = Enumerable.Range(0, pts.Count - 1).Select(async i =>
+    using var concurrencySemaphore = new SemaphoreSlim(Math.Clamp(settings.MaxParallelRequests, 1, 8));
+    var legTasks = Enumerable.Range(0, routePoints.Count - 1).Select(async legIndex =>
     {
-      await gate.WaitAsync(ct);
-      try { return await RouteLegAsync(pts[i], pts[i + 1], vehicle.Value, req.AvoidHighway, req.AvoidToll, i, pts.Count - 2, ct); }
-      finally { gate.Release(); }
+      await concurrencySemaphore.WaitAsync(cancellationToken);
+      try { return await RouteLegAsync(routePoints[legIndex], routePoints[legIndex + 1], resolvedVehicleResult.Value, request.AvoidHighway, request.AvoidToll, legIndex, routePoints.Count - 2, cancellationToken); }
+      finally { concurrencySemaphore.Release(); }
     }).ToArray();
-    var legs = await Task.WhenAll(tasks);
-    var failed = legs.FirstOrDefault(l => l.IsFailure);
-    if (failed is not null) return failed.Error;
+    var legResults = await Task.WhenAll(legTasks);
+    var failedLegResult = legResults.FirstOrDefault(legResult => legResult.IsFailure);
+    if (failedLegResult is not null) return failedLegResult.Error;
 
-    var all = new List<(double Lat, double Lng)>();
-    var steps = new List<StepResponse>();
-    var legDtos = new List<LegResponse>();
-    var warnings = new List<RouteWarningResponse>();
-    double distM = 0; int durS = 0;
-    foreach (var l in legs.Select(x => x.Value))
+    var combinedPoints = new List<(double Lat, double Lng)>();
+    var combinedSteps = new List<StepResponse>();
+    var legResponses = new List<LegResponse>();
+    var routeWarnings = new List<RouteWarningResponse>();
+    double totalDistanceMeters = 0; int totalDurationSeconds = 0;
+    foreach (var legResult in legResults.Select(result => result.Value))
     {
-      var r = l.Route;
-      var decoded = r.Points.ToList();
-      if (all.Count > 0 && decoded.Count > 0) decoded.RemoveAt(0);   // điểm đầu chặng sau trùng điểm cuối chặng trước
-      all.AddRange(decoded);
-      steps.AddRange(r.Steps);
-      legDtos.Add(new LegResponse(Math.Round(r.DistanceM / 1000, 2), (int)Math.Ceiling(r.DurationS / 60.0), r.StartAddress, r.EndAddress));
-      warnings.AddRange(l.Warnings);
-      distM += r.DistanceM; durS += r.DurationS;
+      var routeCandidate = legResult.Route;
+      var decodedPoints = routeCandidate.Points.ToList();
+      if (combinedPoints.Count > 0 && decodedPoints.Count > 0) decodedPoints.RemoveAt(0);   // điểm đầu chặng sau trùng điểm cuối chặng trước
+      combinedPoints.AddRange(decodedPoints);
+      combinedSteps.AddRange(routeCandidate.Steps);
+      legResponses.Add(new LegResponse(Math.Round(routeCandidate.DistanceM / 1000, 2), (int)Math.Ceiling(routeCandidate.DurationS / 60.0), routeCandidate.StartAddress, routeCandidate.EndAddress));
+      routeWarnings.AddRange(legResult.Warnings);
+      totalDistanceMeters += routeCandidate.DistanceM; totalDurationSeconds += routeCandidate.DurationS;
     }
 
-    BoundsResponse? bounds = all.Count == 0 ? null : new BoundsResponse(
-      new LatLng(all.Max(p => p.Lat), all.Max(p => p.Lng)), new LatLng(all.Min(p => p.Lat), all.Min(p => p.Lng)));
-    return new DirectionsResponse(PolylineCodec.Encode(all), Math.Round(distM / 1000, 2), (int)Math.Ceiling(durS / 60.0), steps, legDtos, bounds, warnings);
+    BoundsResponse? routeBounds = combinedPoints.Count == 0 ? null : new BoundsResponse(
+      new LatLng(combinedPoints.Max(point => point.Lat), combinedPoints.Max(point => point.Lng)), new LatLng(combinedPoints.Min(point => point.Lat), combinedPoints.Min(point => point.Lng)));
+    return new DirectionsResponse(PolylineCodec.Encode(combinedPoints), Math.Round(totalDistanceMeters / 1000, 2), (int)Math.Ceiling(totalDurationSeconds / 60.0), combinedSteps, legResponses, routeBounds, routeWarnings);
   }
 
-  private async Task<Result<LegResult>> RouteLegAsync(LatLng a, LatLng b, string vehicle, bool avoidHighway, bool avoidToll, int legIndex, int lastLegIndex, CancellationToken ct)
+  private async Task<Result<LegResult>> RouteLegAsync(LatLng originPoint, LatLng destinationPoint, string vehicleType, bool shouldAvoidHighway, bool shouldAvoidToll, int legIndex, int lastLegIndex, CancellationToken cancellationToken)
   {
-    var wantsAvoid = avoidHighway || avoidToll;
-    var q = new MapQuery().AddLatLng("origin", a.Lat, a.Lng).AddLatLng("destination", b.Lat, b.Lng)
-      .Add("vehicle", vehicle).AddIf(wantsAvoid, "alternatives", "true");
-    var r = await goong.GetAsync("v2/direction", q, ct);
-    if (r.IsFailure) return r.Error;
+    var shouldRequestAlternatives = shouldAvoidHighway || shouldAvoidToll;
+    var mapQuery = new MapQuery().AddLatLng("origin", originPoint.Lat, originPoint.Lng).AddLatLng("destination", destinationPoint.Lat, destinationPoint.Lng)
+      .Add("vehicle", vehicleType).AddIf(shouldRequestAlternatives, "alternatives", "true");
+    var responseResult = await mapGateway.GetAsync("v2/direction", mapQuery, cancellationToken);
+    if (responseResult.IsFailure) return responseResult.Error;
 
-    var candidates = r.Value.GetArray("routes").Select(route => ParseRoute(route, legIndex < lastLegIndex, legIndex + 1)).OfType<RouteCandidate>().ToList();
-    if (candidates.Count == 0) return Error.NotFound("NO_ROUTE", "Không tìm được đường đi giữa các điểm.");
+    var routeCandidates = responseResult.Value.GetArray("routes").Select(routeElement => ParseRoute(routeElement, legIndex < lastLegIndex, legIndex + 1)).OfType<RouteCandidate>().ToList();
+    if (routeCandidates.Count == 0) return Error.NotFound("NO_ROUTE", "Không tìm được đường đi giữa các điểm.");
 
-    var chosen = candidates[0];
-    var warnings = new List<RouteWarningResponse>();
-    if (wantsAvoid)
+    var selectedCandidate = routeCandidates[0];
+    var routeWarnings = new List<RouteWarningResponse>();
+    if (shouldRequestAlternatives)
     {
-      var ok = candidates.FirstOrDefault(c => !(avoidHighway && c.HasHighway) && !(avoidToll && c.HasToll));
-      if (ok is not null) chosen = ok;
+      var preferredCandidate = routeCandidates.FirstOrDefault(candidate => !(shouldAvoidHighway && candidate.HasHighway) && !(shouldAvoidToll && candidate.HasToll));
+      if (preferredCandidate is not null) selectedCandidate = preferredCandidate;
       else
       {
-        if (avoidHighway && chosen.HasHighway)
-          warnings.Add(new("ROUTE_HAS_HIGHWAY", $"Chặng {legIndex + 1} có thể đi qua cao tốc (nhiều đoạn cấm xe máy), không tìm được tuyến thay thế."));
-        if (avoidToll && chosen.HasToll)
-          warnings.Add(new("ROUTE_HAS_TOLL", $"Chặng {legIndex + 1} có thể có trạm thu phí, không tìm được tuyến thay thế."));
+        if (shouldAvoidHighway && selectedCandidate.HasHighway)
+          routeWarnings.Add(new("ROUTE_HAS_HIGHWAY", $"Chặng {legIndex + 1} có thể đi qua cao tốc (nhiều đoạn cấm xe máy), không tìm được tuyến thay thế."));
+        if (shouldAvoidToll && selectedCandidate.HasToll)
+          routeWarnings.Add(new("ROUTE_HAS_TOLL", $"Chặng {legIndex + 1} có thể có trạm thu phí, không tìm được tuyến thay thế."));
       }
     }
-    foreach (var w in chosen.ProviderWarnings) warnings.Add(new("PROVIDER_WARNING", w));
-    return new LegResult(chosen, warnings);
+    foreach (var providerWarning in selectedCandidate.ProviderWarnings) routeWarnings.Add(new("PROVIDER_WARNING", providerWarning));
+    return new LegResult(selectedCandidate, routeWarnings);
   }
 
-  private static RouteCandidate? ParseRoute(JsonElement route, bool intermediateLeg, int stopNumber)
+  private static RouteCandidate? ParseRoute(JsonElement routeElement, bool isIntermediateLeg, int stopNumber)
   {
-    var encoded = route.GetPath("overview_polyline")?.GetStringOrNull("points");
-    if (string.IsNullOrEmpty(encoded)) return null;
-    List<(double Lat, double Lng)> points;
-    try { points = PolylineCodec.Decode(encoded); }
+    var encodedPolyline = routeElement.GetPath("overview_polyline")?.GetStringOrNull("points");
+    if (string.IsNullOrEmpty(encodedPolyline)) return null;
+    List<(double Lat, double Lng)> decodedPoints;
+    try { decodedPoints = PolylineCodec.Decode(encodedPolyline); }
     catch (IndexOutOfRangeException) { return null; }   // polyline hỏng
-    if (points.Count == 0) return null;
+    if (decodedPoints.Count == 0) return null;
 
-    double dist = 0; int dur = 0; string? startAddr = null, endAddr = null;
-    var steps = new List<StepResponse>();
-    var text = new StringBuilder(route.GetStringOrNull("summary"));
-    foreach (var leg in route.GetArray("legs"))
+    double totalDistanceMeters = 0; int totalDurationSeconds = 0; string? startAddress = null, endAddress = null;
+    var stepResponses = new List<StepResponse>();
+    var instructionBuilder = new StringBuilder(routeElement.GetStringOrNull("summary"));
+    foreach (var legElement in routeElement.GetArray("legs"))
     {
-      dist += leg.GetPath("distance")?.GetDoubleOrNull("value") ?? 0;
-      dur += (int)(leg.GetPath("duration")?.GetDoubleOrNull("value") ?? 0);
-      startAddr ??= leg.GetStringOrNull("start_address");
-      endAddr = leg.GetStringOrNull("end_address") ?? endAddr;
-      foreach (var st in leg.GetArray("steps"))
+      totalDistanceMeters += legElement.GetPath("distance")?.GetDoubleOrNull("value") ?? 0;
+      totalDurationSeconds += (int)(legElement.GetPath("duration")?.GetDoubleOrNull("value") ?? 0);
+      startAddress ??= legElement.GetStringOrNull("start_address");
+      endAddress = legElement.GetStringOrNull("end_address") ?? endAddress;
+      foreach (var stepElement in legElement.GetArray("steps"))
       {
-        var instruction = TextHelper.StripHtmlTags(st.GetStringOrNull("html_instructions") ?? "").Normalize(NormalizationForm.FormC);
-        text.Append(' ').Append(instruction);
-        var start = st.GetOrNull("start_location");
-        steps.Add(new StepResponse(instruction, st.GetStringOrNull("maneuver"),
-          (int)(st.GetPath("distance")?.GetDoubleOrNull("value") ?? 0), (int)(st.GetPath("duration")?.GetDoubleOrNull("value") ?? 0),
-          start?.GetDoubleOrNull("lat"), start?.GetDoubleOrNull("lng")));
+        var instruction = TextHelper.StripHtmlTags(stepElement.GetStringOrNull("html_instructions") ?? "").Normalize(NormalizationForm.FormC);
+        instructionBuilder.Append(' ').Append(instruction);
+        var startLocation = stepElement.GetOrNull("start_location");
+        stepResponses.Add(new StepResponse(instruction, stepElement.GetStringOrNull("maneuver"),
+          (int)(stepElement.GetPath("distance")?.GetDoubleOrNull("value") ?? 0), (int)(stepElement.GetPath("duration")?.GetDoubleOrNull("value") ?? 0),
+          startLocation?.GetDoubleOrNull("lat"), startLocation?.GetDoubleOrNull("lng")));
       }
     }
     // Chặng giữa: "Bạn đã đến điểm đích" thực chất là đến điểm dừng trung gian.
-    if (intermediateLeg && steps.Count > 0 && steps[^1].Instruction.Contains("điểm đích", StringComparison.OrdinalIgnoreCase))
-      steps[^1] = steps[^1] with { Instruction = $"Bạn đã đến điểm dừng {stopNumber}" };
+    if (isIntermediateLeg && stepResponses.Count > 0 && stepResponses[^1].Instruction.Contains("điểm đích", StringComparison.OrdinalIgnoreCase))
+      stepResponses[^1] = stepResponses[^1] with { Instruction = $"Bạn đã đến điểm dừng {stopNumber}" };
 
-    var warnings = route.GetOrNull("warnings") is { ValueKind: JsonValueKind.Array } w
-      ? w.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : [];
-    var flat = text.ToString().Normalize(NormalizationForm.FormC);
-    return new RouteCandidate(points, dist, dur, steps, startAddr, endAddr, HighwayRegex().IsMatch(flat), TollRegex().IsMatch(flat), warnings);
+    var providerWarnings = routeElement.GetOrNull("warnings") is { ValueKind: JsonValueKind.Array } warningsElement
+      ? warningsElement.EnumerateArray().Where(warningItem => warningItem.ValueKind == JsonValueKind.String).Select(warningItem => warningItem.GetString()!).ToList() : [];
+    var normalizedInstructions = instructionBuilder.ToString().Normalize(NormalizationForm.FormC);
+    return new RouteCandidate(decodedPoints, totalDistanceMeters, totalDurationSeconds, stepResponses, startAddress, endAddress, HighwayRegex().IsMatch(normalizedInstructions), TollRegex().IsMatch(normalizedInstructions), providerWarnings);
   }
 
-  public async Task<Result<DistanceMatrixResponse>> MatrixAsync(DistanceMatrixRequest req, CancellationToken ct)
+  public async Task<Result<DistanceMatrixResponse>> MatrixAsync(DistanceMatrixRequest request, CancellationToken cancellationToken)
   {
-    var origins = req.Origins ?? []; var dests = req.Destinations ?? [];
-    var vehicle = VehicleMap.Resolve(req.Vehicle, options.Value);
-    if (vehicle.IsFailure) return vehicle.Error;
+    var origins = request.Origins ?? []; var destinations = request.Destinations ?? [];
+    var resolvedVehicleResult = VehicleMap.Resolve(request.Vehicle, mapOptions.Value);
+    if (resolvedVehicleResult.IsFailure) return resolvedVehicleResult.Error;
 
-    var q = new MapQuery().AddLatLngList("origins", origins, '|').AddLatLngList("destinations", dests, '|').Add("vehicle", vehicle.Value);
-    var r = await goong.GetAsync("v2/distancematrix", q, ct);
-    if (r.IsFailure) return r.Error;
+    var mapQuery = new MapQuery().AddLatLngList("origins", origins, '|').AddLatLngList("destinations", destinations, '|').Add("vehicle", resolvedVehicleResult.Value);
+    var responseResult = await mapGateway.GetAsync("v2/distancematrix", mapQuery, cancellationToken);
+    if (responseResult.IsFailure) return responseResult.Error;
 
-    var rows = r.Value.GetArray("rows").Select(row => row.GetArray("elements").Select(e => new MatrixElementResponse(
-      e.GetStringOrNull("status") ?? "UNKNOWN",
-      e.GetPath("distance")?.GetDoubleOrNull("value") is { } d ? (int)Math.Round(d) : null,
-      e.GetPath("duration")?.GetDoubleOrNull("value") is { } s ? (int)Math.Round(s) : null)).ToList()).ToList();
-    if (rows.Count != origins.Count || rows.Any(x => x.Count != dests.Count))
+    var matrixRows = responseResult.Value.GetArray("rows").Select(rowElement => rowElement.GetArray("elements").Select(element => new MatrixElementResponse(
+      element.GetStringOrNull("status") ?? "UNKNOWN",
+      element.GetPath("distance")?.GetDoubleOrNull("value") is { } distanceValue ? (int)Math.Round(distanceValue) : null,
+      element.GetPath("duration")?.GetDoubleOrNull("value") is { } durationValue ? (int)Math.Round(durationValue) : null)).ToList()).ToList();
+    if (matrixRows.Count != origins.Count || matrixRows.Any(row => row.Count != destinations.Count))
       return Error.External("MAP_PROVIDER_ERROR", "Goong trả về ma trận không đúng kích thước yêu cầu.");
-    return new DistanceMatrixResponse(rows);
+    return new DistanceMatrixResponse(matrixRows);
   }
 }

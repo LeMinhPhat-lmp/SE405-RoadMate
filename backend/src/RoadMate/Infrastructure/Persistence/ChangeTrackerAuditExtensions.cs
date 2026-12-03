@@ -12,24 +12,24 @@ public static class ChangeTrackerAuditExtensions
   /// Tự gán CreatedAt/By, UpdatedAt/By (setter của entity là private nên đi qua ChangeTracker).
   /// Gọi ngay trước SaveChanges.
   /// </summary>
-  public static void ApplyAudit(this ChangeTracker tracker, Guid actor, DateTimeOffset now)
+  public static void ApplyAudit(this ChangeTracker changeTracker, Guid actorUserId, DateTimeOffset timestamp)
   {
-    tracker.DetectChanges();
-    foreach (var entry in tracker.Entries<IAuditableEntity>())
+    changeTracker.DetectChanges();
+    foreach (var entityEntry in changeTracker.Entries<IAuditableEntity>())
     {
-      switch (entry.State)
+      switch (entityEntry.State)
       {
         case EntityState.Added:
-          entry.Property(nameof(IAuditableEntity.CreatedAt)).CurrentValue = now;
+          entityEntry.Property(nameof(IAuditableEntity.CreatedAt)).CurrentValue = timestamp;
           // POST /auth/sync: user vừa tạo chưa có "người thực hiện" -> tự tạo chính nó
-          entry.Property(nameof(IAuditableEntity.CreatedBy)).CurrentValue =
-            actor == AuditConstants.SystemUserId && entry.Entity is User u ? u.Id : actor;
+          entityEntry.Property(nameof(IAuditableEntity.CreatedBy)).CurrentValue =
+            actorUserId == AuditConstants.SystemUserId && entityEntry.Entity is User user ? user.Id : actorUserId;
           break;
         case EntityState.Modified:
-          entry.Property(nameof(IAuditableEntity.CreatedAt)).IsModified = false;
-          entry.Property(nameof(IAuditableEntity.CreatedBy)).IsModified = false;
-          entry.Property(nameof(IAuditableEntity.UpdatedAt)).CurrentValue = now;
-          entry.Property(nameof(IAuditableEntity.UpdatedBy)).CurrentValue = actor;
+          entityEntry.Property(nameof(IAuditableEntity.CreatedAt)).IsModified = false;
+          entityEntry.Property(nameof(IAuditableEntity.CreatedBy)).IsModified = false;
+          entityEntry.Property(nameof(IAuditableEntity.UpdatedAt)).CurrentValue = timestamp;
+          entityEntry.Property(nameof(IAuditableEntity.UpdatedBy)).CurrentValue = actorUserId;
           break;
       }
     }

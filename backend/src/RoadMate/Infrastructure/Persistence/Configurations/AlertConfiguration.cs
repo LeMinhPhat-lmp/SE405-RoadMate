@@ -9,18 +9,18 @@ namespace RoadMate.Infrastructure.Persistence.Configurations;
 
 public class AlertConfiguration : IEntityTypeConfiguration<Alert>
 {
-  public void Configure(EntityTypeBuilder<Alert> e)
+  public void Configure(EntityTypeBuilder<Alert> entityBuilder)
   {
-    e.HasOne(x => x.Trip).WithMany().HasForeignKey(x => x.TripId);
-    e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId);
-    e.HasMany(x => x.Deliveries).WithOne(d => d.Alert).HasForeignKey(d => d.AlertId).OnDelete(DeleteBehavior.Cascade);
-    e.HasMany(x => x.Acks).WithOne(a => a.Alert).HasForeignKey(a => a.AlertId).OnDelete(DeleteBehavior.Cascade);
-    e.Navigation(x => x.Deliveries).UsePropertyAccessMode(PropertyAccessMode.Field);
-    e.Navigation(x => x.Acks).UsePropertyAccessMode(PropertyAccessMode.Field);
-    e.Property(x => x.ClientId).HasMaxLength(100).IsRequired();
-    e.Property(x => x.LockedBy).HasMaxLength(100);
-    e.HasIndex(x => x.ClientId).IsUnique();
-    e.HasIndex(x => new { x.TripId, x.CreatedAt, x.Id });
-    e.HasIndex(x => new { x.Status, x.NextRepeatAt });
+    entityBuilder.HasOne(alert => alert.Trip).WithMany().HasForeignKey(alert => alert.TripId);
+    entityBuilder.HasOne(alert => alert.User).WithMany().HasForeignKey(alert => alert.UserId);
+    entityBuilder.HasMany(alert => alert.Deliveries).WithOne(delivery => delivery.Alert).HasForeignKey(delivery => delivery.AlertId).OnDelete(DeleteBehavior.Cascade);
+    entityBuilder.HasMany(alert => alert.Acks).WithOne(acknowledgment => acknowledgment.Alert).HasForeignKey(acknowledgment => acknowledgment.AlertId).OnDelete(DeleteBehavior.Cascade);
+    entityBuilder.Navigation(alert => alert.Deliveries).UsePropertyAccessMode(PropertyAccessMode.Field);
+    entityBuilder.Navigation(alert => alert.Acks).HasField("_acknowledgments").UsePropertyAccessMode(PropertyAccessMode.Field);
+    entityBuilder.Property(alert => alert.ClientId).HasMaxLength(100).IsRequired();
+    entityBuilder.Property(alert => alert.LockedBy).HasMaxLength(100);
+    entityBuilder.HasIndex(alert => alert.ClientId).IsUnique();
+    entityBuilder.HasIndex(alert => new { alert.TripId, alert.CreatedAt, alert.Id });
+    entityBuilder.HasIndex(alert => new { alert.Status, alert.NextRepeatAt });
   }
 }

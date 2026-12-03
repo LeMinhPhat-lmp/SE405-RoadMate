@@ -8,34 +8,34 @@ using RoadMate.Domain.Common;
 namespace RoadMate.Application.Contacts.Implements;
 
 /// <summary>Immediate test SMS (+push when linked) in Live mode. Not stored in the outbox: the caller wants the result now.</summary>
-public class ContactTestService(IUserRepository users, IEmergencyContactRepository contacts, IEnumerable<INotificationChannel> channels) : IContactTestService
+public class ContactTestService(IUserRepository userRepository, IEmergencyContactRepository emergencyContactRepository, IEnumerable<INotificationChannel> notificationChannels) : IContactTestService
 {
-  public async Task<Result<List<DeliveryResponse>>> TestAsync(Guid userId, Guid contactId, CancellationToken ct)
+  public async Task<Result<List<DeliveryResponse>>> TestAsync(Guid userId, Guid contactId, CancellationToken cancellationToken)
   {
-    var c = await contacts.GetOwnedAsync(userId, contactId, ct);
-    if (c is null) return Errors.ContactNotFound;
-    var user = await users.GetByIdAsync(userId, cancellationToken: ct);
+    var emergencyContact = await emergencyContactRepository.GetOwnedAsync(userId, contactId, cancellationToken);
+    if (emergencyContact is null) return Errors.ContactNotFound;
+    var user = await userRepository.GetByIdAsync(userId, cancellationToken: cancellationToken);
     if (user is null) return Errors.UserNotSynced;
 
-    var body = $"[RoadMate] Tin nhắn thử: {user.Name} đã thêm bạn làm người liên hệ khẩn cấp.";
-    var data = new Dictionary<string, string> { ["type"] = "test" };
-    var result = new List<DeliveryResponse>();
+    var messageBody = $"[RoadMate] Tin nhắn thử: {user.Name} đã thêm bạn làm người liên hệ khẩn cấp.";
+    var payloadData = new Dictionary<string, string> { ["type"] = "test" };
+    var deliveryResponses = new List<DeliveryResponse>();
 
-    var sms = channels.FirstOrDefault(x => x.Channel == DeliveryChannel.Sms);
-    if (sms is not null) result.Add(await SendAsync(sms, c.Id, c.Phone, body, data, ct));
+    var smsChannel = notificationChannels.FirstOrDefault(channel => channel.Channel == DeliveryChannel.Sms);
+    if (smsChannel is not null) deliveryResponses.Add(await SendAsync(smsChannel, emergencyContact.Id, emergencyContact.Phone, messageBody, payloadData, cancellationToken));
 
-    var push = channels.FirstOrDefault(x => x.Channel == DeliveryChannel.Push);
-    if (push is not null && c.LinkedUserId is { } linkedId)
+    var pushChannel = notificationChannels.FirstOrDefault(channel => channel.Channel == DeliveryChannel.Push);
+    if (pushChannel is not null && emergencyContact.LinkedUserId is { } linkedUserId)
     {
-      var tokens = await users.GetFcmTokensAsync([linkedId], ct);
-      if (tokens.TryGetValue(linkedId, out var token)) result.Add(await SendAsync(push, c.Id, token, body, data, ct));
+      var fcmTokensByUserId = await userRepository.GetFcmTokensAsync([linkedUserId], cancellationToken);
+      if (fcmTokensByUserId.TryGetValue(linkedUserId, out var fcmToken)) deliveryResponses.Add(await SendAsync(pushChannel, emergencyContact.Id, fcmToken, messageBody, payloadData, cancellationToken));
     }
-    return result;
+    return deliveryResponses;
   }
 
-  private static async Task<DeliveryResponse> SendAsync(INotificationChannel ch, Guid contactId, string recipient, string body, IReadOnlyDictionary<string, string> data, CancellationToken ct)
+  private static async Task<DeliveryResponse> SendAsync(INotificationChannel notificationChannel, Guid contactId, string recipient, string messageBody, IReadOnlyDictionary<string, string> payloadData, CancellationToken cancellationToken)
   {
-    var r = await ch.SendAsync(new NotificationMessage(recipient, "RoadMate: tin nhắn thử", body, data), ct);
-    return new DeliveryResponse(contactId, EnumWire.ToWire(ch.Channel), r.IsSuccess ? "sent" : "failed", r.IsFailure ? r.Error.Message : null);
+    var sendResult = await notificationChannel.SendAsync(new NotificationMessage(recipient, "RoadMate: tin nhắn thử", messageBody, payloadData), cancellationToken);
+    return new DeliveryResponse(contactId, EnumWire.ToWire(notificationChannel.Channel), sendResult.IsSuccess ? "sent" : "failed", sendResult.IsFailure ? sendResult.Error.Message : null);
   }
 }

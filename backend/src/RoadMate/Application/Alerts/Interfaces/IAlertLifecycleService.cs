@@ -5,9 +5,9 @@ namespace RoadMate.Application.Alerts.Interfaces;
 
 public interface IAlertLifecycleService
 {
-  Task<Result> UpdateLocationAsync(Guid userId, Guid alertId, AlertLocationRequest req, CancellationToken ct);
+  Task<Result> UpdateLocationAsync(Guid userId, Guid alertId, AlertLocationRequest request, CancellationToken cancellationToken);
   /// <summary>"Tôi ổn" (false alarm).</summary>
-  Task<Result> CancelAsync(Guid userId, Guid alertId, CancellationToken ct);
+  Task<Result> CancelAsync(Guid userId, Guid alertId, CancellationToken cancellationToken);
   /// <summary>Confirmed safe.</summary>
-  Task<Result> ResolveAsync(Guid userId, Guid alertId, CancellationToken ct);
+  Task<Result> ResolveAsync(Guid userId, Guid alertId, CancellationToken cancellationToken);
 }

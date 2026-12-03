@@ -7,66 +7,66 @@ using Microsoft.Extensions.Options;
 
 namespace RoadMate.Infrastructure.Weather;
 
-public class OpenMeteoClient(HttpClient http, IOptions<WeatherOptions> options, ILogger<OpenMeteoClient> log) : IWeatherClient
+public class OpenMeteoClient(HttpClient httpClient, IOptions<WeatherOptions> weatherOptions, ILogger<OpenMeteoClient> logger) : IWeatherClient
 {
   private const int MaxAttempts = 2;   // 1 lần thử lại cho lỗi mạng/5xx (GET idempotent)
 
-  public async Task<Result<JsonElement>> GetForecastAsync(double lat, double lng, CancellationToken ct)
+  public async Task<Result<JsonElement>> GetForecastAsync(double latitude, double longitude, CancellationToken cancellationToken)
   {
-    var o = options.Value;
+    var settings = weatherOptions.Value;
     // timeformat=unixtime + timezone=UTC: mọi mốc thời gian là epoch giây, không phụ thuộc múi giờ địa phương.
-    var url = $"{o.BaseUrl.TrimEnd('/')}/v1/forecast?latitude={lat.ToCoordinate()}&longitude={lng.ToCoordinate()}" +
+    var requestUrl = $"{settings.BaseUrl.TrimEnd('/')}/v1/forecast?latitude={latitude.ToCoordinate()}&longitude={longitude.ToCoordinate()}" +
       "&current=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m" +
       "&hourly=temperature_2m,precipitation,weather_code,wind_gusts_10m" +
       "&forecast_days=2&timezone=UTC&timeformat=unixtime";
 
-    for (var attempt = 1; ; attempt++)
+    for (var attemptNumber = 1; ; attemptNumber++)
     {
       try
       {
-        using var res = await http.GetAsync(url, ct);
-        if ((int)res.StatusCode >= 500 && attempt < MaxAttempts) { await Task.Delay(300, ct); continue; }
-        return await ReadAsync(res, ct);
+        using var httpResponse = await httpClient.GetAsync(requestUrl, cancellationToken);
+        if ((int)httpResponse.StatusCode >= 500 && attemptNumber < MaxAttempts) { await Task.Delay(300, cancellationToken); continue; }
+        return await ReadAsync(httpResponse, cancellationToken);
       }
-      catch (HttpRequestException ex) when (attempt < MaxAttempts)
+      catch (HttpRequestException exception) when (attemptNumber < MaxAttempts)
       {
-        log.LogWarning("Open-Meteo: lỗi mạng ({Type}), thử lại.", ex.GetType().Name);
-        await Task.Delay(300, ct);
+        logger.LogWarning("Open-Meteo: lỗi mạng ({Type}), thử lại.", exception.GetType().Name);
+        await Task.Delay(300, cancellationToken);
       }
-      catch (HttpRequestException ex)
+      catch (HttpRequestException exception)
       {
-        log.LogWarning("Open-Meteo: không kết nối được ({Type}).", ex.GetType().Name);
+        logger.LogWarning("Open-Meteo: không kết nối được ({Type}).", exception.GetType().Name);
         return Error.External("WEATHER_UNREACHABLE", "Không kết nối được tới dịch vụ thời tiết.");
       }
-      catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+      catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
       {
-        log.LogWarning("Open-Meteo: timeout sau {Seconds}s.", o.TimeoutSeconds);
+        logger.LogWarning("Open-Meteo: timeout sau {Seconds}s.", settings.TimeoutSeconds);
         return Error.External("WEATHER_TIMEOUT", "Dịch vụ thời tiết phản hồi quá chậm (timeout).");
       }
     }
   }
 
-  private async Task<Result<JsonElement>> ReadAsync(HttpResponseMessage res, CancellationToken ct)
+  private async Task<Result<JsonElement>> ReadAsync(HttpResponseMessage httpResponse, CancellationToken cancellationToken)
   {
-    JsonElement? root = null;
+    JsonElement? rootElement = null;
     try
     {
-      await using var stream = await res.Content.ReadAsStreamAsync(ct);
-      using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-      root = doc.RootElement.Clone();
+      await using var responseStream = await httpResponse.Content.ReadAsStreamAsync(cancellationToken);
+      using var jsonDocument = await JsonDocument.ParseAsync(responseStream, cancellationToken: cancellationToken);
+      rootElement = jsonDocument.RootElement.Clone();
     }
     catch (JsonException) { /* body không phải JSON, xử lý bên dưới */ }
 
-    if (res.IsSuccessStatusCode)
-      return root is null ? Error.External("WEATHER_PROVIDER_ERROR", "Dịch vụ thời tiết trả về dữ liệu không phải JSON.") : root.Value;
+    if (httpResponse.IsSuccessStatusCode)
+      return rootElement is null ? Error.External("WEATHER_PROVIDER_ERROR", "Dịch vụ thời tiết trả về dữ liệu không phải JSON.") : rootElement.Value;
 
-    var reason = root?.GetStringOrNull("reason");
-    log.LogWarning("Open-Meteo: HTTP {Status}, reason {Reason}", (int)res.StatusCode, reason ?? "-");
-    return (int)res.StatusCode switch
+    var failureReason = rootElement?.GetStringOrNull("reason");
+    logger.LogWarning("Open-Meteo: HTTP {Status}, reason {Reason}", (int)httpResponse.StatusCode, failureReason ?? "-");
+    return (int)httpResponse.StatusCode switch
     {
       429 => Error.TooManyRequests("WEATHER_QUOTA_EXCEEDED", "Đã vượt hạn mức gọi dịch vụ thời tiết, hãy thử lại sau."),
       400 => Error.External("WEATHER_BAD_REQUEST", "Dịch vụ thời tiết báo yêu cầu không hợp lệ."),
-      var code => Error.External("WEATHER_PROVIDER_ERROR", $"Dịch vụ thời tiết trả về HTTP {code}.")
+      var statusCode => Error.External("WEATHER_PROVIDER_ERROR", $"Dịch vụ thời tiết trả về HTTP {statusCode}.")
     };
   }
 }

@@ -7,24 +7,24 @@ namespace RoadMate.Application.Journal.Validators;
 
 public sealed class UploadUrlRequestValidator : AbstractValidator<UploadUrlRequest>
 {
-  public UploadUrlRequestValidator(IOptions<StorageOptions> options)
+  public UploadUrlRequestValidator(IOptions<StorageOptions> storageOptions)
   {
-    RuleFor(x => x.Kind)
-      .Must(k => MediaPolicy.IsMediaKind(Normalize(k)))
+    RuleFor(request => request.Kind)
+      .Must(mediaKind => MediaPolicy.IsMediaKind(Normalize(mediaKind)))
       .WithErrorCode("INVALID_KIND")
       .WithMessage("kind phải là photo|video.");
 
-    When(x => MediaPolicy.IsMediaKind(Normalize(x.Kind)), () =>
+    When(request => MediaPolicy.IsMediaKind(Normalize(request.Kind)), () =>
     {
-      RuleFor(x => x.ContentType)
-        .Must((req, ct) => MediaPolicy.TryGetExtension(Normalize(req.Kind), Normalize(ct), out _))
+      RuleFor(request => request.ContentType)
+        .Must((request, contentType) => MediaPolicy.TryGetExtension(Normalize(request.Kind), Normalize(contentType), out _))
         .WithErrorCode("UNSUPPORTED_CONTENT_TYPE")
-        .WithMessage(req => $"contentType '{Normalize(req.ContentType)}' không được hỗ trợ cho {Normalize(req.Kind)}.");
+        .WithMessage(request => $"contentType '{Normalize(request.ContentType)}' không được hỗ trợ cho {Normalize(request.Kind)}.");
 
-      RuleFor(x => x.SizeBytes)
-        .Must((req, size) => size > 0 && size <= MediaPolicy.MaxBytes(Normalize(req.Kind), options.Value))
+      RuleFor(request => request.SizeBytes)
+        .Must((request, sizeBytes) => sizeBytes > 0 && sizeBytes <= MediaPolicy.MaxBytes(Normalize(request.Kind), storageOptions.Value))
         .WithErrorCode("FILE_TOO_LARGE")
-        .WithMessage(req => $"Dung lượng phải từ 1 đến {MediaPolicy.MaxBytes(Normalize(req.Kind), options.Value)} byte.");
+        .WithMessage(request => $"Dung lượng phải từ 1 đến {MediaPolicy.MaxBytes(Normalize(request.Kind), storageOptions.Value)} byte.");
     });
   }
 

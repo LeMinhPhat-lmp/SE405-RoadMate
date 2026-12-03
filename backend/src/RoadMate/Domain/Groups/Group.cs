@@ -8,7 +8,7 @@ namespace RoadMate.Domain.Groups;
 
 public sealed class Group : FullAuditedEntity, IAggregateRoot
 {
-  private readonly List<GroupMember> _members = [];
+  private readonly List<GroupMember> _groupMembers = [];
 
   private Group() { }
 
@@ -21,149 +21,149 @@ public sealed class Group : FullAuditedEntity, IAggregateRoot
   public double? MeetingLng { get; private set; }
   public DateTimeOffset? DepartAt { get; private set; }
   public User? Leader { get; private set; }
-  public IReadOnlyCollection<GroupMember> Members => _members.AsReadOnly();
+  public IReadOnlyCollection<GroupMember> Members => _groupMembers.AsReadOnly();
 
-  public bool IsMember(Guid userId) => _members.Any(m => m.UserId == userId);
-  public GroupMember? MemberOf(Guid userId) => _members.FirstOrDefault(m => m.UserId == userId);
+  public bool IsMember(Guid userId) => _groupMembers.Any(groupMember => groupMember.UserId == userId);
+  public GroupMember? MemberOf(Guid userId) => _groupMembers.FirstOrDefault(groupMember => groupMember.UserId == userId);
   public GroupMember? LeaderMember => MemberOf(LeaderId);
 
-  public static Result<Group> Create(Guid leaderId, string name, string? meetingName, double? lat, double? lng, DateTimeOffset? departAt, string code, DateTimeOffset now)
+  public static Result<Group> Create(Guid leaderId, string name, string? meetingName, double? meetingLatitude, double? meetingLongitude, DateTimeOffset? departAt, string groupCode, DateTimeOffset createdAt)
   {
-    var g = new Group
+    var group = new Group
     {
       Id = Guid.NewGuid(),
-      Code = code,
+      Code = groupCode,
       LeaderId = leaderId,
       Name = name.Trim(),
       Status = GroupStatus.Open
     };
-    var meetingRes = g.ApplyMeeting(meetingName, lat, lng, departAt, now);
-    if (meetingRes.IsFailure) return meetingRes.Error;
+    var meetingUpdateResult = group.ApplyMeeting(meetingName, meetingLatitude, meetingLongitude, departAt, createdAt);
+    if (meetingUpdateResult.IsFailure) return meetingUpdateResult.Error;
 
-    g._members.Add(GroupMember.Create(g.Id, leaderId, GroupRole.Leader, now));
-    return g;
+    group._groupMembers.Add(GroupMember.Create(group.Id, leaderId, GroupRole.Leader, createdAt));
+    return group;
   }
 
-  public Result Join(Guid userId, DateTimeOffset now, int maxMembers)
+  public Result Join(Guid userId, DateTimeOffset joinedAt, int maximumMembers)
   {
     if (IsMember(userId)) return Result.Success();
     if (Status == GroupStatus.Closed) return GroupErrors.Closed;
-    if (_members.Count >= maxMembers) return GroupErrors.Full(maxMembers);
+    if (_groupMembers.Count >= maximumMembers) return GroupErrors.Full(maximumMembers);
 
-    _members.Add(GroupMember.Create(Id, userId, GroupRole.Member, now));
-    Touch(now);
+    _groupMembers.Add(GroupMember.Create(Id, userId, GroupRole.Member, joinedAt));
+    Touch(joinedAt);
     return Result.Success();
   }
 
-  public Result Leave(Guid userId, DateTimeOffset now)
+  public Result Leave(Guid userId, DateTimeOffset occurredAt)
   {
-    var member = MemberOf(userId);
-    if (member is null) return GroupErrors.MemberNotFound;
-    return RemoveCore(member, now);
+    var groupMember = MemberOf(userId);
+    if (groupMember is null) return GroupErrors.MemberNotFound;
+    return RemoveCore(groupMember, occurredAt);
   }
 
-  public Result RemoveMember(Guid actorId, Guid targetUserId, DateTimeOffset now)
+  public Result RemoveMember(Guid actorUserId, Guid targetUserId, DateTimeOffset occurredAt)
   {
-    if (LeaderId != actorId) return GroupErrors.NotLeader;
-    if (targetUserId == actorId) return GroupErrors.CannotRemoveSelf;
-    var member = MemberOf(targetUserId);
-    if (member is null) return GroupErrors.MemberNotFound;
-    return RemoveCore(member, now);
+    if (LeaderId != actorUserId) return GroupErrors.NotLeader;
+    if (targetUserId == actorUserId) return GroupErrors.CannotRemoveSelf;
+    var groupMember = MemberOf(targetUserId);
+    if (groupMember is null) return GroupErrors.MemberNotFound;
+    return RemoveCore(groupMember, occurredAt);
   }
 
-  public Result RemoveCore(GroupMember member, DateTimeOffset now)
+  public Result RemoveCore(GroupMember groupMember, DateTimeOffset occurredAt)
   {
-    _members.Remove(member);
-    var remaining = _members.OrderBy(m => m.JoinedAt).ToList();
-    if (remaining.Count == 0)
+    _groupMembers.Remove(groupMember);
+    var remainingMembers = _groupMembers.OrderBy(member => member.JoinedAt).ToList();
+    if (remainingMembers.Count == 0)
     {
       Status = GroupStatus.Closed;
     }
-    else if (member.UserId == LeaderId)
+    else if (groupMember.UserId == LeaderId)
     {
-      LeaderId = remaining[0].UserId;
-      remaining[0].Role = GroupRole.Leader;
+      LeaderId = remainingMembers[0].UserId;
+      remainingMembers[0].Role = GroupRole.Leader;
     }
-    Touch(now);
-    AddEvent(new MemberRemovedFromGroup(Id, member.UserId, now));
+    Touch(occurredAt);
+    AddEvent(new MemberRemovedFromGroup(Id, groupMember.UserId, occurredAt));
     return Result.Success();
   }
 
-  public Result Start(Guid actorId, DateTimeOffset now)
+  public Result Start(Guid actorUserId, DateTimeOffset occurredAt)
   {
-    if (LeaderId != actorId) return GroupErrors.NotLeader;
+    if (LeaderId != actorUserId) return GroupErrors.NotLeader;
     if (Status == GroupStatus.Closed) return GroupErrors.Closed;
     if (Status != GroupStatus.Riding)
     {
       Status = GroupStatus.Riding;
-      Touch(now);
+      Touch(occurredAt);
     }
     return Result.Success();
   }
 
-  public Result Close(Guid actorId, DateTimeOffset now)
+  public Result Close(Guid actorUserId, DateTimeOffset occurredAt)
   {
-    if (LeaderId != actorId) return GroupErrors.NotLeader;
+    if (LeaderId != actorUserId) return GroupErrors.NotLeader;
     if (Status != GroupStatus.Closed)
     {
       Status = GroupStatus.Closed;
-      Touch(now);
+      Touch(occurredAt);
     }
     return Result.Success();
   }
 
-  public Result RegenerateCode(Guid actorId, string newCode, DateTimeOffset now)
+  public Result RegenerateCode(Guid actorUserId, string newGroupCode, DateTimeOffset occurredAt)
   {
-    if (LeaderId != actorId) return GroupErrors.NotLeader;
+    if (LeaderId != actorUserId) return GroupErrors.NotLeader;
     if (Status == GroupStatus.Closed) return GroupErrors.Closed;
-    Code = newCode;
-    Touch(now);
+    Code = newGroupCode;
+    Touch(occurredAt);
     return Result.Success();
   }
 
-  public Result SetMeetingPoint(Guid actorId, string name, double lat, double lng, DateTimeOffset? departAt, DateTimeOffset now)
+  public Result SetMeetingPoint(Guid actorUserId, string meetingName, double meetingLatitude, double meetingLongitude, DateTimeOffset? departAt, DateTimeOffset occurredAt)
   {
-    if (LeaderId != actorId) return GroupErrors.NotLeader;
+    if (LeaderId != actorUserId) return GroupErrors.NotLeader;
     if (Status == GroupStatus.Closed) return GroupErrors.Closed;
-    var res = ApplyMeeting(name, lat, lng, departAt, now);
-    if (res.IsSuccess) Touch(now);
-    return res;
+    var meetingUpdateResult = ApplyMeeting(meetingName, meetingLatitude, meetingLongitude, departAt, occurredAt);
+    if (meetingUpdateResult.IsSuccess) Touch(occurredAt);
+    return meetingUpdateResult;
   }
 
-  public Result ApplyMeeting(string? name, double? lat, double? lng, DateTimeOffset? departAt, DateTimeOffset now)
+  public Result ApplyMeeting(string? meetingName, double? meetingLatitude, double? meetingLongitude, DateTimeOffset? departAt, DateTimeOffset currentTime)
   {
-    if (lat.HasValue != lng.HasValue) return Errors.InvalidLocation;
-    if (lat.HasValue && GeoPoint.Create(lat.Value, lng!.Value).IsFailure) return Errors.InvalidLocation;
-    if (departAt.HasValue && departAt.Value <= now) return GroupErrors.InvalidDepartTime;
+    if (meetingLatitude.HasValue != meetingLongitude.HasValue) return Errors.InvalidLocation;
+    if (meetingLatitude.HasValue && GeoPoint.Create(meetingLatitude.Value, meetingLongitude!.Value).IsFailure) return Errors.InvalidLocation;
+    if (departAt.HasValue && departAt.Value <= currentTime) return GroupErrors.InvalidDepartTime;
 
-    MeetingName = name != null ? name.Trim() : null;
-    MeetingLat = lat;
-    MeetingLng = lng;
+    MeetingName = meetingName != null ? meetingName.Trim() : null;
+    MeetingLat = meetingLatitude;
+    MeetingLng = meetingLongitude;
     DepartAt = departAt;
     return Result.Success();
   }
 
-  public Result ReportMemberLocation(Guid userId, GeoPoint at, int? battery, DateTimeOffset now)
+  public Result ReportMemberLocation(Guid userId, GeoPoint location, int? batteryLevel, DateTimeOffset reportedAt)
   {
-    var member = MemberOf(userId);
-    if (member is null) return GroupErrors.NotFound;
-    member.Report(at, battery, now);
+    var groupMember = MemberOf(userId);
+    if (groupMember is null) return GroupErrors.NotFound;
+    groupMember.Report(location, batteryLevel, reportedAt);
     return Result.Success();
   }
 
-  public DateTimeOffset? UpdateStraggling(Guid memberUserId, bool beyondRange, DateTimeOffset now)
+  public DateTimeOffset? UpdateStraggling(Guid memberUserId, bool isBeyondRange, DateTimeOffset currentTime)
   {
-    var member = MemberOf(memberUserId);
-    if (member is null) return null;
-    if (!beyondRange)
+    var groupMember = MemberOf(memberUserId);
+    if (groupMember is null) return null;
+    if (!isBeyondRange)
     {
-      member.StragglingSince = null;
+      groupMember.StragglingSince = null;
     }
-    else if (!member.StragglingSince.HasValue)
+    else if (!groupMember.StragglingSince.HasValue)
     {
-      member.StragglingSince = now;
+      groupMember.StragglingSince = currentTime;
     }
-    return member.StragglingSince;
+    return groupMember.StragglingSince;
   }
 
   public Result<GroupMessage> PostQuickMessage(Guid senderId, string quickType)

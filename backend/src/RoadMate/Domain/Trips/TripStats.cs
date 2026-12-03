@@ -20,15 +20,15 @@ public sealed class TripStats : Entity
   internal static TripStats CreateFor(Guid tripId) =>
     new() { Id = Guid.NewGuid(), TripId = tripId };
 
-  internal void Set(TripStatisticsValues v)
+  internal void Set(TripStatisticsValues statisticsValues)
   {
-    DistanceKm = v.DistanceKm;
-    MovingMin = v.MovingMin;
-    RestMin = v.RestMin;
-    StopCount = v.StopCount;
-    MaxSpeed = v.MaxSpeed;
-    AvgSpeed = v.AvgSpeed;
-    MaxAltitude = v.MaxAltitude;
-    AlertCount = v.AlertCount;
+    DistanceKm = statisticsValues.DistanceKm;
+    MovingMin = statisticsValues.MovingMin;
+    RestMin = statisticsValues.RestMin;
+    StopCount = statisticsValues.StopCount;
+    MaxSpeed = statisticsValues.MaxSpeed;
+    AvgSpeed = statisticsValues.AvgSpeed;
+    MaxAltitude = statisticsValues.MaxAltitude;
+    AlertCount = statisticsValues.AlertCount;
   }
 }

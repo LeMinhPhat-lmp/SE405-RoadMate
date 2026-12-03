@@ -10,62 +10,62 @@ using RoadMate.Application.Weather.Interfaces;
 
 namespace RoadMate.Application.Weather.Implements;
 
-public class WeatherService(IWeatherClient client, IMemoryCache cache, IOptions<WeatherOptions> options, ITripRepository trips,
-  TimeProvider clock, ILogger<WeatherService> log) : IWeatherService
+public class WeatherService(IWeatherClient weatherClient, IMemoryCache memoryCache, IOptions<WeatherOptions> weatherOptions, ITripRepository tripRepository,
+  TimeProvider timeProvider, ILogger<WeatherService> logger) : IWeatherService
 {
-  public async Task<Result<WeatherForecast>> GetForecastAsync(double lat, double lng, CancellationToken ct)
+  public async Task<Result<WeatherForecast>> GetForecastAsync(double latitude, double longitude, CancellationToken cancellationToken)
   {
-    if (!Geo.ValidLatLng(lat, lng)) return Errors.InvalidLocation;
-    var o = options.Value;
-    var (gLat, gLng) = (Snap(lat, o.GridDegrees), Snap(lng, o.GridDegrees));
-    var key = $"wx:{gLat.ToString("F2", CultureInfo.InvariantCulture)}:{gLng.ToString("F2", CultureInfo.InvariantCulture)}";
+    if (!Geo.ValidLatLng(latitude, longitude)) return Errors.InvalidLocation;
+    var settings = weatherOptions.Value;
+    var (gridLatitude, gridLongitude) = (Snap(latitude, settings.GridDegrees), Snap(longitude, settings.GridDegrees));
+    var cacheKey = $"wx:{gridLatitude.ToString("F2", CultureInfo.InvariantCulture)}:{gridLongitude.ToString("F2", CultureInfo.InvariantCulture)}";
 
-    return await cache.GetOrAddAsync(key, TimeSpan.FromMinutes(o.CacheMinutes), async () =>
+    return await memoryCache.GetOrAddAsync(cacheKey, TimeSpan.FromMinutes(settings.CacheMinutes), async () =>
     {
-      var raw = await client.GetForecastAsync(gLat, gLng, ct);
-      return raw.IsFailure ? raw.Error : WeatherParser.Parse(raw.Value, clock.GetUtcNow().UtcDateTime);
+      var forecastResponseResult = await weatherClient.GetForecastAsync(gridLatitude, gridLongitude, cancellationToken);
+      return forecastResponseResult.IsFailure ? forecastResponseResult.Error : WeatherParser.Parse(forecastResponseResult.Value, timeProvider.GetUtcNow().UtcDateTime);
     });
   }
 
-  public async Task<Result<WeatherResponse>> GetAsync(double lat, double lng, CancellationToken ct)
+  public async Task<Result<WeatherResponse>> GetAsync(double latitude, double longitude, CancellationToken cancellationToken)
   {
-    var forecast = await GetForecastAsync(lat, lng, ct);
-    return forecast.IsFailure ? forecast.Error : ToDto(lat, lng, forecast.Value);
+    var forecastResult = await GetForecastAsync(latitude, longitude, cancellationToken);
+    return forecastResult.IsFailure ? forecastResult.Error : ToDto(latitude, longitude, forecastResult.Value);
   }
 
-  public async Task<Result<TripWeatherResponse>> GetForTripAsync(Guid userId, Guid tripId, CancellationToken ct)
+  public async Task<Result<TripWeatherResponse>> GetForTripAsync(Guid userId, Guid tripId, CancellationToken cancellationToken)
   {
-    var trip = await trips.GetOwnedWithDetailsAsync(tripId, userId, ct);
+    var trip = await tripRepository.GetOwnedWithDetailsAsync(tripId, userId, cancellationToken);
     if (trip is null) return Errors.TripNotFound;
 
-    var points = new List<(string Name, string Kind, double Lat, double Lng)> { (trip.OriginName, "origin", trip.OriginLat, trip.OriginLng) };
-    points.AddRange(trip.Waypoints.OrderBy(w => w.Seq).Select(w => (w.Name, "waypoint", w.Lat, w.Lng)));
-    points.Add((trip.DestName, "destination", trip.DestLat, trip.DestLng));
+    var routePoints = new List<(string Name, string Kind, double Lat, double Lng)> { (trip.OriginName, "origin", trip.OriginLat, trip.OriginLng) };
+    routePoints.AddRange(trip.Waypoints.OrderBy(waypoint => waypoint.Seq).Select(waypoint => (waypoint.Name, "waypoint", waypoint.Lat, waypoint.Lng)));
+    routePoints.Add((trip.DestName, "destination", trip.DestLat, trip.DestLng));
 
-    using var gate = new SemaphoreSlim(Math.Max(1, options.Value.MaxParallelRequests));
-    var results = await Task.WhenAll(points.Select(async p =>
+    using var concurrencySemaphore = new SemaphoreSlim(Math.Max(1, weatherOptions.Value.MaxParallelRequests));
+    var pointWeatherResults = await Task.WhenAll(routePoints.Select(async routePoint =>
     {
-      await gate.WaitAsync(ct);
-      try { return (Point: p, Result: await GetAsync(p.Lat, p.Lng, ct)); }
-      finally { gate.Release(); }
+      await concurrencySemaphore.WaitAsync(cancellationToken);
+      try { return (Point: routePoint, Result: await GetAsync(routePoint.Lat, routePoint.Lng, cancellationToken)); }
+      finally { concurrencySemaphore.Release(); }
     }));
 
-    var ok = results.Where(r => r.Result.IsSuccess).Select(r => new TripWeatherPointResponse(r.Point.Name, r.Point.Kind, r.Result.Value)).ToList();
-    var failed = results.Length - ok.Count;
-    if (ok.Count == 0) return results[0].Result.Error;      // không điểm nào lấy được -> báo lỗi của nhà cung cấp
-    if (failed > 0) log.LogWarning("Thời tiết chuyến {TripId}: {Failed}/{Total} điểm không lấy được", tripId, failed, results.Length);
-    return new TripWeatherResponse(trip.Id, ok, failed);
+    var successfulPoints = pointWeatherResults.Where(pointResult => pointResult.Result.IsSuccess).Select(pointResult => new TripWeatherPointResponse(pointResult.Point.Name, pointResult.Point.Kind, pointResult.Result.Value)).ToList();
+    var failedCount = pointWeatherResults.Length - successfulPoints.Count;
+    if (successfulPoints.Count == 0) return pointWeatherResults[0].Result.Error;      // không điểm nào lấy được -> báo lỗi của nhà cung cấp
+    if (failedCount > 0) logger.LogWarning("Thời tiết chuyến {TripId}: {Failed}/{Total} điểm không lấy được", tripId, failedCount, pointWeatherResults.Length);
+    return new TripWeatherResponse(trip.Id, successfulPoints, failedCount);
   }
 
-  private WeatherResponse ToDto(double lat, double lng, WeatherForecast f)
+  private WeatherResponse ToDto(double latitude, double longitude, WeatherForecast weatherForecast)
   {
-    var o = options.Value;
-    var now = clock.GetUtcNow().UtcDateTime;
-    var from = new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0, DateTimeKind.Utc);
-    var hourly = f.Hourly.Where(h => h.Time >= from).Take(Math.Clamp(o.ForecastHours, 1, 48)).ToList();
-    return new WeatherResponse(lat, lng, f.Current, hourly, WeatherAssessor.Assess(f, o, now));
+    var settings = weatherOptions.Value;
+    var currentUtcTime = timeProvider.GetUtcNow().UtcDateTime;
+    var currentHourStart = new DateTime(currentUtcTime.Year, currentUtcTime.Month, currentUtcTime.Day, currentUtcTime.Hour, 0, 0, DateTimeKind.Utc);
+    var upcomingHourlyForecasts = weatherForecast.Hourly.Where(hourlyEntry => hourlyEntry.Time >= currentHourStart).Take(Math.Clamp(settings.ForecastHours, 1, 48)).ToList();
+    return new WeatherResponse(latitude, longitude, weatherForecast.Current, upcomingHourlyForecasts, WeatherAssessor.Assess(weatherForecast, settings, currentUtcTime));
   }
 
   /// <summary>Làm tròn tới ô lưới gần nhất để nhiều điểm gần nhau dùng chung một dự báo.</summary>
-  private static double Snap(double value, double grid) => grid <= 0 ? value : Math.Round(value / grid, MidpointRounding.AwayFromZero) * grid;
+  private static double Snap(double coordinate, double gridDegrees) => gridDegrees <= 0 ? coordinate : Math.Round(coordinate / gridDegrees, MidpointRounding.AwayFromZero) * gridDegrees;
 }

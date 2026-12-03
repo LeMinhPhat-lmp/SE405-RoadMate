@@ -8,19 +8,19 @@ namespace RoadMate.Api.Controllers;
 
 [AllowAnonymous]
 [EnableRateLimiting("public")]
-public class PublicTrackController(IPublicTrackingService tracking, IAlertAckService acks) : ApiControllerBase
+public class PublicTrackController(IPublicTrackingService publicTrackingService, IAlertAckService alertAckService) : ApiControllerBase
 {
   /// <remarks>⚠ Chỉ là API: chưa có trang web người thân và domain (Tracking:BaseUrl) mới là giá trị mẫu.</remarks>
   [HttpGet("public/track/{token}")]
-  public async Task<IActionResult> Get(string token, CancellationToken ct) => Handle(await tracking.GetAsync(token, ct));
+  public async Task<IActionResult> Get([FromRoute(Name = "token")] string trackingToken, CancellationToken cancellationToken) => Handle(await publicTrackingService.GetAsync(trackingToken, cancellationToken));
 
   [HttpGet("public/track/{token}/route")]
-  public async Task<IActionResult> Route(string token, CancellationToken ct) => Handle(await tracking.GetRouteAsync(token, ct));
+  public async Task<IActionResult> Route([FromRoute(Name = "token")] string trackingToken, CancellationToken cancellationToken) => Handle(await publicTrackingService.GetRouteAsync(trackingToken, cancellationToken));
 
   /// <summary>
   /// Người thân bấm link xác nhận trong SMS ("đã liên lạc được"). Token riêng của từng liên hệ: chỉ dừng SMS lặp cho người đó,
   /// cảnh báo vẫn mở cho tới khi chủ chuyến bấm "Tôi ổn". Thay thế endpoint cũ public/track/{token}/ack (đã bỏ vì không an toàn).
   /// </summary>
   [HttpPost("public/ack/{token}")]
-  public async Task<IActionResult> Ack(string token, CancellationToken ct) => Handle(await acks.AckAsync(token, ct));
+  public async Task<IActionResult> Ack([FromRoute(Name = "token")] string acknowledgmentToken, CancellationToken cancellationToken) => Handle(await alertAckService.AckAsync(acknowledgmentToken, cancellationToken));
 }

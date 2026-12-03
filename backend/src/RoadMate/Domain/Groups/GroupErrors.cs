@@ -13,5 +13,5 @@ public static class GroupErrors
   public static readonly Error MemberNotFound = Error.NotFound("MEMBER_NOT_FOUND", "Người này không ở trong nhóm.");
   public static readonly Error CannotRemoveSelf = Error.Validation("CANNOT_REMOVE_SELF", "Muốn rời nhóm hãy dùng chức năng rời nhóm.");
   public static readonly Error InvalidDepartTime = Error.Validation("INVALID_DEPART_TIME", "Giờ xuất phát phải ở tương lai.");
-  public static Error Full(int max) => Error.Conflict("GROUP_FULL", $"Nhóm đã đủ {max} thành viên.");
+  public static Error Full(int maximumMembers) => Error.Conflict("GROUP_FULL", $"Nhóm đã đủ {maximumMembers} thành viên.");
 }

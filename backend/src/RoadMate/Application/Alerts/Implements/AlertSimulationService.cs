@@ -12,24 +12,24 @@ using RoadMate.Domain.ValueObjects;
 namespace RoadMate.Application.Alerts.Implements;
 
 /// <summary>Demo helper. dryRun (default) sends nothing; dryRun=false sends really only to Debug:AllowedPhones.</summary>
-public class AlertSimulationService(ITripRepository trips, IAlertRaiser raiser, IOptions<DebugOptions> debug, TimeProvider clock) : IAlertSimulationService
+public class AlertSimulationService(ITripRepository tripRepository, IAlertRaiser alertRaiser, IOptions<DebugOptions> debugOptions, TimeProvider timeProvider) : IAlertSimulationService
 {
   public static readonly Error Disabled = Error.NotFound("SIMULATOR_DISABLED", "Trình giả lập đang tắt.");
 
-  public async Task<Result<AlertResponse>> SimulateAsync(Guid userId, SimulateAlertRequest req, CancellationToken ct)
+  public async Task<Result<AlertResponse>> SimulateAsync(Guid userId, SimulateAlertRequest request, CancellationToken cancellationToken)
   {
-    if (!debug.Value.EnableSimulator) return Disabled;
-    var type = AlertType.Crash;
-    if (req.Type is not null && !EnumWire.TryParse(req.Type, out type))
+    if (!debugOptions.Value.EnableSimulator) return Disabled;
+    var alertType = AlertType.Crash;
+    if (request.Type is not null && !EnumWire.TryParse(request.Type, out alertType))
       return Error.Validation("INVALID_TYPE", $"type phải thuộc: {EnumWire.JoinWire<AlertType>()}.");
-    var at = GeoPoint.Create(req.Lat ?? 10.7769, req.Lng ?? 106.7009);   // default: Ho Chi Minh City square
-    if (at.IsFailure) return at.Error;
-    var trip = await trips.GetOwnedActiveAsync(req.TripId, userId, false, ct);
-    if (trip.IsFailure) return trip.Error;
+    var locationResult = GeoPoint.Create(request.Lat ?? 10.7769, request.Lng ?? 106.7009);   // default: Ho Chi Minh City square
+    if (locationResult.IsFailure) return locationResult.Error;
+    var activeTripResult = await tripRepository.GetOwnedActiveAsync(request.TripId, userId, false, cancellationToken);
+    if (activeTripResult.IsFailure) return activeTripResult.Error;
 
-    var mode = req.DryRun ?? true ? SimulationMode.DryRun : SimulationMode.Live;
-    var cmd = new RaiseAlertCommand(req.TripId, userId, ClientRequestId.Create($"sim-{Guid.NewGuid():N}").Value, type, at.Value, 80, mode);
-    var raised = await raiser.RaiseAsync(cmd, clock.GetUtcNow(), ct);
-    return raised.IsFailure ? raised.Error : raised.Value.Alert.ToDto(raised.Value.Plan.Deliveries, raised.Value.Plan.Acks);
+    var simulationMode = request.DryRun ?? true ? SimulationMode.DryRun : SimulationMode.Live;
+    var raiseAlertCommand = new RaiseAlertCommand(request.TripId, userId, ClientRequestId.Create($"sim-{Guid.NewGuid():N}").Value, alertType, locationResult.Value, 80, simulationMode);
+    var raisedAlertResult = await alertRaiser.RaiseAsync(raiseAlertCommand, timeProvider.GetUtcNow(), cancellationToken);
+    return raisedAlertResult.IsFailure ? raisedAlertResult.Error : raisedAlertResult.Value.Alert.ToDto(raisedAlertResult.Value.Plan.Deliveries, raisedAlertResult.Value.Plan.Acks);
   }
 }

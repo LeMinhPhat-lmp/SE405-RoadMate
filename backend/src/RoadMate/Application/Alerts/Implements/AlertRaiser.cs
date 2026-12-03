@@ -6,37 +6,37 @@ using RoadMate.Domain.Common;
 
 namespace RoadMate.Application.Alerts.Implements;
 
-public class AlertRaiser(IAlertRepository alerts, IAlertPolicyResolver policies, INotificationPlanner planner, IUnitOfWork uow, AlertTiming timing) : IAlertRaiser
+public class AlertRaiser(IAlertRepository alertRepository, IAlertPolicyResolver alertPolicyResolver, INotificationPlanner notificationPlanner, IUnitOfWork unitOfWork, AlertTiming alertTiming) : IAlertRaiser
 {
   public static readonly Error ClientIdTaken = Error.Conflict("CLIENT_ID_TAKEN", "clientId đã được dùng bởi người dùng khác.");
 
-  public async Task<Result<RaisedAlert>> RaiseAsync(RaiseAlertCommand cmd, DateTimeOffset now, CancellationToken ct)
+  public async Task<Result<RaisedAlert>> RaiseAsync(RaiseAlertCommand command, DateTimeOffset currentTime, CancellationToken cancellationToken)
   {
-    var existing = await alerts.GetByClientIdAsync(cmd.ClientId.Value, ct);
-    if (existing is not null) return Existing(existing, cmd.UserId);
+    var existingAlert = await alertRepository.GetByClientIdAsync(command.ClientId.Value, cancellationToken);
+    if (existingAlert is not null) return Existing(existingAlert, command.UserId);
 
-    var policy = policies.For(cmd.Type);
-    var alert = Alert.Raise(cmd.TripId, cmd.UserId, cmd.ClientId, cmd.Type, cmd.At, cmd.Battery, cmd.Simulation, policy, policy.RepeatInterval(timing), now);
-    await alerts.AddAsync(alert, ct);
+    var alertTypePolicy = alertPolicyResolver.For(command.Type);
+    var alert = Alert.Raise(command.TripId, command.UserId, command.ClientId, command.Type, command.At, command.Battery, command.Simulation, alertTypePolicy, alertTypePolicy.RepeatInterval(alertTiming), currentTime);
+    await alertRepository.AddAsync(alert, cancellationToken);
 
-    var plan = PlanResult.Empty;
-    if (policy.NotifiesContacts)
+    var planResult = PlanResult.Empty;
+    if (alertTypePolicy.NotifiesContacts)
     {
-      plan = await planner.PlanAsync(alert, NotificationKind.Initial, 0, now, ct);
-      alert.MarkInitialDispatched(plan.Deliveries.Count > 0, allAcked: false);
+      planResult = await notificationPlanner.PlanAsync(alert, NotificationKind.Initial, 0, currentTime, cancellationToken);
+      alert.MarkInitialDispatched(planResult.Deliveries.Count > 0, areAllContactsAcknowledged: false);
     }
 
-    try { await uow.SaveChangesAsync(ct); }
+    try { await unitOfWork.SaveChangesAsync(cancellationToken); }
     catch (UniqueViolationException)
     {
       // A parallel request with the same clientId won the unique index: return the winner, send nothing twice.
-      uow.DiscardChanges();
-      var winner = await alerts.GetByClientIdAsync(cmd.ClientId.Value, ct);
-      return winner is null ? Errors.AlertNotFound : Existing(winner, cmd.UserId);
+      unitOfWork.DiscardChanges();
+      var winningAlert = await alertRepository.GetByClientIdAsync(command.ClientId.Value, cancellationToken);
+      return winningAlert is null ? Errors.AlertNotFound : Existing(winningAlert, command.UserId);
     }
-    return new RaisedAlert(alert, true, plan);
+    return new RaisedAlert(alert, true, planResult);
   }
 
-  private static Result<RaisedAlert> Existing(Alert a, Guid userId) =>
-    a.UserId == userId ? new RaisedAlert(a, false, PlanResult.Empty) : ClientIdTaken;
+  private static Result<RaisedAlert> Existing(Alert alert, Guid userId) =>
+    alert.UserId == userId ? new RaisedAlert(alert, false, PlanResult.Empty) : ClientIdTaken;
 }

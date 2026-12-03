@@ -10,7 +10,7 @@ public sealed class RestRequestValidator : AbstractValidator<RestRequest>
 {
   public RestRequestValidator()
   {
-    RuleFor(x => x.Minutes)
+    RuleFor(request => request.Minutes)
       .InclusiveBetween(5, 480)
       .WithError(Errors.InvalidRest);
   }

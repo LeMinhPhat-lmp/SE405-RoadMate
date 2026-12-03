@@ -10,17 +10,17 @@ namespace RoadMate.Application.Journal.Mappers;
 public static class MemoryMappers
 {
   /// <summary>Adds a signed read URL when the memory has media and Storage is configured (signing is local, no network call).</summary>
-  public static MemoryResponse ToDto(this Memory m, IMediaStorage storage)
+  public static MemoryResponse ToDto(this Memory memory, IMediaStorage mediaStorage)
   {
-    SignedUrl? signed = null;
-    if (!string.IsNullOrEmpty(m.MediaPath) && storage.CreateDownloadUrl(m.MediaPath) is { IsSuccess: true } r) signed = r.Value;
-    return new(m.Id, EnumWire.ToWire(m.Type), m.MediaPath, signed?.Url, signed?.ExpiresAt, m.Text, m.Lat, m.Lng, m.Mood, m.PlaceName, m.Rating, m.TakenAt.ToWire());
+    SignedUrl? signedUrl = null;
+    if (!string.IsNullOrEmpty(memory.MediaPath) && mediaStorage.CreateDownloadUrl(memory.MediaPath) is { IsSuccess: true } signedUrlResult) signedUrl = signedUrlResult.Value;
+    return new(memory.Id, EnumWire.ToWire(memory.Type), memory.MediaPath, signedUrl?.Url, signedUrl?.ExpiresAt, memory.Text, memory.Lat, memory.Lng, memory.Mood, memory.PlaceName, memory.Rating, memory.TakenAt.ToWire());
   }
 
   /// <summary>The request type was validated (INVALID_TYPE) before this point.</summary>
-  public static MemoryDraft ToDraft(this MemoryRequest r)
+  public static MemoryDraft ToDraft(this MemoryRequest request)
   {
-    EnumWire.TryParse<MemoryType>(r.Type, out var type);
-    return new MemoryDraft(type, r.MediaPath, r.Text, r.Lat, r.Lng, r.Mood, r.PlaceName, r.Rating, r.TakenAt.ToUtcOffset());
+    EnumWire.TryParse<MemoryType>(request.Type, out var memoryType);
+    return new MemoryDraft(memoryType, request.MediaPath, request.Text, request.Lat, request.Lng, request.Mood, request.PlaceName, request.Rating, request.TakenAt.ToUtcOffset());
   }
 }

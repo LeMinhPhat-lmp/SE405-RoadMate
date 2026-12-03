@@ -4,10 +4,10 @@ using RoadMate.Domain.Common;
 
 namespace RoadMate.Infrastructure.Notifications;
 
-public sealed class PushChannel(IPushProvider provider) : INotificationChannel
+public sealed class PushChannel(IPushProvider pushProvider) : INotificationChannel
 {
   public DeliveryChannel Channel => DeliveryChannel.Push;
 
-  public Task<Result<string>> SendAsync(NotificationMessage m, CancellationToken ct) =>
-    provider.SendAsync(m.Recipient, m.Title, m.Body, new Dictionary<string, string>(m.Data), ct);
+  public Task<Result<string>> SendAsync(NotificationMessage notificationMessage, CancellationToken cancellationToken) =>
+    pushProvider.SendAsync(notificationMessage.Recipient, notificationMessage.Title, notificationMessage.Body, new Dictionary<string, string>(notificationMessage.Data), cancellationToken);
 }

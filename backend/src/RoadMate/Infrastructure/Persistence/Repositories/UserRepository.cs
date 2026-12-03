@@ -5,17 +5,17 @@ using RoadMate.Domain.Users;
 
 namespace RoadMate.Infrastructure.Persistence.Repositories;
 
-public class UserRepository(AppDbContext db, ICurrentUser user, TimeProvider clock) : SoftDeleteRepositoryBase<User>(db, user, clock), IUserRepository
+public class UserRepository(AppDbContext dbContext, ICurrentUser currentUser, TimeProvider timeProvider) : SoftDeleteRepositoryBase<User>(dbContext, currentUser, timeProvider), IUserRepository
 {
-  public Task<User?> GetWithContactsAsync(Guid id, CancellationToken ct = default) => Set.Include(u => u.Contacts).FirstOrDefaultAsync(u => u.Id == id, ct);
-  public Task<User?> GetByFirebaseUidAsync(string uid, CancellationToken ct = default) => Set.FirstOrDefaultAsync(u => u.FirebaseUid == uid, ct);
+  public Task<User?> GetWithContactsAsync(Guid userId, CancellationToken cancellationToken = default) => Set.Include(user => user.Contacts).FirstOrDefaultAsync(user => user.Id == userId, cancellationToken);
+  public Task<User?> GetByFirebaseUidAsync(string firebaseUid, CancellationToken cancellationToken = default) => Set.FirstOrDefaultAsync(user => user.FirebaseUid == firebaseUid, cancellationToken);
 
-  public async Task<Guid?> GetIdByFirebaseUidAsync(string uid, CancellationToken ct = default) =>
-    await Set.AsNoTracking().Where(u => u.FirebaseUid == uid).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
+  public async Task<Guid?> GetIdByFirebaseUidAsync(string firebaseUid, CancellationToken cancellationToken = default) =>
+    await Set.AsNoTracking().Where(user => user.FirebaseUid == firebaseUid).Select(user => (Guid?)user.Id).FirstOrDefaultAsync(cancellationToken);
 
-  public async Task<Guid?> FindIdByVerifiedPhoneAsync(string phone, CancellationToken ct = default) =>
-    await Set.AsNoTracking().Where(u => u.Phone == phone).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
+  public async Task<Guid?> FindIdByVerifiedPhoneAsync(string phoneNumber, CancellationToken cancellationToken = default) =>
+    await Set.AsNoTracking().Where(user => user.Phone == phoneNumber).Select(user => (Guid?)user.Id).FirstOrDefaultAsync(cancellationToken);
 
-  public async Task<IReadOnlyDictionary<Guid, string>> GetFcmTokensAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
-    await Set.AsNoTracking().Where(u => ids.Contains(u.Id) && u.FcmToken != null && u.FcmToken != "").ToDictionaryAsync(u => u.Id, u => u.FcmToken!, ct);
+  public async Task<IReadOnlyDictionary<Guid, string>> GetFcmTokensAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default) =>
+    await Set.AsNoTracking().Where(user => userIds.Contains(user.Id) && user.FcmToken != null && user.FcmToken != "").ToDictionaryAsync(user => user.Id, user => user.FcmToken!, cancellationToken);
 }

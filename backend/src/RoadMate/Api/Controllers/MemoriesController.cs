@@ -4,22 +4,22 @@ using RoadMate.Application.Journal.Interfaces;
 
 namespace RoadMate.Api.Controllers;
 
-public class MemoriesController(IMemoryService svc) : ApiControllerBase
+public class MemoriesController(IMemoryService memoryService) : ApiControllerBase
 {
   [HttpGet("trips/{id:guid}/memories")]
-  public async Task<IActionResult> List(Guid id, CancellationToken ct) => Handle(await svc.ListAsync(UserId, id, ct));
+  public async Task<IActionResult> List([FromRoute(Name = "id")] Guid tripId, CancellationToken cancellationToken) => Handle(await memoryService.ListAsync(UserId, tripId, cancellationToken));
 
   [HttpGet("trips/{id:guid}/memories/paged")]
-  public async Task<IActionResult> ListPaged(Guid id, [FromQuery] string? cursor, [FromQuery] int? limit, CancellationToken ct) =>
-    Handle(await svc.ListPageAsync(UserId, id, cursor, limit, ct));
+  public async Task<IActionResult> ListPaged([FromRoute(Name = "id")] Guid tripId, [FromQuery] string? cursor, [FromQuery] int? limit, CancellationToken cancellationToken) =>
+    Handle(await memoryService.ListPageAsync(UserId, tripId, cursor, limit, cancellationToken));
 
   /// <remarks>Ảnh/video: xin URL upload ở POST trips/{id}/media/upload-url, upload xong gửi mediaPath ở đây. Server kiểm tra mediaPath thuộc đúng chuyến và (mặc định) file đã tồn tại.</remarks>
   [HttpPost("trips/{id:guid}/memories")]
-  public async Task<IActionResult> Add(Guid id, MemoryRequest req, CancellationToken ct) => HandleCreated(await svc.AddAsync(UserId, id, req, ct));
+  public async Task<IActionResult> Add([FromRoute(Name = "id")] Guid tripId, MemoryRequest request, CancellationToken cancellationToken) => HandleCreated(await memoryService.AddAsync(UserId, tripId, request, cancellationToken));
 
   [HttpPut("memories/{memoryId:guid}")]
-  public async Task<IActionResult> Update(Guid memoryId, MemoryRequest req, CancellationToken ct) => Handle(await svc.UpdateAsync(UserId, memoryId, req, ct));
+  public async Task<IActionResult> Update(Guid memoryId, MemoryRequest request, CancellationToken cancellationToken) => Handle(await memoryService.UpdateAsync(UserId, memoryId, request, cancellationToken));
 
   [HttpDelete("memories/{memoryId:guid}")]
-  public async Task<IActionResult> Delete(Guid memoryId, CancellationToken ct) => Handle(await svc.DeleteAsync(UserId, memoryId, ct));
+  public async Task<IActionResult> Delete(Guid memoryId, CancellationToken cancellationToken) => Handle(await memoryService.DeleteAsync(UserId, memoryId, cancellationToken));
 }

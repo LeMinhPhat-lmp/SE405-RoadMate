@@ -9,13 +9,13 @@ namespace RoadMate.Infrastructure.Persistence.Configurations;
 
 public class GroupConfiguration : IEntityTypeConfiguration<Group>
 {
-  public void Configure(EntityTypeBuilder<Group> e)
+  public void Configure(EntityTypeBuilder<Group> entityBuilder)
   {
-    e.UseXmin();
-    e.HasOne(x => x.Leader).WithMany().HasForeignKey(x => x.LeaderId).OnDelete(DeleteBehavior.Restrict);
-    e.HasMany(x => x.Members).WithOne().HasForeignKey(m => m.GroupId).OnDelete(DeleteBehavior.Cascade);
-    e.Navigation(x => x.Members).UsePropertyAccessMode(PropertyAccessMode.Field);
-    e.Property(x => x.Code).HasMaxLength(6).IsRequired();
-    e.HasIndex(x => x.Code).IsUnique().HasFilter(SqlFilters.NotDeleted);
+    entityBuilder.UseXmin();
+    entityBuilder.HasOne(group => group.Leader).WithMany().HasForeignKey(group => group.LeaderId).OnDelete(DeleteBehavior.Restrict);
+    entityBuilder.HasMany(group => group.Members).WithOne().HasForeignKey(groupMember => groupMember.GroupId).OnDelete(DeleteBehavior.Cascade);
+    entityBuilder.Navigation(group => group.Members).HasField("_groupMembers").UsePropertyAccessMode(PropertyAccessMode.Field);
+    entityBuilder.Property(group => group.Code).HasMaxLength(6).IsRequired();
+    entityBuilder.HasIndex(group => group.Code).IsUnique().HasFilter(SqlFilters.NotDeleted);
   }
 }

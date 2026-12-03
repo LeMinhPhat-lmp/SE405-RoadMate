@@ -6,7 +6,7 @@ using RoadMate.Application.Maps.DTOs.Requests;
 namespace RoadMate.Api.Controllers;
 
 [EnableRateLimiting("maps")]
-public class TripRouteController(ITripRouteService svc) : ApiControllerBase
+public class TripRouteController(ITripRouteService tripRouteService) : ApiControllerBase
 {
   /// <remarks>
   /// ⚠ CẦN CẤU HÌNH Goong:ApiKey. Tính (hoặc tính lại) lộ trình của chuyến từ điểm đi/điểm dừng/điểm đến + tuỳ chọn tránh cao tốc/phí đã lưu,
@@ -14,6 +14,6 @@ public class TripRouteController(ITripRouteService svc) : ApiControllerBase
   /// Có body.from = tính lại từ vị trí hiện tại cho chuyến đang chạy (chỉ cập nhật plannedPolyline).
   /// </remarks>
   [HttpPost("trips/{id:guid}/route")]
-  public async Task<IActionResult> Refresh(Guid id, RefreshRouteRequest? req, CancellationToken ct) =>
-    Handle(await svc.RefreshAsync(UserId, id, req ?? new RefreshRouteRequest(null, null, null), ct));
+  public async Task<IActionResult> Refresh([FromRoute(Name = "id")] Guid tripId, RefreshRouteRequest? request, CancellationToken cancellationToken) =>
+    Handle(await tripRouteService.RefreshAsync(UserId, tripId, request ?? new RefreshRouteRequest(null, null, null), cancellationToken));
 }

@@ -4,5 +4,5 @@ namespace RoadMate.Application.Abstractions.Persistence;
 
 public interface IGroupMessageRepository : IGenericRepository<GroupMessage>
 {
-  Task<int> PurgeOlderThanAsync(DateTimeOffset cutoff, CancellationToken ct = default);
+  Task<int> PurgeOlderThanAsync(DateTimeOffset cutoffTime, CancellationToken cancellationToken = default);
 }

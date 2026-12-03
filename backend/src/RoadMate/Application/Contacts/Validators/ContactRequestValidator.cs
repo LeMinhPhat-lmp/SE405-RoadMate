@@ -10,12 +10,12 @@ public sealed class ContactRequestValidator : AbstractValidator<ContactRequest>
 {
   public ContactRequestValidator()
   {
-    RuleFor(x => x.Name)
+    RuleFor(request => request.Name)
       .NotEmpty()
       .WithError(Errors.InvalidName);
 
-    RuleFor(x => x.Phone)
-      .Must(p => PhoneNumber.ParseVietnam(p).IsSuccess)
+    RuleFor(request => request.Phone)
+      .Must(phoneNumber => PhoneNumber.ParseVietnam(phoneNumber).IsSuccess)
       .WithError(Errors.InvalidPhone);
   }
 }

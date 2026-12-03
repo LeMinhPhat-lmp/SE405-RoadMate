@@ -7,32 +7,32 @@ using RoadMate.Domain.Alerts;
 
 namespace RoadMate.Infrastructure.Persistence.Repositories;
 
-public class AlertReadModel(AppDbContext db) : IAlertReadModel
+public class AlertReadModel(AppDbContext dbContext) : IAlertReadModel
 {
-  public async Task<IReadOnlyList<AlertResponse>> ListForTripAsync(Guid tripId, CancellationToken ct = default)
+  public async Task<IReadOnlyList<AlertResponse>> ListForTripAsync(Guid tripId, CancellationToken cancellationToken = default)
   {
-    var alerts = await db.Alerts.AsNoTracking().Include(a => a.Deliveries).Include(a => a.Acks).AsSplitQuery()
-      .Where(a => a.TripId == tripId).OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id).ToListAsync(ct);
-    return alerts.Select(a => a.ToDto(a.Deliveries.OrderBy(d => d.CreatedAt), a.Acks)).ToList();
+    var alerts = await dbContext.Alerts.AsNoTracking().Include(alert => alert.Deliveries).Include(alert => alert.Acks).AsSplitQuery()
+      .Where(alert => alert.TripId == tripId).OrderByDescending(alert => alert.CreatedAt).ThenByDescending(alert => alert.Id).ToListAsync(cancellationToken);
+    return alerts.Select(alert => alert.ToDto(alert.Deliveries.OrderBy(delivery => delivery.CreatedAt), alert.Acks)).ToList();
   }
 
-  public async Task<CursorPage<AlertResponse>> ListForTripPageAsync(Guid tripId, CursorPosition? after, int limit, CancellationToken ct = default)
+  public async Task<CursorPage<AlertResponse>> ListForTripPageAsync(Guid tripId, CursorPosition? cursorPosition, int limit, CancellationToken cancellationToken = default)
   {
-    var take = CursorPagination.NormalizeLimit(limit);
-    IQueryable<Alert> q = db.Alerts.AsNoTracking()
-      .Include(a => a.Deliveries).Include(a => a.Acks).AsSplitQuery()
-      .Where(a => a.TripId == tripId);
+    var normalizedLimit = CursorPagination.NormalizeLimit(limit);
+    IQueryable<Alert> alertQuery = dbContext.Alerts.AsNoTracking()
+      .Include(alert => alert.Deliveries).Include(alert => alert.Acks).AsSplitQuery()
+      .Where(alert => alert.TripId == tripId);
 
-    if (after is not null)
+    if (cursorPosition is not null)
     {
-      var afterAt = after.SortAt;
-      var afterId = after.Id;
-      q = q.Where(a => a.CreatedAt < afterAt || (a.CreatedAt == afterAt && a.Id.CompareTo(afterId) < 0));
+      var cursorSortAt = cursorPosition.SortAt;
+      var cursorId = cursorPosition.Id;
+      alertQuery = alertQuery.Where(alert => alert.CreatedAt < cursorSortAt || (alert.CreatedAt == cursorSortAt && alert.Id.CompareTo(cursorId) < 0));
     }
 
-    var rows = await q.OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id).Take(take + 1).ToListAsync(ct);
-    var page = CursorPagination.ToPage(rows, take, a => new CursorPosition(a.CreatedAt, a.Id));
-    var items = page.Items.Select(a => a.ToDto(a.Deliveries.OrderBy(d => d.CreatedAt), a.Acks)).ToList();
-    return new CursorPage<AlertResponse>(items, page.NextCursor, page.HasMore);
+    var alerts = await alertQuery.OrderByDescending(alert => alert.CreatedAt).ThenByDescending(alert => alert.Id).Take(normalizedLimit + 1).ToListAsync(cancellationToken);
+    var alertPage = CursorPagination.ToPage(alerts, normalizedLimit, alert => new CursorPosition(alert.CreatedAt, alert.Id));
+    var alertResponses = alertPage.Items.Select(alert => alert.ToDto(alert.Deliveries.OrderBy(delivery => delivery.CreatedAt), alert.Acks)).ToList();
+    return new CursorPage<AlertResponse>(alertResponses, alertPage.NextCursor, alertPage.HasMore);
   }
 }

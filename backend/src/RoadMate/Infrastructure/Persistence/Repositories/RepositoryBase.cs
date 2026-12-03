@@ -5,21 +5,21 @@ using RoadMate.Domain.Abstractions;
 namespace RoadMate.Infrastructure.Persistence.Repositories;
 
 /// <summary>Shared EF Core repository mechanics. Reads default to no tracking; committing is <see cref="IUnitOfWork"/>'s job.</summary>
-public abstract class RepositoryBase<T>(AppDbContext db) : IGenericRepository<T> where T : Entity
+public abstract class RepositoryBase<T>(AppDbContext dbContext) : IGenericRepository<T> where T : Entity
 {
-  protected AppDbContext Db { get; } = db;
+  protected AppDbContext Db { get; } = dbContext;
   protected DbSet<T> Set => Db.Set<T>();
 
-  protected IQueryable<T> Query(bool trackChanges) => trackChanges ? Set : Set.AsNoTracking();
+  protected IQueryable<T> Query(bool shouldTrackChanges) => shouldTrackChanges ? Set : Set.AsNoTracking();
 
-  public Task<T?> GetByIdAsync(Guid entityId, bool trackChanges = false, CancellationToken cancellationToken = default) =>
-    Query(trackChanges).FirstOrDefaultAsync(e => e.Id == entityId, cancellationToken);
+  public Task<T?> GetByIdAsync(Guid entityId, bool shouldTrackChanges = false, CancellationToken cancellationToken = default) =>
+    Query(shouldTrackChanges).FirstOrDefaultAsync(entity => entity.Id == entityId, cancellationToken);
 
-  public Task<List<T>> ListEntitiesAsync(int? skip, int? take, bool trackChanges = false, CancellationToken cancellationToken = default)
+  public Task<List<T>> ListEntitiesAsync(int? skipCount, int? takeCount, bool shouldTrackChanges = false, CancellationToken cancellationToken = default)
   {
-    IQueryable<T> query = Query(trackChanges).OrderBy(e => e.Id);
-    if (skip is > 0) query = query.Skip(skip.Value);
-    if (take is > 0) query = query.Take(take.Value);
+    IQueryable<T> query = Query(shouldTrackChanges).OrderBy(entity => entity.Id);
+    if (skipCount is > 0) query = query.Skip(skipCount.Value);
+    if (takeCount is > 0) query = query.Take(takeCount.Value);
     return query.ToListAsync(cancellationToken);
   }
 

@@ -11,42 +11,42 @@ using RoadMate.Domain.Groups;
 
 namespace RoadMate.Application.Groups.Implements;
 
-public class GroupMessageService(IGroupRepository groups, IGroupMessageRepository messages, IGroupReadModel read, IUnitOfWork uow, IPushNotifier push,
-  IOptions<GroupOptions> options, TimeProvider clock) : IGroupMessageService
+public class GroupMessageService(IGroupRepository groupRepository, IGroupMessageRepository groupMessageRepository, IGroupReadModel groupReadModel, IUnitOfWork unitOfWork, IPushNotifier pushNotifier,
+  IOptions<GroupOptions> groupOptions, TimeProvider timeProvider) : IGroupMessageService
 {
-  public async Task<Result<GroupMessageResponse>> SendMessageAsync(Guid userId, Guid groupId, SendGroupMessageRequest req, CancellationToken ct)
+  public async Task<Result<GroupMessageResponse>> SendMessageAsync(Guid userId, Guid groupId, SendGroupMessageRequest request, CancellationToken cancellationToken)
   {
-    var group = await groups.GetWithMembersAsync(groupId, ct);
+    var group = await groupRepository.GetWithMembersAsync(groupId, cancellationToken);
     if (group is null || !group.IsMember(userId)) return GroupErrors.NotFound;
-    var posted = group.PostQuickMessage(userId, req.QuickType);
-    if (posted.IsFailure) return posted.Error;
-    await messages.AddAsync(posted.Value, ct);
-    await uow.SaveChangesAsync(ct);
+    var postMessageResult = group.PostQuickMessage(userId, request.QuickType);
+    if (postMessageResult.IsFailure) return postMessageResult.Error;
+    await groupMessageRepository.AddAsync(postMessageResult.Value, cancellationToken);
+    await unitOfWork.SaveChangesAsync(cancellationToken);
 
     var senderName = group.MemberOf(userId)?.User?.Name ?? "";
-    var label = QuickMessages.Label(req.QuickType);
-    if (QuickMessages.PushesToGroup(req.QuickType))
+    var quickMessageLabel = QuickMessages.Label(request.QuickType);
+    if (QuickMessages.PushesToGroup(request.QuickType))
     {
-      var others = group.Members.Where(m => m.UserId != userId).Select(m => m.UserId).ToList();
-      await push.NotifyUsersAsync(others, new PushContent($"RoadMate nhóm: {label}", $"{senderName}: {label}",
-        new Dictionary<string, string> { ["type"] = "group_message", ["groupId"] = groupId.ToString(), ["quickType"] = req.QuickType, ["senderName"] = senderName }), ct);
+      var otherMemberUserIds = group.Members.Where(groupMember => groupMember.UserId != userId).Select(groupMember => groupMember.UserId).ToList();
+      await pushNotifier.NotifyUsersAsync(otherMemberUserIds, new PushContent($"RoadMate nhóm: {quickMessageLabel}", $"{senderName}: {quickMessageLabel}",
+        new Dictionary<string, string> { ["type"] = "group_message", ["groupId"] = groupId.ToString(), ["quickType"] = request.QuickType, ["senderName"] = senderName }), cancellationToken);
     }
-    return new GroupMessageResponse(posted.Value.Id, userId, senderName, req.QuickType, label, posted.Value.CreatedAt == default ? clock.GetUtcNow() : posted.Value.CreatedAt);
+    return new GroupMessageResponse(postMessageResult.Value.Id, userId, senderName, request.QuickType, quickMessageLabel, postMessageResult.Value.CreatedAt == default ? timeProvider.GetUtcNow() : postMessageResult.Value.CreatedAt);
   }
 
-  public async Task<Result<List<GroupMessageResponse>>> ListMessagesAsync(Guid userId, Guid groupId, DateTime? since, CancellationToken ct)
+  public async Task<Result<List<GroupMessageResponse>>> ListMessagesAsync(Guid userId, Guid groupId, DateTime? since, CancellationToken cancellationToken)
   {
-    var group = await groups.GetWithMembersAsync(groupId, ct);
+    var group = await groupRepository.GetWithMembersAsync(groupId, cancellationToken);
     if (group is null || !group.IsMember(userId)) return GroupErrors.NotFound;
-    return (await read.ListMessagesAsync(groupId, since.ToUtcOffset(), options.Value.MaxMessagesPerPoll, ct)).ToList();
+    return (await groupReadModel.ListMessagesAsync(groupId, since.ToUtcOffset(), groupOptions.Value.MaxMessagesPerPoll, cancellationToken)).ToList();
   }
 
-  public async Task<Result<CursorPageResponse<GroupMessageResponse>>> ListMessagesPageAsync(Guid userId, Guid groupId, string? cursor, int? limit, CancellationToken ct)
+  public async Task<Result<CursorPageResponse<GroupMessageResponse>>> ListMessagesPageAsync(Guid userId, Guid groupId, string? cursor, int? limit, CancellationToken cancellationToken)
   {
-    if (!CursorPosition.TryDecode(cursor, out var after)) return CursorPagination.InvalidCursor;
-    var group = await groups.GetWithMembersAsync(groupId, ct);
+    if (!CursorPosition.TryDecode(cursor, out var cursorPosition)) return CursorPagination.InvalidCursor;
+    var group = await groupRepository.GetWithMembersAsync(groupId, cancellationToken);
     if (group is null || !group.IsMember(userId)) return GroupErrors.NotFound;
-    var page = await read.ListMessagesPageAsync(groupId, after, CursorPagination.NormalizeLimit(limit), ct);
-    return new CursorPageResponse<GroupMessageResponse>(page.Items, page.NextCursor, page.HasMore);
+    var messagePage = await groupReadModel.ListMessagesPageAsync(groupId, cursorPosition, CursorPagination.NormalizeLimit(limit), cancellationToken);
+    return new CursorPageResponse<GroupMessageResponse>(messagePage.Items, messagePage.NextCursor, messagePage.HasMore);
   }
 }

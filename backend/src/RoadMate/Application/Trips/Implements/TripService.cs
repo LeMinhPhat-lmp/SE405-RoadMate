@@ -12,65 +12,65 @@ using RoadMate.Domain.Trips;
 
 namespace RoadMate.Application.Trips.Implements;
 
-public class TripService(ITripRepository trips, IEmergencyContactRepository contacts, IUnitOfWork uow, IOptions<TrackingOptions> tracking) : ITripService
+public class TripService(ITripRepository tripRepository, IEmergencyContactRepository emergencyContactRepository, IUnitOfWork unitOfWork, IOptions<TrackingOptions> trackingOptions) : ITripService
 {
-  public async Task<Result<List<TripListItemResponse>>> ListAsync(Guid userId, string? status, CancellationToken ct)
+  public async Task<Result<List<TripListItemResponse>>> ListAsync(Guid userId, string? status, CancellationToken cancellationToken)
   {
-    TripStatus? filter = null;
-    if (status is not null && EnumWire.TryParse<TripStatus>(status, out var s)) filter = s;
+    TripStatus? statusFilter = null;
+    if (status is not null && EnumWire.TryParse<TripStatus>(status, out var parsedStatus)) statusFilter = parsedStatus;
     else if (status is not null) return new List<TripListItemResponse>();       // unknown status: legacy returned an empty list
-    return (await trips.ListByOwnerAsync(userId, filter, ct)).Select(t => t.ToListItem()).ToList();
+    return (await tripRepository.ListByOwnerAsync(userId, statusFilter, cancellationToken)).Select(trip => trip.ToListItem()).ToList();
   }
 
-  public async Task<Result<CursorPageResponse<TripListItemResponse>>> ListPageAsync(Guid userId, string? status, string? cursor, int? limit, CancellationToken ct)
+  public async Task<Result<CursorPageResponse<TripListItemResponse>>> ListPageAsync(Guid userId, string? status, string? cursor, int? limit, CancellationToken cancellationToken)
   {
-    if (!CursorPosition.TryDecode(cursor, out var after)) return CursorPagination.InvalidCursor;
-    TripStatus? filter = null;
-    if (status is not null && EnumWire.TryParse<TripStatus>(status, out var s)) filter = s;
+    if (!CursorPosition.TryDecode(cursor, out var cursorPosition)) return CursorPagination.InvalidCursor;
+    TripStatus? statusFilter = null;
+    if (status is not null && EnumWire.TryParse<TripStatus>(status, out var parsedStatus)) statusFilter = parsedStatus;
     else if (status is not null) return new CursorPageResponse<TripListItemResponse>([], null, false);
-    var page = await trips.ListByOwnerPageAsync(userId, filter, after, CursorPagination.NormalizeLimit(limit), ct);
-    return new CursorPageResponse<TripListItemResponse>(page.Items.Select(t => t.ToListItem()).ToList(), page.NextCursor, page.HasMore);
+    var tripPage = await tripRepository.ListByOwnerPageAsync(userId, statusFilter, cursorPosition, CursorPagination.NormalizeLimit(limit), cancellationToken);
+    return new CursorPageResponse<TripListItemResponse>(tripPage.Items.Select(trip => trip.ToListItem()).ToList(), tripPage.NextCursor, tripPage.HasMore);
   }
 
-  public async Task<Result<TripResponse>> GetAsync(Guid userId, Guid id, CancellationToken ct)
+  public async Task<Result<TripResponse>> GetAsync(Guid userId, Guid tripId, CancellationToken cancellationToken)
   {
-    var t = await trips.GetOwnedWithDetailsAsync(id, userId, ct);
-    return t is null ? Errors.TripNotFound : t.ToDto(tracking.Value.BaseUrl);
+    var trip = await tripRepository.GetOwnedWithDetailsAsync(tripId, userId, cancellationToken);
+    return trip is null ? Errors.TripNotFound : trip.ToDto(trackingOptions.Value.BaseUrl);
   }
 
-  public async Task<Result<TripResponse>> CreateAsync(Guid userId, TripUpsertRequest req, CancellationToken ct)
+  public async Task<Result<TripResponse>> CreateAsync(Guid userId, TripUpsertRequest request, CancellationToken cancellationToken)
   {
-    var ids = await contacts.ResolveOwnedContactIdsAsync(userId, req.AlertContactIds, ct);
-    if (ids.IsFailure) return ids.Error;
-    var trip = Trip.Create(userId, req.ToDetails(), req.ToSpecs(), ids.Value);
-    if (trip.IsFailure) return trip.Error;
-    await trips.AddAsync(trip.Value, ct);
-    await uow.SaveChangesAsync(ct);
-    return trip.Value.ToDto(tracking.Value.BaseUrl);
+    var resolvedContactIdsResult = await emergencyContactRepository.ResolveOwnedContactIdsAsync(userId, request.AlertContactIds, cancellationToken);
+    if (resolvedContactIdsResult.IsFailure) return resolvedContactIdsResult.Error;
+    var createTripResult = Trip.Create(userId, request.ToDetails(), request.ToSpecs(), resolvedContactIdsResult.Value);
+    if (createTripResult.IsFailure) return createTripResult.Error;
+    await tripRepository.AddAsync(createTripResult.Value, cancellationToken);
+    await unitOfWork.SaveChangesAsync(cancellationToken);
+    return createTripResult.Value.ToDto(trackingOptions.Value.BaseUrl);
   }
 
-  public async Task<Result<TripResponse>> UpdateAsync(Guid userId, Guid id, TripUpsertRequest req, CancellationToken ct)
+  public async Task<Result<TripResponse>> UpdateAsync(Guid userId, Guid tripId, TripUpsertRequest request, CancellationToken cancellationToken)
   {
-    var trip = await trips.GetOwnedWithDetailsAsync(id, userId, ct);
+    var trip = await tripRepository.GetOwnedWithDetailsAsync(tripId, userId, cancellationToken);
     if (trip is null) return Errors.TripNotFound;
     if (trip.Status != TripStatus.Draft) return Errors.TripNotDraft;
-    var ids = await contacts.ResolveOwnedContactIdsAsync(userId, req.AlertContactIds, ct);
-    if (ids.IsFailure) return ids.Error;
-    var applied = trip.UpdateDetails(req.ToDetails());
-    if (applied.IsSuccess) applied = trip.ReplaceWaypoints(req.ToSpecs());
-    if (applied.IsFailure) return applied.Error;
-    trip.SetRecipients(ids.Value);
-    await uow.SaveChangesAsync(ct);
-    return trip.ToDto(tracking.Value.BaseUrl);
+    var resolvedContactIdsResult = await emergencyContactRepository.ResolveOwnedContactIdsAsync(userId, request.AlertContactIds, cancellationToken);
+    if (resolvedContactIdsResult.IsFailure) return resolvedContactIdsResult.Error;
+    var updateResult = trip.UpdateDetails(request.ToDetails());
+    if (updateResult.IsSuccess) updateResult = trip.ReplaceWaypoints(request.ToSpecs());
+    if (updateResult.IsFailure) return updateResult.Error;
+    trip.SetRecipients(resolvedContactIdsResult.Value);
+    await unitOfWork.SaveChangesAsync(cancellationToken);
+    return trip.ToDto(trackingOptions.Value.BaseUrl);
   }
 
-  public async Task<Result> DeleteAsync(Guid userId, Guid id, CancellationToken ct)
+  public async Task<Result> DeleteAsync(Guid userId, Guid tripId, CancellationToken cancellationToken)
   {
-    var trip = await trips.GetOwnedAsync(id, userId, ct);
+    var trip = await tripRepository.GetOwnedAsync(tripId, userId, cancellationToken);
     if (trip is null) return Errors.TripNotFound;
     if (trip.Status == TripStatus.Active) return Error.Conflict("TRIP_ACTIVE", "Hãy kết thúc chuyến trước khi xoá.");
-    trips.Delete(trip);
-    await uow.SaveChangesAsync(ct);
+    tripRepository.Delete(trip);
+    await unitOfWork.SaveChangesAsync(cancellationToken);
     return Result.Success();
   }
 }

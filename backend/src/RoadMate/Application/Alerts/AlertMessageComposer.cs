@@ -11,35 +11,35 @@ public static class AlertMessageComposer
 {
   /// <param name="address">Reverse-geocoded address; null when unavailable.</param>
   /// <param name="ackUrl">The contact's private acknowledgement link; null when Tracking:AckUrl is not configured.</param>
-  public static NotificationContent ForAlert(Alert a, IAlertTypePolicy policy, OwnerInfo owner, bool isRepeat, DateTimeOffset now, string? address = null, string? ackUrl = null)
+  public static NotificationContent ForAlert(Alert alert, IAlertTypePolicy alertTypePolicy, OwnerInfo ownerInfo, bool isRepeat, DateTimeOffset timestamp, string? address = null, string? ackUrl = null)
   {
-    var sb = new StringBuilder("[RoadMate]");
-    if (isRepeat) sb.Append(" CẬP NHẬT");
-    sb.Append(CultureInfo.InvariantCulture, $" {owner.Name} {policy.ReasonText}. Vị trí: https://maps.google.com/?q={a.Lat.ToCoordinate()},{a.Lng.ToCoordinate()}");
-    if (!string.IsNullOrWhiteSpace(address)) sb.Append($" (gần {address})");
-    sb.Append(CultureInfo.InvariantCulture, $". Lúc {now.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM}.");
-    if (!string.IsNullOrWhiteSpace(owner.BloodType)) sb.Append($" Nhóm máu: {owner.BloodType}.");
-    if (!string.IsNullOrWhiteSpace(owner.PlateNumber)) sb.Append($" Biển số: {owner.PlateNumber}.");
-    if (a.Battery is not null) sb.Append(CultureInfo.InvariantCulture, $" Pin: {a.Battery}%.");
-    sb.Append(" Hãy liên lạc ngay hoặc gọi 113/115.");
-    if (!string.IsNullOrWhiteSpace(ackUrl)) sb.Append($" Đã liên lạc được? Xác nhận: {ackUrl}");
-    return new NotificationContent(sb.ToString(), isRepeat ? "RoadMate: CẬP NHẬT cảnh báo" : "RoadMate: CẢNH BÁO KHẨN CẤP",
+    var messageBuilder = new StringBuilder("[RoadMate]");
+    if (isRepeat) messageBuilder.Append(" CẬP NHẬT");
+    messageBuilder.Append(CultureInfo.InvariantCulture, $" {ownerInfo.Name} {alertTypePolicy.ReasonText}. Vị trí: https://maps.google.com/?q={alert.Lat.ToCoordinate()},{alert.Lng.ToCoordinate()}");
+    if (!string.IsNullOrWhiteSpace(address)) messageBuilder.Append($" (gần {address})");
+    messageBuilder.Append(CultureInfo.InvariantCulture, $". Lúc {timestamp.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM}.");
+    if (!string.IsNullOrWhiteSpace(ownerInfo.BloodType)) messageBuilder.Append($" Nhóm máu: {ownerInfo.BloodType}.");
+    if (!string.IsNullOrWhiteSpace(ownerInfo.PlateNumber)) messageBuilder.Append($" Biển số: {ownerInfo.PlateNumber}.");
+    if (alert.Battery is not null) messageBuilder.Append(CultureInfo.InvariantCulture, $" Pin: {alert.Battery}%.");
+    messageBuilder.Append(" Hãy liên lạc ngay hoặc gọi 113/115.");
+    if (!string.IsNullOrWhiteSpace(ackUrl)) messageBuilder.Append($" Đã liên lạc được? Xác nhận: {ackUrl}");
+    return new NotificationContent(messageBuilder.ToString(), isRepeat ? "RoadMate: CẬP NHẬT cảnh báo" : "RoadMate: CẢNH BÁO KHẨN CẤP",
       new Dictionary<string, string>
       {
         ["type"] = "alert",
-        ["alertId"] = a.Id.ToString(),
-        ["tripId"] = a.TripId.ToString(),
-        ["alertType"] = EnumWire.ToWire(a.Type),
-        ["ownerName"] = owner.Name,
-        ["lat"] = a.Lat.ToCoordinate(),
-        ["lng"] = a.Lng.ToCoordinate()
+        ["alertId"] = alert.Id.ToString(),
+        ["tripId"] = alert.TripId.ToString(),
+        ["alertType"] = EnumWire.ToWire(alert.Type),
+        ["ownerName"] = ownerInfo.Name,
+        ["lat"] = alert.Lat.ToCoordinate(),
+        ["lng"] = alert.Lng.ToCoordinate()
       });
   }
 
   /// <summary>"Is safe" notice, or (lostSignal) "signal is back".</summary>
-  public static NotificationContent Closed(Alert a, string ownerName) => a.Type == AlertType.LostSignal
+  public static NotificationContent Closed(Alert alert, string ownerName) => alert.Type == AlertType.LostSignal
     ? new($"[RoadMate] {ownerName} đã có tín hiệu trở lại. Vui lòng bỏ qua các cảnh báo mất tín hiệu trước.", "RoadMate: đã có tín hiệu",
-        new Dictionary<string, string> { ["type"] = "signal_restored", ["alertId"] = a.Id.ToString() })
+        new Dictionary<string, string> { ["type"] = "signal_restored", ["alertId"] = alert.Id.ToString() })
     : new($"[RoadMate] {ownerName} đã xác nhận AN TOÀN. Vui lòng bỏ qua các cảnh báo trước.", "RoadMate: đã an toàn",
-        new Dictionary<string, string> { ["type"] = "safe", ["alertId"] = a.Id.ToString() });
+        new Dictionary<string, string> { ["type"] = "safe", ["alertId"] = alert.Id.ToString() });
 }

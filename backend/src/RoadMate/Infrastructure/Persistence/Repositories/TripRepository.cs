@@ -6,43 +6,43 @@ using RoadMate.Domain.Trips;
 
 namespace RoadMate.Infrastructure.Persistence.Repositories;
 
-public class TripRepository(AppDbContext db, ICurrentUser user, TimeProvider clock) : SoftDeleteRepositoryBase<Trip>(db, user, clock), ITripRepository
+public class TripRepository(AppDbContext dbContext, ICurrentUser currentUser, TimeProvider timeProvider) : SoftDeleteRepositoryBase<Trip>(dbContext, currentUser, timeProvider), ITripRepository
 {
-  public Task<Trip?> GetOwnedAsync(Guid tripId, Guid ownerId, CancellationToken ct = default) =>
-    Set.FirstOrDefaultAsync(t => t.Id == tripId && t.OwnerId == ownerId, ct);
+  public Task<Trip?> GetOwnedAsync(Guid tripId, Guid ownerId, CancellationToken cancellationToken = default) =>
+    Set.FirstOrDefaultAsync(trip => trip.Id == tripId && trip.OwnerId == ownerId, cancellationToken);
 
-  public Task<Trip?> GetOwnedWithDetailsAsync(Guid tripId, Guid ownerId, CancellationToken ct = default) =>
-    Set.Include(t => t.Waypoints).Include(t => t.Recipients).Include(t => t.Live).Include(t => t.Stats).AsSplitQuery()
-      .FirstOrDefaultAsync(t => t.Id == tripId && t.OwnerId == ownerId, ct);
+  public Task<Trip?> GetOwnedWithDetailsAsync(Guid tripId, Guid ownerId, CancellationToken cancellationToken = default) =>
+    Set.Include(trip => trip.Waypoints).Include(trip => trip.Recipients).Include(trip => trip.Live).Include(trip => trip.Stats).AsSplitQuery()
+      .FirstOrDefaultAsync(trip => trip.Id == tripId && trip.OwnerId == ownerId, cancellationToken);
 
-  public async Task<IReadOnlyList<Trip>> ListByOwnerAsync(Guid ownerId, TripStatus? status, CancellationToken ct = default) =>
-    await Set.AsNoTracking().Include(t => t.Waypoints).Include(t => t.Recipients).AsSplitQuery()
-      .Where(t => t.OwnerId == ownerId && (status == null || t.Status == status))
-      .OrderByDescending(t => t.CreatedAt).ThenByDescending(t => t.Id).ToListAsync(ct);
+  public async Task<IReadOnlyList<Trip>> ListByOwnerAsync(Guid ownerId, TripStatus? tripStatus, CancellationToken cancellationToken = default) =>
+    await Set.AsNoTracking().Include(trip => trip.Waypoints).Include(trip => trip.Recipients).AsSplitQuery()
+      .Where(trip => trip.OwnerId == ownerId && (tripStatus == null || trip.Status == tripStatus))
+      .OrderByDescending(trip => trip.CreatedAt).ThenByDescending(trip => trip.Id).ToListAsync(cancellationToken);
 
-  public async Task<CursorPage<Trip>> ListByOwnerPageAsync(Guid ownerId, TripStatus? status, CursorPosition? after, int limit, CancellationToken ct = default)
+  public async Task<CursorPage<Trip>> ListByOwnerPageAsync(Guid ownerId, TripStatus? tripStatus, CursorPosition? cursorPosition, int limit, CancellationToken cancellationToken = default)
   {
-    var take = CursorPagination.NormalizeLimit(limit);
-    IQueryable<Trip> q = Set.AsNoTracking()
-      .Include(t => t.Waypoints).Include(t => t.Recipients).AsSplitQuery()
-      .Where(t => t.OwnerId == ownerId && (status == null || t.Status == status));
+    var normalizedLimit = CursorPagination.NormalizeLimit(limit);
+    IQueryable<Trip> tripQuery = Set.AsNoTracking()
+      .Include(trip => trip.Waypoints).Include(trip => trip.Recipients).AsSplitQuery()
+      .Where(trip => trip.OwnerId == ownerId && (tripStatus == null || trip.Status == tripStatus));
 
-    if (after is not null)
+    if (cursorPosition is not null)
     {
-      var afterAt = after.SortAt;
-      var afterId = after.Id;
-      q = q.Where(t => t.CreatedAt < afterAt || (t.CreatedAt == afterAt && t.Id.CompareTo(afterId) < 0));
+      var cursorSortAt = cursorPosition.SortAt;
+      var cursorId = cursorPosition.Id;
+      tripQuery = tripQuery.Where(trip => trip.CreatedAt < cursorSortAt || (trip.CreatedAt == cursorSortAt && trip.Id.CompareTo(cursorId) < 0));
     }
 
-    var rows = await q.OrderByDescending(t => t.CreatedAt).ThenByDescending(t => t.Id).Take(take + 1).ToListAsync(ct);
-    return CursorPagination.ToPage(rows, take, t => new CursorPosition(t.CreatedAt, t.Id));
+    var trips = await tripQuery.OrderByDescending(trip => trip.CreatedAt).ThenByDescending(trip => trip.Id).Take(normalizedLimit + 1).ToListAsync(cancellationToken);
+    return CursorPagination.ToPage(trips, normalizedLimit, trip => new CursorPosition(trip.CreatedAt, trip.Id));
   }
 
-  public Task<bool> HasActiveAsync(Guid ownerId, CancellationToken ct = default) => Set.AnyAsync(t => t.OwnerId == ownerId && t.Status == TripStatus.Active, ct);
+  public Task<bool> HasActiveAsync(Guid ownerId, CancellationToken cancellationToken = default) => Set.AnyAsync(trip => trip.OwnerId == ownerId && trip.Status == TripStatus.Active, cancellationToken);
 
-  public async Task<IReadOnlyList<Trip>> ListActiveForMonitoringAsync(CancellationToken ct = default) =>
-    await Set.Include(t => t.Live).Include(t => t.Waypoints).Include(t => t.Owner).AsSplitQuery().Where(t => t.Status == TripStatus.Active).ToListAsync(ct);
+  public async Task<IReadOnlyList<Trip>> ListActiveForMonitoringAsync(CancellationToken cancellationToken = default) =>
+    await Set.Include(trip => trip.Live).Include(trip => trip.Waypoints).Include(trip => trip.Owner).AsSplitQuery().Where(trip => trip.Status == TripStatus.Active).ToListAsync(cancellationToken);
 
-  public async Task<IReadOnlyList<Trip>> ListInGroupAsync(Guid userId, Guid groupId, CancellationToken ct = default) =>
-    await Set.Where(t => t.OwnerId == userId && t.GroupId == groupId).ToListAsync(ct);
+  public async Task<IReadOnlyList<Trip>> ListInGroupAsync(Guid userId, Guid groupId, CancellationToken cancellationToken = default) =>
+    await Set.Where(trip => trip.OwnerId == userId && trip.GroupId == groupId).ToListAsync(cancellationToken);
 }

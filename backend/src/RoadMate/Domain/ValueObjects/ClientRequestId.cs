@@ -9,10 +9,10 @@ public readonly record struct ClientRequestId
   private ClientRequestId(string value) => Value = value;
   public string Value { get; }
 
-  public static Result<ClientRequestId> Create(string? raw)
+  public static Result<ClientRequestId> Create(string? rawClientRequestId)
   {
-    var t = raw?.Trim();
-    return string.IsNullOrEmpty(t) || t.Length > MaxLength ? Errors.InvalidClientId : new ClientRequestId(t);
+    var trimmedClientRequestId = rawClientRequestId?.Trim();
+    return string.IsNullOrEmpty(trimmedClientRequestId) || trimmedClientRequestId.Length > MaxLength ? Errors.InvalidClientId : new ClientRequestId(trimmedClientRequestId);
   }
 
   public override string ToString() => Value;

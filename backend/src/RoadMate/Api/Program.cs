@@ -12,60 +12,60 @@ Log.Logger = new LoggerConfiguration().WriteTo.Console().CreateBootstrapLogger()
 
 try
 {
-  var preLoadedEnvFiles = EnvLoader.LoadForProcess(args);
-  var builder = WebApplication.CreateBuilder(args);
-  var postLoadedEnvFiles = EnvLoader.Load(
-    builder.Environment.EnvironmentName,
-    preLoadedEnvFiles,
-    builder.Environment.ContentRootPath,
+  var preLoadedEnvironmentFiles = EnvLoader.LoadForProcess(args);
+  var applicationBuilder = WebApplication.CreateBuilder(args);
+  var postLoadedEnvironmentFiles = EnvLoader.Load(
+    applicationBuilder.Environment.EnvironmentName,
+    preLoadedEnvironmentFiles,
+    applicationBuilder.Environment.ContentRootPath,
     Directory.GetCurrentDirectory(),
     AppContext.BaseDirectory);
-  if (postLoadedEnvFiles.Count > 0)
-    builder.Configuration.AddEnvironmentVariables();
+  if (postLoadedEnvironmentFiles.Count > 0)
+    applicationBuilder.Configuration.AddEnvironmentVariables();
 
-  var cfg = builder.Configuration;
-  var useDevAuth = builder.Environment.IsDevelopment() && cfg.GetValue<bool>("Auth:UseDevAuth");
+  var configuration = applicationBuilder.Configuration;
+  var isDevAuthEnabled = applicationBuilder.Environment.IsDevelopment() && configuration.GetValue<bool>("Auth:UseDevAuth");
 
-  builder.AddAppLogging();
-  builder.Services
-    .AddAppOptions(cfg)
+  applicationBuilder.AddAppLogging();
+  applicationBuilder.Services
+    .AddAppOptions(configuration)
     .AddSingleton(TimeProvider.System)
-    .AddAppAuthentication(cfg, useDevAuth)
+    .AddAppAuthentication(configuration, isDevAuthEnabled)
     .AddApplication()                 // Domain policies, validators, services, event handlers
-    .AddInfrastructure(cfg)           // EF/Postgres, repositories, outbox channels, Goong, Open-Meteo, Firebase
+    .AddInfrastructure(configuration)           // EF/Postgres, repositories, outbox channels, Goong, Open-Meteo, Firebase
     .AddAppWorkers()
-    .AddWebApi(cfg, builder.Environment)
-    .AddAppSwagger(useDevAuth);
+    .AddWebApi(configuration, applicationBuilder.Environment)
+    .AddAppSwagger(isDevAuthEnabled);
 
-  var app = builder.Build();
+  var webApplication = applicationBuilder.Build();
 
-  ConfigDiagnostics.Report(cfg, app.Logger, app.Services.GetRequiredService<FirebaseContext>().IsConfigured, useDevAuth);
-  app.EnsureDatabaseCreatedIfConfigured();
+  ConfigDiagnostics.Report(configuration, webApplication.Logger, webApplication.Services.GetRequiredService<FirebaseContext>().IsConfigured, isDevAuthEnabled);
+  webApplication.EnsureDatabaseCreatedIfConfigured();
 
   // Thứ tự quan trọng: ForwardedHeaders (IP thật) -> CorrelationId (gán mã cho mọi log phía sau) -> request log
   // -> ExceptionHandler (bắt mọi exception, request log vẫn ghi được status 500) -> phần còn lại.
-  if (cfg.GetValue<bool>("ForwardedHeaders:Enabled")) app.UseForwardedHeaders();
-  app.UseMiddleware<CorrelationIdMiddleware>();
-  app.UseAppRequestLogging();
-  app.UseExceptionHandler();
-  app.UseStatusCodePages();
-  if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }
-  app.UseCors();
-  app.UseRateLimiter();
-  app.UseAuthentication();
-  app.UseAuthorization();
-  app.MapControllers();
+  if (configuration.GetValue<bool>("ForwardedHeaders:Enabled")) webApplication.UseForwardedHeaders();
+  webApplication.UseMiddleware<CorrelationIdMiddleware>();
+  webApplication.UseAppRequestLogging();
+  webApplication.UseExceptionHandler();
+  webApplication.UseStatusCodePages();
+  if (webApplication.Environment.IsDevelopment()) { webApplication.UseSwagger(); webApplication.UseSwaggerUI(); }
+  webApplication.UseCors();
+  webApplication.UseRateLimiter();
+  webApplication.UseAuthentication();
+  webApplication.UseAuthorization();
+  webApplication.MapControllers();
   // live = process is up (no dependencies); ready = database reachable. /health stays as a backward-compatible alias of live.
-  app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
-  app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = r => r.Tags.Contains("ready") }).AllowAnonymous();
-  app.MapGet("/health", (TimeProvider clock) => Results.Ok(new { status = "ok", time = clock.GetUtcNow() })).AllowAnonymous();
+  webApplication.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
+  webApplication.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = registration => registration.Tags.Contains("ready") }).AllowAnonymous();
+  webApplication.MapGet("/health", (TimeProvider timeProvider) => Results.Ok(new { status = "ok", time = timeProvider.GetUtcNow() })).AllowAnonymous();
 
-  app.Run();
+  webApplication.Run();
   return 0;
 }
-catch (Exception ex) when (ex is not HostAbortedException)   // HostAbortedException: công cụ EF (dotnet ef) dừng host có chủ đích
+catch (Exception exception) when (exception is not HostAbortedException)   // HostAbortedException: công cụ EF (dotnet ef) dừng host có chủ đích
 {
-  Log.Fatal(ex, "RoadMate dừng bất thường");
+  Log.Fatal(exception, "RoadMate dừng bất thường");
   return 1;
 }
 finally

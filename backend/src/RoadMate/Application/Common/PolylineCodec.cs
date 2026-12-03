@@ -5,38 +5,38 @@ namespace RoadMate.Application.Common;
 /// <summary>Encoded polyline (precision 5, chuẩn Google/Goong).</summary>
 public static class PolylineCodec
 {
-  public static List<(double Lat, double Lng)> Decode(string s)
+  public static List<(double Lat, double Lng)> Decode(string encodedPolyline)
   {
-    var list = new List<(double Lat, double Lng)>();
-    int i = 0, lat = 0, lng = 0;
-    while (i < s.Length) { lat += ReadValue(s, ref i); lng += ReadValue(s, ref i); list.Add((lat / 1e5, lng / 1e5)); }
-    return list;
+    var coordinates = new List<(double Lat, double Lng)>();
+    int currentIndex = 0, scaledLatitude = 0, scaledLongitude = 0;
+    while (currentIndex < encodedPolyline.Length) { scaledLatitude += ReadValue(encodedPolyline, ref currentIndex); scaledLongitude += ReadValue(encodedPolyline, ref currentIndex); coordinates.Add((scaledLatitude / 1e5, scaledLongitude / 1e5)); }
+    return coordinates;
   }
 
-  public static string Encode(IEnumerable<(double Lat, double Lng)> pts)
+  public static string Encode(IEnumerable<(double Lat, double Lng)> coordinates)
   {
-    var sb = new StringBuilder(); int pLat = 0, pLng = 0;
-    foreach (var p in pts)
+    var polylineBuilder = new StringBuilder(); int previousLatitude = 0, previousLongitude = 0;
+    foreach (var coordinate in coordinates)
     {
-      int la = (int)Math.Round(p.Lat * 1e5), lo = (int)Math.Round(p.Lng * 1e5);
-      WriteValue(la - pLat, sb); WriteValue(lo - pLng, sb); pLat = la; pLng = lo;
+      int scaledLatitude = (int)Math.Round(coordinate.Lat * 1e5), scaledLongitude = (int)Math.Round(coordinate.Lng * 1e5);
+      WriteValue(scaledLatitude - previousLatitude, polylineBuilder); WriteValue(scaledLongitude - previousLongitude, polylineBuilder); previousLatitude = scaledLatitude; previousLongitude = scaledLongitude;
     }
-    return sb.ToString();
+    return polylineBuilder.ToString();
   }
 
-  /// <summary>Đọc một giá trị (delta) có dấu từ vị trí <paramref name="i"/>, đẩy <paramref name="i"/> qua phần đã đọc.</summary>
-  public static int ReadValue(string s, ref int i)
+  /// <summary>Đọc một giá trị (delta) có dấu từ vị trí <paramref name="currentIndex"/>, đẩy <paramref name="currentIndex"/> qua phần đã đọc.</summary>
+  public static int ReadValue(string encodedPolyline, ref int currentIndex)
   {
-    int shift = 0, result = 0, b;
-    do { b = s[i++] - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
-    return (result & 1) != 0 ? ~(result >> 1) : result >> 1;
+    int bitShift = 0, decodedValue = 0, currentChunk;
+    do { currentChunk = encodedPolyline[currentIndex++] - 63; decodedValue |= (currentChunk & 0x1f) << bitShift; bitShift += 5; } while (currentChunk >= 0x20);
+    return (decodedValue & 1) != 0 ? ~(decodedValue >> 1) : decodedValue >> 1;
   }
 
-  /// <summary>Ghi một giá trị (delta) có dấu vào <paramref name="sb"/>.</summary>
-  public static void WriteValue(int v, StringBuilder sb)
+  /// <summary>Ghi một giá trị (delta) có dấu vào <paramref name="polylineBuilder"/>.</summary>
+  public static void WriteValue(int deltaValue, StringBuilder polylineBuilder)
   {
-    v = v < 0 ? ~(v << 1) : v << 1;
-    while (v >= 0x20) { sb.Append((char)((0x20 | (v & 0x1f)) + 63)); v >>= 5; }
-    sb.Append((char)(v + 63));
+    deltaValue = deltaValue < 0 ? ~(deltaValue << 1) : deltaValue << 1;
+    while (deltaValue >= 0x20) { polylineBuilder.Append((char)((0x20 | (deltaValue & 0x1f)) + 63)); deltaValue >>= 5; }
+    polylineBuilder.Append((char)(deltaValue + 63));
   }
 }

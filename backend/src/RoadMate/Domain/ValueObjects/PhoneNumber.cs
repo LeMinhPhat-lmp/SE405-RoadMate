@@ -12,22 +12,22 @@ public readonly partial record struct PhoneNumber
   public string Value { get; }
 
   /// <summary>Accepts <c>0…</c>, <c>84…</c>, <c>+84…</c>; ignores spaces, dots, dashes (any non-digit except +).</summary>
-  public static Result<PhoneNumber> ParseVietnam(string? raw)
+  public static Result<PhoneNumber> ParseVietnam(string? rawPhoneNumber)
   {
-    var n = Normalize(raw);
-    return n is null ? Errors.InvalidPhone : new PhoneNumber(n);
+    var normalizedPhoneNumber = Normalize(rawPhoneNumber);
+    return normalizedPhoneNumber is null ? Errors.InvalidPhone : new PhoneNumber(normalizedPhoneNumber);
   }
 
   /// <summary>Legacy-compatible normalization; null when invalid.</summary>
-  public static string? Normalize(string? raw)
+  public static string? Normalize(string? rawPhoneNumber)
   {
-    if (string.IsNullOrWhiteSpace(raw)) return null;
-    var s = new string(raw.Where(ch => char.IsDigit(ch) || ch == '+').ToArray());
-    if (s.StartsWith("+84", StringComparison.Ordinal)) { }
-    else if (s.StartsWith("84", StringComparison.Ordinal)) s = "+" + s;
-    else if (s.StartsWith('0')) s = "+84" + s[1..];
+    if (string.IsNullOrWhiteSpace(rawPhoneNumber)) return null;
+    var sanitizedPhoneNumber = new string(rawPhoneNumber.Where(character => char.IsDigit(character) || character == '+').ToArray());
+    if (sanitizedPhoneNumber.StartsWith("+84", StringComparison.Ordinal)) { }
+    else if (sanitizedPhoneNumber.StartsWith("84", StringComparison.Ordinal)) sanitizedPhoneNumber = "+" + sanitizedPhoneNumber;
+    else if (sanitizedPhoneNumber.StartsWith('0')) sanitizedPhoneNumber = "+84" + sanitizedPhoneNumber[1..];
     else return null;
-    return VnPhone().IsMatch(s) ? s : null;
+    return VnPhone().IsMatch(sanitizedPhoneNumber) ? sanitizedPhoneNumber : null;
   }
 
   /// <summary><c>0xxxxxxxxx</c> form (what eSMS expects).</summary>
@@ -36,8 +36,8 @@ public readonly partial record struct PhoneNumber
   public string Masked() => Mask(Value);
 
   /// <summary>"+84901234567" → "+84******567" (log-safe).</summary>
-  public static string Mask(string? phone) =>
-    string.IsNullOrEmpty(phone) ? "" : phone.Length <= 6 ? new string('*', phone.Length) : phone[..3] + new string('*', phone.Length - 6) + phone[^3..];
+  public static string Mask(string? phoneNumber) =>
+    string.IsNullOrEmpty(phoneNumber) ? "" : phoneNumber.Length <= 6 ? new string('*', phoneNumber.Length) : phoneNumber[..3] + new string('*', phoneNumber.Length - 6) + phoneNumber[^3..];
 
   public override string ToString() => Value;
 }

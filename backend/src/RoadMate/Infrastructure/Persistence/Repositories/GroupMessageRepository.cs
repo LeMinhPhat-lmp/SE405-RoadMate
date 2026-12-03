@@ -4,8 +4,8 @@ using RoadMate.Domain.Groups;
 
 namespace RoadMate.Infrastructure.Persistence.Repositories;
 
-public class GroupMessageRepository(AppDbContext db) : RepositoryBase<GroupMessage>(db), IGroupMessageRepository
+public class GroupMessageRepository(AppDbContext dbContext) : RepositoryBase<GroupMessage>(dbContext), IGroupMessageRepository
 {
-  public Task<int> PurgeOlderThanAsync(DateTimeOffset cutoff, CancellationToken ct = default) =>
-    Set.Where(m => m.CreatedAt < cutoff).ExecuteDeleteAsync(ct);
+  public Task<int> PurgeOlderThanAsync(DateTimeOffset cutoffTime, CancellationToken cancellationToken = default) =>
+    Set.Where(groupMessage => groupMessage.CreatedAt < cutoffTime).ExecuteDeleteAsync(cancellationToken);
 }

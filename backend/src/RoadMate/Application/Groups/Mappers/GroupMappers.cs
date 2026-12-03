@@ -9,29 +9,29 @@ namespace RoadMate.Application.Groups.Mappers;
 public static class GroupMappers
 {
   /// <summary>Leader first, then by join order.</summary>
-  public static List<GroupMemberResponse> ToMemberDtos(this Group g)
+  public static List<GroupMemberResponse> ToMemberDtos(this Group group)
   {
-    var leader = g.Members.FirstOrDefault(m => m.UserId == g.LeaderId);
-    return g.Members.OrderBy(m => m.UserId == g.LeaderId ? 0 : 1).ThenBy(m => m.JoinedAt).Select(m => m.ToDto(leader)).ToList();
+    var leaderMember = group.Members.FirstOrDefault(groupMember => groupMember.UserId == group.LeaderId);
+    return group.Members.OrderBy(groupMember => groupMember.UserId == group.LeaderId ? 0 : 1).ThenBy(groupMember => groupMember.JoinedAt).Select(groupMember => groupMember.ToDto(leaderMember)).ToList();
   }
 
-  public static GroupMemberResponse ToDto(this GroupMember m, GroupMember? leader)
+  public static GroupMemberResponse ToDto(this GroupMember groupMember, GroupMember? leaderMember)
   {
-    int? distance = leader is { LastLat: not null, LastLng: not null } && m.UserId != leader.UserId && m.LastLat is not null && m.LastLng is not null
-      ? (int)Math.Round(Geo.HaversineMeters(leader.LastLat.Value, leader.LastLng.Value, m.LastLat.Value, m.LastLng.Value))
+    int? distanceMeters = leaderMember is { LastLat: not null, LastLng: not null } && groupMember.UserId != leaderMember.UserId && groupMember.LastLat is not null && groupMember.LastLng is not null
+      ? (int)Math.Round(Geo.HaversineMeters(leaderMember.LastLat.Value, leaderMember.LastLng.Value, groupMember.LastLat.Value, groupMember.LastLng.Value))
       : null;
-    return new(m.UserId, m.User?.Name ?? "", EnumWire.ToWire(m.Role), m.LastLat, m.LastLng, m.LastBattery, m.LocationUpdatedAt.ToWire(), distance);
+    return new(groupMember.UserId, groupMember.User?.Name ?? "", EnumWire.ToWire(groupMember.Role), groupMember.LastLat, groupMember.LastLng, groupMember.LastBattery, groupMember.LocationUpdatedAt.ToWire(), distanceMeters);
   }
 
-  public static GroupResponse ToDto(this Group g, int maxMembers) => new(
-    g.Id, g.Name, g.Code, EnumWire.ToWire(g.Status), g.LeaderId,
-    g.MeetingLat is not null && g.MeetingLng is not null ? new MeetingPointResponse(g.MeetingName, g.MeetingLat.Value, g.MeetingLng.Value) : null,
-    g.DepartAt.ToWire(), maxMembers, g.ToMemberDtos());
+  public static GroupResponse ToDto(this Group group, int maximumMembers) => new(
+    group.Id, group.Name, group.Code, EnumWire.ToWire(group.Status), group.LeaderId,
+    group.MeetingLat is not null && group.MeetingLng is not null ? new MeetingPointResponse(group.MeetingName, group.MeetingLat.Value, group.MeetingLng.Value) : null,
+    group.DepartAt.ToWire(), maximumMembers, group.ToMemberDtos());
 
-  public static GroupResponse ToResponse(this Group g, int maxMembers) => g.ToDto(maxMembers);
+  public static GroupResponse ToResponse(this Group group, int maximumMembers) => group.ToDto(maximumMembers);
 
-  public static GroupMessageResponse ToDto(this GroupMessage m) =>
-    new(m.Id, m.SenderId, m.Sender?.Name ?? "", m.QuickType ?? "", m.QuickType is null ? m.Text ?? "" : QuickMessages.Label(m.QuickType), m.CreatedAt);
+  public static GroupMessageResponse ToDto(this GroupMessage groupMessage) =>
+    new(groupMessage.Id, groupMessage.SenderId, groupMessage.Sender?.Name ?? "", groupMessage.QuickType ?? "", groupMessage.QuickType is null ? groupMessage.Text ?? "" : QuickMessages.Label(groupMessage.QuickType), groupMessage.CreatedAt);
 
-  public static GroupMessageResponse ToResponse(this GroupMessage m) => m.ToDto();
+  public static GroupMessageResponse ToResponse(this GroupMessage groupMessage) => groupMessage.ToDto();
 }

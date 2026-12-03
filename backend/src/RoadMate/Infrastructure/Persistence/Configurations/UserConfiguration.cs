@@ -9,14 +9,14 @@ namespace RoadMate.Infrastructure.Persistence.Configurations;
 
 public class UserConfiguration : IEntityTypeConfiguration<User>
 {
-  public void Configure(EntityTypeBuilder<User> e)
+  public void Configure(EntityTypeBuilder<User> entityBuilder)
   {
-    e.UseXmin();
-    e.Property(x => x.FirebaseUid).HasMaxLength(128).IsRequired();
-    e.HasIndex(x => x.FirebaseUid).IsUnique().HasFilter(SqlFilters.NotDeleted);
-    e.HasIndex(x => x.Email).IsUnique().HasFilter(SqlFilters.NotDeleted);
-    e.HasIndex(x => x.Phone);
-    e.HasMany(x => x.Contacts).WithOne().HasForeignKey(c => c.UserId);
-    e.Navigation(x => x.Contacts).UsePropertyAccessMode(PropertyAccessMode.Field);
+    entityBuilder.UseXmin();
+    entityBuilder.Property(user => user.FirebaseUid).HasMaxLength(128).IsRequired();
+    entityBuilder.HasIndex(user => user.FirebaseUid).IsUnique().HasFilter(SqlFilters.NotDeleted);
+    entityBuilder.HasIndex(user => user.Email).IsUnique().HasFilter(SqlFilters.NotDeleted);
+    entityBuilder.HasIndex(user => user.Phone);
+    entityBuilder.HasMany(user => user.Contacts).WithOne().HasForeignKey(emergencyContact => emergencyContact.UserId);
+    entityBuilder.Navigation(user => user.Contacts).UsePropertyAccessMode(PropertyAccessMode.Field);
   }
 }

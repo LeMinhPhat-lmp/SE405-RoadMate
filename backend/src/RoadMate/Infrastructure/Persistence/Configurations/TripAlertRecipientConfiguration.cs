@@ -9,9 +9,9 @@ namespace RoadMate.Infrastructure.Persistence.Configurations;
 
 public class TripAlertRecipientConfiguration : IEntityTypeConfiguration<TripAlertRecipient>
 {
-  public void Configure(EntityTypeBuilder<TripAlertRecipient> e)
+  public void Configure(EntityTypeBuilder<TripAlertRecipient> entityBuilder)
   {
-    e.HasOne(x => x.Contact).WithMany().HasForeignKey(x => x.ContactId).OnDelete(DeleteBehavior.Cascade);
-    e.HasIndex(x => new { x.TripId, x.ContactId }).IsUnique();
+    entityBuilder.HasOne(recipient => recipient.Contact).WithMany().HasForeignKey(recipient => recipient.ContactId).OnDelete(DeleteBehavior.Cascade);
+    entityBuilder.HasIndex(recipient => new { recipient.TripId, recipient.ContactId }).IsUnique();
   }
 }

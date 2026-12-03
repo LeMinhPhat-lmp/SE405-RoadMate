@@ -13,40 +13,40 @@ public sealed class ValidationFilter : IAsyncActionFilter
 {
   public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
   {
-    var services = context.HttpContext.RequestServices;
-    var ct = context.HttpContext.RequestAborted;
-    List<ValidationFailure>? failures = null;
+    var requestServices = context.HttpContext.RequestServices;
+    var cancellationToken = context.HttpContext.RequestAborted;
+    List<ValidationFailure>? validationFailures = null;
 
-    foreach (var arg in context.ActionArguments.Values)
+    foreach (var actionArgument in context.ActionArguments.Values)
     {
-      if (arg is null or CancellationToken) continue;
+      if (actionArgument is null or CancellationToken) continue;
 
-      var validatorType = typeof(IValidator<>).MakeGenericType(arg.GetType());
-      var validators = services.GetServices(validatorType);
+      var validatorType = typeof(IValidator<>).MakeGenericType(actionArgument.GetType());
+      var resolvedValidators = requestServices.GetServices(validatorType);
       ValidationContext<object>? validationContext = null;
 
-      foreach (var item in validators)
+      foreach (var validatorInstance in resolvedValidators)
       {
-        if (item is not IValidator validator) continue;
-        validationContext ??= new ValidationContext<object>(arg);
-        var result = await validator.ValidateAsync(validationContext, ct);
-        if (!result.IsValid)
+        if (validatorInstance is not IValidator validator) continue;
+        validationContext ??= new ValidationContext<object>(actionArgument);
+        var validationResult = await validator.ValidateAsync(validationContext, cancellationToken);
+        if (!validationResult.IsValid)
         {
-          failures ??= [];
-          failures.AddRange(result.Errors);
+          validationFailures ??= [];
+          validationFailures.AddRange(validationResult.Errors);
         }
       }
     }
 
-    if (failures is { Count: > 0 })
+    if (validationFailures is { Count: > 0 })
     {
-      var first = failures[0];
-      var code = string.IsNullOrWhiteSpace(first.ErrorCode) ? "VALIDATION_ERROR" : first.ErrorCode;
-      var pd = ProblemFactory.Create(context.HttpContext, StatusCodes.Status400BadRequest, code, first.ErrorMessage);
-      pd.Extensions["errors"] = failures
-        .GroupBy(f => f.PropertyName)
-        .ToDictionary(g => g.Key, g => g.Select(f => f.ErrorMessage).Distinct().ToArray());
-      context.Result = new ObjectResult(pd) { StatusCode = pd.Status };
+      var firstFailure = validationFailures[0];
+      var errorCode = string.IsNullOrWhiteSpace(firstFailure.ErrorCode) ? "VALIDATION_ERROR" : firstFailure.ErrorCode;
+      var problemDetails = ProblemFactory.Create(context.HttpContext, StatusCodes.Status400BadRequest, errorCode, firstFailure.ErrorMessage);
+      problemDetails.Extensions["errors"] = validationFailures
+        .GroupBy(failure => failure.PropertyName)
+        .ToDictionary(failureGroup => failureGroup.Key, failureGroup => failureGroup.Select(failure => failure.ErrorMessage).Distinct().ToArray());
+      context.Result = new ObjectResult(problemDetails) { StatusCode = problemDetails.Status };
       return;
     }
 

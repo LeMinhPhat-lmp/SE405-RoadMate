@@ -5,7 +5,7 @@ namespace RoadMate.Application.Abstractions.Persistence;
 
 public interface IAlertReadModel
 {
-  Task<IReadOnlyList<AlertResponse>> ListForTripAsync(Guid tripId, CancellationToken ct = default);
+  Task<IReadOnlyList<AlertResponse>> ListForTripAsync(Guid tripId, CancellationToken cancellationToken = default);
   /// <summary>No tracking, keyset-paginated by descending (CreatedAt, Id).</summary>
-  Task<CursorPage<AlertResponse>> ListForTripPageAsync(Guid tripId, CursorPosition? after, int limit, CancellationToken ct = default);
+  Task<CursorPage<AlertResponse>> ListForTripPageAsync(Guid tripId, CursorPosition? cursorPosition, int limit, CancellationToken cancellationToken = default);
 }

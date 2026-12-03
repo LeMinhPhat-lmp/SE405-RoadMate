@@ -9,20 +9,20 @@ public static class MediaPolicy
   private static readonly Dictionary<string, string> ImageTypes = new() { ["image/jpeg"] = ".jpg", ["image/png"] = ".png", ["image/webp"] = ".webp" };
   private static readonly Dictionary<string, string> VideoTypes = new() { ["video/mp4"] = ".mp4", ["video/quicktime"] = ".mov" };
 
-  public static bool IsMediaKind(string kind) => kind is PhotoKind or VideoKind;
+  public static bool IsMediaKind(string mediaKind) => mediaKind is PhotoKind or VideoKind;
 
-  /// <summary>Đuôi file tương ứng content type của loại <paramref name="kind"/>; false nếu không được phép.</summary>
-  public static bool TryGetExtension(string kind, string contentType, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? extension)
+  /// <summary>Đuôi file tương ứng content type của loại <paramref name="mediaKind"/>; false nếu không được phép.</summary>
+  public static bool TryGetExtension(string mediaKind, string contentType, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? extension)
   {
-    var map = kind == PhotoKind ? ImageTypes : kind == VideoKind ? VideoTypes : null;
-    if (map is not null && map.TryGetValue(contentType, out var ext))
+    var extensionMap = mediaKind == PhotoKind ? ImageTypes : mediaKind == VideoKind ? VideoTypes : null;
+    if (extensionMap is not null && extensionMap.TryGetValue(contentType, out var matchedExtension))
     {
-      extension = ext;
+      extension = matchedExtension;
       return true;
     }
     extension = null;
     return false;
   }
 
-  public static long MaxBytes(string kind, StorageOptions o) => kind == VideoKind ? o.MaxVideoBytes : o.MaxImageBytes;
+  public static long MaxBytes(string mediaKind, StorageOptions storageOptions) => mediaKind == VideoKind ? storageOptions.MaxVideoBytes : storageOptions.MaxImageBytes;
 }

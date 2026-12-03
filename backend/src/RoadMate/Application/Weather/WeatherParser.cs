@@ -8,40 +8,40 @@ namespace RoadMate.Application.Weather;
 /// <summary>Phân tích JSON Open-Meteo (hàm thuần, thiếu field thì dùng 0 thay vì ném exception).</summary>
 public static class WeatherParser
 {
-  public static Result<WeatherForecast> Parse(JsonElement root, DateTime fallbackNow)
+  public static Result<WeatherForecast> Parse(JsonElement rootElement, DateTime fallbackCurrentTime)
   {
-    if (root.GetOrNull("current") is not { } c)
+    if (rootElement.GetOrNull("current") is not { } currentElement)
       return Error.External("WEATHER_PROVIDER_ERROR", "Dịch vụ thời tiết không trả dữ liệu hiện tại.");
 
-    var code = (int)(c.GetDoubleOrNull("weather_code") ?? 0);
-    var current = new WeatherNowResponse(
-      c.GetDoubleOrNull("time") is { } t ? FromUnix(t) : fallbackNow,
-      c.GetDoubleOrNull("temperature_2m") ?? 0, c.GetDoubleOrNull("precipitation") ?? 0, code, WeatherCodes.Describe(code),
-      c.GetDoubleOrNull("wind_speed_10m") ?? 0, c.GetDoubleOrNull("wind_gusts_10m") ?? 0);
+    var currentWeatherCode = (int)(currentElement.GetDoubleOrNull("weather_code") ?? 0);
+    var currentWeather = new WeatherNowResponse(
+      currentElement.GetDoubleOrNull("time") is { } currentTimestampSeconds ? FromUnix(currentTimestampSeconds) : fallbackCurrentTime,
+      currentElement.GetDoubleOrNull("temperature_2m") ?? 0, currentElement.GetDoubleOrNull("precipitation") ?? 0, currentWeatherCode, WeatherCodes.Describe(currentWeatherCode),
+      currentElement.GetDoubleOrNull("wind_speed_10m") ?? 0, currentElement.GetDoubleOrNull("wind_gusts_10m") ?? 0);
 
-    var hourly = new List<WeatherHourResponse>();
-    if (root.GetOrNull("hourly") is { } h)
+    var hourlyForecasts = new List<WeatherHourResponse>();
+    if (rootElement.GetOrNull("hourly") is { } hourlyElement)
     {
-      var times = Numbers(h, "time");
-      var temps = Numbers(h, "temperature_2m");
-      var rains = Numbers(h, "precipitation");
-      var codes = Numbers(h, "weather_code");
-      var gusts = Numbers(h, "wind_gusts_10m");
-      for (var i = 0; i < times.Count; i++)
+      var timestamps = Numbers(hourlyElement, "time");
+      var temperatures = Numbers(hourlyElement, "temperature_2m");
+      var precipitations = Numbers(hourlyElement, "precipitation");
+      var weatherCodes = Numbers(hourlyElement, "weather_code");
+      var windGusts = Numbers(hourlyElement, "wind_gusts_10m");
+      for (var hourIndex = 0; hourIndex < timestamps.Count; hourIndex++)
       {
-        if (times[i] is not { } ts) continue;
-        var hc = (int)(At(codes, i) ?? 0);
-        hourly.Add(new WeatherHourResponse(FromUnix(ts), At(temps, i) ?? 0, At(rains, i) ?? 0, hc, WeatherCodes.Describe(hc), At(gusts, i) ?? 0));
+        if (timestamps[hourIndex] is not { } timestampSeconds) continue;
+        var hourlyWeatherCode = (int)(At(weatherCodes, hourIndex) ?? 0);
+        hourlyForecasts.Add(new WeatherHourResponse(FromUnix(timestampSeconds), At(temperatures, hourIndex) ?? 0, At(precipitations, hourIndex) ?? 0, hourlyWeatherCode, WeatherCodes.Describe(hourlyWeatherCode), At(windGusts, hourIndex) ?? 0));
       }
     }
-    return new WeatherForecast(current, hourly.OrderBy(x => x.Time).ToList());
+    return new WeatherForecast(currentWeather, hourlyForecasts.OrderBy(hourlyEntry => hourlyEntry.Time).ToList());
   }
 
-  private static DateTime FromUnix(double seconds) => DateTimeOffset.FromUnixTimeSeconds((long)seconds).UtcDateTime;
+  private static DateTime FromUnix(double unixSeconds) => DateTimeOffset.FromUnixTimeSeconds((long)unixSeconds).UtcDateTime;
 
-  private static double? At(List<double?> list, int i) => i < list.Count ? list[i] : null;
+  private static double? At(List<double?> values, int index) => index < values.Count ? values[index] : null;
 
   /// <summary>Mảng số của property; phần tử null/sai kiểu -> null.</summary>
-  private static List<double?> Numbers(JsonElement parent, string name) =>
-    parent.GetArray(name).Select(e => e.ValueKind == JsonValueKind.Number && e.TryGetDouble(out var d) ? (double?)d : null).ToList();
+  private static List<double?> Numbers(JsonElement parentElement, string propertyName) =>
+    parentElement.GetArray(propertyName).Select(jsonElement => jsonElement.ValueKind == JsonValueKind.Number && jsonElement.TryGetDouble(out var numberValue) ? (double?)numberValue : null).ToList();
 }

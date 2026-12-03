@@ -10,25 +10,25 @@ namespace RoadMate.Application.Trips.Mappers;
 
 public static class TripMappers
 {
-  public static WaypointResponse ToDto(this TripWaypoint w) => new(w.Seq, w.Name, w.Lat, w.Lng, w.PlannedStayMin);
-  public static TripStatsResponse ToDto(this TripStats s) => new(s.DistanceKm, s.MovingMin, s.RestMin, s.StopCount, s.MaxSpeed, s.AvgSpeed, s.MaxAltitude, s.AlertCount);
+  public static WaypointResponse ToDto(this TripWaypoint waypoint) => new(waypoint.Seq, waypoint.Name, waypoint.Lat, waypoint.Lng, waypoint.PlannedStayMin);
+  public static TripStatsResponse ToDto(this TripStats tripStats) => new(tripStats.DistanceKm, tripStats.MovingMin, tripStats.RestMin, tripStats.StopCount, tripStats.MaxSpeed, tripStats.AvgSpeed, tripStats.MaxAltitude, tripStats.AlertCount);
 
-  public static TripResponse ToDto(this Trip t, string trackingBase) => new(t.Id, t.Title, EnumWire.ToWire(t.Status),
-    new LocationResponse(t.OriginName, t.OriginLat, t.OriginLng), new LocationResponse(t.DestName, t.DestLat, t.DestLng),
-    t.Waypoints.OrderBy(w => w.Seq).Select(w => w.ToDto()).ToList(), t.PlannedPolyline, t.DistanceKm, t.EtaMinutes,
-    t.AvoidHighway, t.AvoidToll, t.StartTime.ToWire(), t.EndTime.ToWire(), t.ExpectedReturnTime.ToWire(), t.IdleMinutes,
-    t.CrashSensitivity is { } cs ? EnumWire.ToWire(cs) : null, t.LiveShare,
-    TrackingUrl.Build(trackingBase, t.TrackingToken), t.RestUntil.ToWire(), t.Recipients.Select(r => r.ContactId).ToList(), t.GroupId);
+  public static TripResponse ToDto(this Trip trip, string trackingBaseUrl) => new(trip.Id, trip.Title, EnumWire.ToWire(trip.Status),
+    new LocationResponse(trip.OriginName, trip.OriginLat, trip.OriginLng), new LocationResponse(trip.DestName, trip.DestLat, trip.DestLng),
+    trip.Waypoints.OrderBy(waypoint => waypoint.Seq).Select(waypoint => waypoint.ToDto()).ToList(), trip.PlannedPolyline, trip.DistanceKm, trip.EtaMinutes,
+    trip.AvoidHighway, trip.AvoidToll, trip.StartTime.ToWire(), trip.EndTime.ToWire(), trip.ExpectedReturnTime.ToWire(), trip.IdleMinutes,
+    trip.CrashSensitivity is { } crashSensitivity ? EnumWire.ToWire(crashSensitivity) : null, trip.LiveShare,
+    TrackingUrl.Build(trackingBaseUrl, trip.TrackingToken), trip.RestUntil.ToWire(), trip.Recipients.Select(recipient => recipient.ContactId).ToList(), trip.GroupId);
 
-  public static TripListItemResponse ToListItem(this Trip t) =>
-    new(t.Id, t.Title, EnumWire.ToWire(t.Status), t.OriginName, t.DestName, t.DistanceKm, t.StartTime.ToWire(), t.EndTime.ToWire(), t.CreatedAt);
+  public static TripListItemResponse ToListItem(this Trip trip) =>
+    new(trip.Id, trip.Title, EnumWire.ToWire(trip.Status), trip.OriginName, trip.DestName, trip.DistanceKm, trip.StartTime.ToWire(), trip.EndTime.ToWire(), trip.CreatedAt);
 
   /// <summary>Request → domain input. The request was validated (coordinates, sensitivity), so parsing cannot fail here.</summary>
-  public static TripDetails ToDetails(this TripUpsertRequest r) => new(
-    r.Title, r.Origin.Name, GeoPoint.Create(r.Origin.Lat, r.Origin.Lng).Value, r.Destination.Name, GeoPoint.Create(r.Destination.Lat, r.Destination.Lng).Value,
-    r.PlannedPolyline, r.DistanceKm ?? 0, r.EtaMinutes ?? 0, r.AvoidHighway, r.AvoidToll, r.ExpectedReturnTime.ToUtcOffset(), r.IdleMinutes,
-    EnumWire.TryParse<RoadMate.Domain.Users.CrashSensitivity>(r.CrashSensitivity, out var s) ? s : null, r.LiveShare);
+  public static TripDetails ToDetails(this TripUpsertRequest request) => new(
+    request.Title, request.Origin.Name, GeoPoint.Create(request.Origin.Lat, request.Origin.Lng).Value, request.Destination.Name, GeoPoint.Create(request.Destination.Lat, request.Destination.Lng).Value,
+    request.PlannedPolyline, request.DistanceKm ?? 0, request.EtaMinutes ?? 0, request.AvoidHighway, request.AvoidToll, request.ExpectedReturnTime.ToUtcOffset(), request.IdleMinutes,
+    EnumWire.TryParse<RoadMate.Domain.Users.CrashSensitivity>(request.CrashSensitivity, out var crashSensitivity) ? crashSensitivity : null, request.LiveShare);
 
-  public static List<WaypointSpec> ToSpecs(this TripUpsertRequest r) =>
-    (r.Waypoints ?? []).Select(w => new WaypointSpec(w.Name, GeoPoint.Create(w.Lat, w.Lng).Value, w.PlannedStayMin)).ToList();
+  public static List<WaypointSpec> ToSpecs(this TripUpsertRequest request) =>
+    (request.Waypoints ?? []).Select(waypoint => new WaypointSpec(waypoint.Name, GeoPoint.Create(waypoint.Lat, waypoint.Lng).Value, waypoint.PlannedStayMin)).ToList();
 }

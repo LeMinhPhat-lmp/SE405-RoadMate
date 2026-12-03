@@ -5,13 +5,13 @@ using RoadMate.Domain.Common;
 
 namespace RoadMate.Application.Tracking.Implements;
 
-public class PublicTrackingService(IPublicTrackingReadModel read, TimeProvider clock) : IPublicTrackingService
+public class PublicTrackingService(IPublicTrackingReadModel publicTrackingReadModel, TimeProvider timeProvider) : IPublicTrackingService
 {
   public const int RoutePointLimit = 2000;
 
-  public async Task<Result<PublicTrackResponse>> GetAsync(string token, CancellationToken ct) =>
-    await read.GetAsync(token, clock.GetUtcNow(), ct) ?? (Result<PublicTrackResponse>)Errors.LinkInvalid;
+  public async Task<Result<PublicTrackResponse>> GetAsync(string trackingToken, CancellationToken cancellationToken) =>
+    await publicTrackingReadModel.GetAsync(trackingToken, timeProvider.GetUtcNow(), cancellationToken) ?? (Result<PublicTrackResponse>)Errors.LinkInvalid;
 
-  public async Task<Result<PublicRouteResponse>> GetRouteAsync(string token, CancellationToken ct) =>
-    await read.GetRouteAsync(token, clock.GetUtcNow(), RoutePointLimit, ct) ?? (Result<PublicRouteResponse>)Errors.LinkInvalid;
+  public async Task<Result<PublicRouteResponse>> GetRouteAsync(string trackingToken, CancellationToken cancellationToken) =>
+    await publicTrackingReadModel.GetRouteAsync(trackingToken, timeProvider.GetUtcNow(), RoutePointLimit, cancellationToken) ?? (Result<PublicRouteResponse>)Errors.LinkInvalid;
 }

@@ -5,12 +5,12 @@ using RoadMate.Domain.ValueObjects;
 
 namespace RoadMate.Application.Alerts.Implements;
 
-public sealed class SimulationGate(IOptions<DebugOptions> debug) : ISimulationGate
+public sealed class SimulationGate(IOptions<DebugOptions> debugOptions) : ISimulationGate
 {
-  public bool AllowsSend(Alert alert, string phone) => alert.Simulation switch
+  public bool AllowsSend(Alert alert, string phoneNumber) => alert.Simulation switch
   {
     null => true,
     SimulationMode.DryRun => false,
-    _ => debug.Value.AllowedPhones.Select(PhoneNumber.Normalize).Contains(phone),
+    _ => debugOptions.Value.AllowedPhones.Select(PhoneNumber.Normalize).Contains(phoneNumber),
   };
 }

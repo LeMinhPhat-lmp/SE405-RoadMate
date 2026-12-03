@@ -7,10 +7,10 @@ namespace RoadMate.Application.Trips.Validators;
 
 public sealed class ExtendReturnRequestValidator : AbstractValidator<ExtendReturnRequest>
 {
-  public ExtendReturnRequestValidator(TimeProvider clock)
+  public ExtendReturnRequestValidator(TimeProvider timeProvider)
   {
-    RuleFor(x => x.ExpectedReturnTime)
-      .Must(t => t.ToUtcOffset() > clock.GetUtcNow())
+    RuleFor(request => request.ExpectedReturnTime)
+      .Must(expectedReturnTime => expectedReturnTime.ToUtcOffset() > timeProvider.GetUtcNow())
       .WithError(Errors.InvalidReturnTime);
   }
 }

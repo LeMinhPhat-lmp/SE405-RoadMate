@@ -13,64 +13,64 @@ public static class LoggingExtensions
   /// Serilog thay logging mặc định. Mức log + override: section "Serilog:MinimumLevel". Nơi ghi: section "Observability"
   /// (console, file, Elasticsearch -> Kibana). Mỗi dòng log có Application, Environment, Host, CorrelationId.
   /// </summary>
-  public static WebApplicationBuilder AddAppLogging(this WebApplicationBuilder builder)
+  public static WebApplicationBuilder AddAppLogging(this WebApplicationBuilder applicationBuilder)
   {
-    builder.Host.UseSerilog((ctx, services, lc) =>
+    applicationBuilder.Host.UseSerilog((hostBuilderContext, serviceProvider, loggerConfiguration) =>
     {
-      var o = ctx.Configuration.GetSection(ObservabilityOptions.Section).Get<ObservabilityOptions>() ?? new ObservabilityOptions();
-      lc.ReadFrom.Configuration(ctx.Configuration)
-        .ReadFrom.Services(services)
+      var observabilityOptions = hostBuilderContext.Configuration.GetSection(ObservabilityOptions.Section).Get<ObservabilityOptions>() ?? new ObservabilityOptions();
+      loggerConfiguration.ReadFrom.Configuration(hostBuilderContext.Configuration)
+        .ReadFrom.Services(serviceProvider)
         .Enrich.FromLogContext()
         .Enrich.WithProperty("Application", "RoadMate.Api")
-        .Enrich.WithProperty("Environment", ctx.HostingEnvironment.EnvironmentName)
+        .Enrich.WithProperty("Environment", hostBuilderContext.HostingEnvironment.EnvironmentName)
         .Enrich.WithProperty("Host", Environment.MachineName);
 
-      if (o.ConsoleEnabled)
-        lc.WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {CorrelationId} {SourceContext}: {Message:lj}{NewLine}{Exception}");
-      if (o.File.Enabled)
-        lc.WriteTo.File(o.File.Path, rollingInterval: RollingInterval.Day, retainedFileCountLimit: o.File.RetainedFiles,
+      if (observabilityOptions.ConsoleEnabled)
+        loggerConfiguration.WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {CorrelationId} {SourceContext}: {Message:lj}{NewLine}{Exception}");
+      if (observabilityOptions.File.Enabled)
+        loggerConfiguration.WriteTo.File(observabilityOptions.File.Path, rollingInterval: RollingInterval.Day, retainedFileCountLimit: observabilityOptions.File.RetainedFiles,
           outputTemplate: "{Timestamp:o} [{Level:u3}] {CorrelationId} {SourceContext}: {Message:lj}{NewLine}{Exception}");
-      if (o.Elasticsearch.Enabled) lc.WriteTo.Elasticsearch(BuildElasticSink(o.Elasticsearch));
+      if (observabilityOptions.Elasticsearch.Enabled) loggerConfiguration.WriteTo.Elasticsearch(BuildElasticSink(observabilityOptions.Elasticsearch));
     });
-    return builder;
+    return applicationBuilder;
   }
 
-  private static ElasticsearchSinkOptions BuildElasticSink(ElasticLogOptions es)
+  private static ElasticsearchSinkOptions BuildElasticSink(ElasticLogOptions elasticLogOptions)
   {
-    var options = new ElasticsearchSinkOptions(new Uri(es.Uri))
+    var sinkOptions = new ElasticsearchSinkOptions(new Uri(elasticLogOptions.Uri))
     {
-      IndexFormat = es.IndexFormat,
+      IndexFormat = elasticLogOptions.IndexFormat,
       AutoRegisterTemplate = true,
       AutoRegisterTemplateVersion = AutoRegisterTemplateVersion.ESv7,
       TypeName = null,                                         // Elasticsearch 8 không còn mapping type
       NumberOfShards = 1,
       NumberOfReplicas = 0,
-      BufferBaseFilename = es.BufferPath,                      // đệm đĩa: ES chết tạm thời thì không mất log
+      BufferBaseFilename = elasticLogOptions.BufferPath,                      // đệm đĩa: ES chết tạm thời thì không mất log
       EmitEventFailure = EmitEventFailureHandling.WriteToSelfLog
     };
-    if (!string.IsNullOrWhiteSpace(es.Username))
-      options.ModifyConnectionSettings = c => c.BasicAuthentication(es.Username, es.Password ?? "");
-    return options;
+    if (!string.IsNullOrWhiteSpace(elasticLogOptions.Username))
+      sinkOptions.ModifyConnectionSettings = connectionConfiguration => connectionConfiguration.BasicAuthentication(elasticLogOptions.Username, elasticLogOptions.Password ?? "");
+    return sinkOptions;
   }
 
   /// <summary>Một dòng log mỗi request (method, path, status, thời gian, UserId, ClientIp). /health chỉ ở mức Verbose để không làm nhiễu.</summary>
-  public static WebApplication UseAppRequestLogging(this WebApplication app)
+  public static WebApplication UseAppRequestLogging(this WebApplication webApplication)
   {
-    app.UseSerilogRequestLogging(o =>
+    webApplication.UseSerilogRequestLogging(requestLoggingOptions =>
     {
-      o.MessageTemplate = "HTTP {RequestMethod} {RequestPath} -> {StatusCode} trong {Elapsed:0.0} ms";
-      o.GetLevel = (http, _, ex) =>
-        http.Request.Path.StartsWithSegments("/health") ? LogEventLevel.Verbose
-        : ex is not null || http.Response.StatusCode >= 500 ? LogEventLevel.Error
-        : http.Response.StatusCode >= 400 ? LogEventLevel.Warning
+      requestLoggingOptions.MessageTemplate = "HTTP {RequestMethod} {RequestPath} -> {StatusCode} trong {Elapsed:0.0} ms";
+      requestLoggingOptions.GetLevel = (httpContext, _, exception) =>
+        httpContext.Request.Path.StartsWithSegments("/health") ? LogEventLevel.Verbose
+        : exception is not null || httpContext.Response.StatusCode >= 500 ? LogEventLevel.Error
+        : httpContext.Response.StatusCode >= 400 ? LogEventLevel.Warning
         : LogEventLevel.Information;
-      o.EnrichDiagnosticContext = (diagnostics, http) =>
+      requestLoggingOptions.EnrichDiagnosticContext = (diagnosticContext, httpContext) =>
       {
-      diagnostics.Set("UserId", http.User.FindFirstValue(UserClaims.InternalId));
-      diagnostics.Set("ClientIp", http.Connection.RemoteIpAddress?.ToString());
-      diagnostics.Set("UserAgent", http.Request.Headers.UserAgent.ToString());
+      diagnosticContext.Set("UserId", httpContext.User.FindFirstValue(UserClaims.InternalId));
+      diagnosticContext.Set("ClientIp", httpContext.Connection.RemoteIpAddress?.ToString());
+      diagnosticContext.Set("UserAgent", httpContext.Request.Headers.UserAgent.ToString());
     };
     });
-    return app;
+    return webApplication;
   }
 }
