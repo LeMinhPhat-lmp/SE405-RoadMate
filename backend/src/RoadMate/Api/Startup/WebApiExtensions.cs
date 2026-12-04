@@ -6,6 +6,8 @@ using System.Text.Encodings.Web;
 using RoadMate.Api.Auth;
 using RoadMate.Api.ErrorHandling;
 using RoadMate.Api.Http;
+using RoadMate.Api.Hubs;
+using RoadMate.Application.Abstractions.Messaging;
 
 namespace RoadMate.Api.Startup;
 
@@ -19,6 +21,9 @@ public static class WebApiExtensions
   {
     services.AddControllers(mvcOptions => { mvcOptions.Filters.Add<SyncedUserFilter>(); mvcOptions.Filters.Add<ValidationFilter>(); })
       .AddJsonOptions(jsonOptions => jsonOptions.JsonSerializerOptions.Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping);
+    services.AddSignalR();
+    services.AddSingleton<GroupChatConnectionRegistry>();
+    services.AddScoped<IGroupChatBroadcaster, SignalRGroupChatBroadcaster>();
     services.AddExceptionHandler<GlobalExceptionHandler>();
     services.AddProblemDetails(problemDetailsOptions => problemDetailsOptions.CustomizeProblemDetails = problemDetailsContext =>
     {
@@ -39,8 +44,8 @@ public static class WebApiExtensions
     var allowedOrigins = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
     services.AddCors(corsOptions => corsOptions.AddDefaultPolicy(policyBuilder =>
     {
-      if (allowedOrigins.Length > 0) policyBuilder.WithOrigins(allowedOrigins);
-      else if (hostEnvironment.IsDevelopment()) policyBuilder.AllowAnyOrigin();
+      if (allowedOrigins.Length > 0) policyBuilder.WithOrigins(allowedOrigins).AllowCredentials();
+      else if (hostEnvironment.IsDevelopment()) policyBuilder.SetIsOriginAllowed(_ => true).AllowCredentials();
       policyBuilder.AllowAnyHeader().AllowAnyMethod().WithExposedHeaders(CorrelationKeys.HeaderName);
     }));
   }

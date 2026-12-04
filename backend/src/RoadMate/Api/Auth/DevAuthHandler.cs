@@ -13,6 +13,10 @@ public class DevAuthHandler(IOptionsMonitor<AuthenticationSchemeOptions> authent
   protected override Task<AuthenticateResult> HandleAuthenticateAsync()
   {
     var firebaseUid = Request.Headers["X-Dev-Uid"].FirstOrDefault();
+    if (string.IsNullOrWhiteSpace(firebaseUid) && Request.Path.StartsWithSegments("/hubs"))
+    {
+      firebaseUid = Request.Query["dev_uid"].FirstOrDefault();
+    }
     if (string.IsNullOrWhiteSpace(firebaseUid)) return Task.FromResult(AuthenticateResult.NoResult());
     var claims = new List<Claim>
     {

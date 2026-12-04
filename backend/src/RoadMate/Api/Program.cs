@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using RoadMate.Infrastructure.Firebase;
 using RoadMate.Api.Diagnostics;
+using RoadMate.Api.Hubs;
 using RoadMate.Api.Logging;
 using RoadMate.Api.Startup;
 using RoadMate.Application;
@@ -55,6 +56,7 @@ try
   webApplication.UseAuthentication();
   webApplication.UseAuthorization();
   webApplication.MapControllers();
+  webApplication.MapHub<GroupChatHub>("/hubs/group-chat");
   // live = process is up (no dependencies); ready = database reachable. /health stays as a backward-compatible alias of live.
   webApplication.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
   webApplication.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = registration => registration.Tags.Contains("ready") }).AllowAnonymous();

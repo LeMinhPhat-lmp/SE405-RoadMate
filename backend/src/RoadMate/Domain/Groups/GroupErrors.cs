@@ -34,4 +34,9 @@ public static class GroupErrors
   public static readonly Error MessageTooLong = Error.Validation("JOIN_MESSAGE_TOO_LONG", "Lời nhắn tối đa 500 ký tự.");
   public static readonly Error BikeSnapshotTooLong = Error.Validation("BIKE_SNAPSHOT_TOO_LONG", "Thông tin xe tối đa 120 ký tự.");
   public static readonly Error RejectionReasonTooLong = Error.Validation("REJECTION_REASON_TOO_LONG", "Lý do từ chối tối đa 300 ký tự.");
+  public static readonly Error InvalidMessagePayload = Error.Validation("INVALID_MESSAGE_PAYLOAD", "Nội dung tin nhắn không hợp lệ.");
+  public static Error InvalidMessage(string message) => Error.Validation("INVALID_MESSAGE_PAYLOAD", message);
+  public static readonly Error ReplyTargetNotFound = Error.NotFound("REPLY_TARGET_NOT_FOUND", "Không tìm thấy tin nhắn được trả lời trong nhóm.");
+  public static readonly Error MessageNotFound = Error.NotFound("GROUP_MESSAGE_NOT_FOUND", "Không tìm thấy tin nhắn trong nhóm.");
+  public static readonly Error ForbiddenMessageDelete = Error.Forbidden("FORBIDDEN_MESSAGE_DELETE", "Chỉ người gửi hoặc trưởng đoàn mới có thể xoá tin nhắn này.");
 }

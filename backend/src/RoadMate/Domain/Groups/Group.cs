@@ -145,7 +145,7 @@ public sealed class Group : FullAuditedEntity, IAggregateRoot
     return Result.Success();
   }
 
-  public Result SetMeetingPoint(Guid actorUserId, string meetingName, double meetingLatitude, double meetingLongitude, DateTimeOffset? departAt, DateTimeOffset occurredAt)
+  public Result SetMeetingPoint(Guid actorUserId, string? meetingName, double meetingLatitude, double meetingLongitude, DateTimeOffset? departAt, DateTimeOffset occurredAt)
   {
     if (LeaderId != actorUserId) return GroupErrors.NotLeader;
     if (Status == GroupStatus.Closed) return GroupErrors.Closed;
@@ -235,14 +235,19 @@ public sealed class Group : FullAuditedEntity, IAggregateRoot
 
   private static string? NormalizeOptional(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
+  public Result EnsureCanPostMessage(Guid senderId)
+  {
+    if (!IsMember(senderId)) return GroupErrors.NotFound;
+    if (Status == GroupStatus.Closed) return GroupErrors.Closed;
+    return Result.Success();
+  }
+
   public Result<GroupMessage> PostQuickMessage(Guid senderId, string quickType)
   {
     if (!QuickMessages.IsValid(quickType))
-    {
       return Error.Validation("INVALID_QUICK_TYPE", "quickType phải là một trong: " + string.Join(", ", QuickMessages.All) + ".");
-    }
-    if (!IsMember(senderId)) return GroupErrors.NotFound;
-    if (Status == GroupStatus.Closed) return GroupErrors.Closed;
+    var canPostResult = EnsureCanPostMessage(senderId);
+    if (canPostResult.IsFailure) return canPostResult.Error;
     return GroupMessage.CreateQuick(Id, senderId, quickType);
   }
 }
