@@ -25,6 +25,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> dbContextOptions, ICurr
   public DbSet<Group> Groups => Set<Group>();
   public DbSet<GroupMember> GroupMembers => Set<GroupMember>();
   public DbSet<GroupMessage> GroupMessages => Set<GroupMessage>();
+  public DbSet<GroupJoinRequest> GroupJoinRequests => Set<GroupJoinRequest>();
 
   protected override void OnModelCreating(ModelBuilder modelBuilder) =>
     modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly)
@@ -46,6 +47,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> dbContextOptions, ICurr
     configurationBuilder.Properties<CrashSensitivity>().HaveConversion<WireConverter<CrashSensitivity>>().HaveMaxLength(20);
     configurationBuilder.Properties<GroupStatus>().HaveConversion<WireConverter<GroupStatus>>().HaveMaxLength(20);
     configurationBuilder.Properties<GroupRole>().HaveConversion<WireConverter<GroupRole>>().HaveMaxLength(20);
+    configurationBuilder.Properties<GroupVisibility>().HaveConversion<WireConverter<GroupVisibility>>().HaveMaxLength(20);
+    configurationBuilder.Properties<RidePace>().HaveConversion<WireConverter<RidePace>>().HaveMaxLength(20);
+    configurationBuilder.Properties<JoinRequestStatus>().HaveConversion<WireConverter<JoinRequestStatus>>().HaveMaxLength(20);
   }
 
   public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)

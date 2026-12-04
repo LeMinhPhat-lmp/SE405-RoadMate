@@ -34,6 +34,7 @@ public static class DependencyInjection
     services.AddScoped<IAlertAckRepository, AlertAckRepository>();
     services.AddScoped<INotificationDeliveryRepository, NotificationDeliveryRepository>();
     services.AddScoped<IGroupRepository, GroupRepository>();
+    services.AddScoped<IGroupJoinRequestRepository, GroupJoinRequestRepository>();
     services.AddScoped<IGroupMessageRepository, GroupMessageRepository>();
     services.AddScoped<TripTelemetryStore>();
     services.AddScoped<ITripTelemetryWriter>(serviceProvider => serviceProvider.GetRequiredService<TripTelemetryStore>());
@@ -41,6 +42,7 @@ public static class DependencyInjection
     services.AddScoped<IGroupMemberLocationWriter, GroupMemberLocationWriter>();
     services.AddScoped<IAlertReadModel, AlertReadModel>();
     services.AddScoped<IGroupReadModel, GroupReadModel>();
+    services.AddScoped<IPublicGroupReadModel, PublicGroupReadModel>();
     services.AddScoped<IPublicTrackingReadModel, PublicTrackingReadModel>();
 
     services.AddSingleton<IIsolatedExecutor, ScopedExecutor>();

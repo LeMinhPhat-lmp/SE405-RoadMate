@@ -72,6 +72,9 @@ public class RepositoryArchitectureTests
 
     Assert.True(typeof(IGenericRepository<GroupMessage>).IsAssignableFrom(typeof(IGroupMessageRepository)));
     Assert.False(typeof(IGroupMessageRepository).GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ISoftDeleteRepository<>)));
+
+    Assert.True(typeof(IGenericRepository<GroupJoinRequest>).IsAssignableFrom(typeof(IGroupJoinRequestRepository)));
+    Assert.False(typeof(IGroupJoinRequestRepository).GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ISoftDeleteRepository<>)));
   }
 
   [Fact]
@@ -127,6 +130,7 @@ public class RepositoryArchitectureTests
     foreach (var t in new[] { typeof(User), typeof(EmergencyContact), typeof(Trip), typeof(Memory), typeof(Group) })
       Assert.NotEmpty(model.FindEntityType(t)!.GetDeclaredQueryFilters());
     Assert.Empty(model.FindEntityType(typeof(Alert))!.GetDeclaredQueryFilters());
+    Assert.Empty(model.FindEntityType(typeof(GroupJoinRequest))!.GetDeclaredQueryFilters());
 
     static bool HasIndex(Microsoft.EntityFrameworkCore.Metadata.IEntityType et, params string[] cols) =>
       et.GetIndexes().Any(ix => ix.Properties.Select(p => p.Name).SequenceEqual(cols));
@@ -136,6 +140,11 @@ public class RepositoryArchitectureTests
     Assert.True(HasIndex(model.FindEntityType(typeof(Memory))!, nameof(Memory.TripId), nameof(Memory.TakenAt), nameof(Memory.Id)));
     Assert.True(HasIndex(model.FindEntityType(typeof(Alert))!, nameof(Alert.TripId), nameof(Alert.CreatedAt), nameof(Alert.Id)));
     Assert.True(HasIndex(model.FindEntityType(typeof(GroupMessage))!, nameof(GroupMessage.GroupId), nameof(GroupMessage.CreatedAt), nameof(GroupMessage.Id)));
+    Assert.True(HasIndex(model.FindEntityType(typeof(Group))!, nameof(Group.Visibility), nameof(Group.Status), nameof(Group.DepartAt)));
+    Assert.True(HasIndex(model.FindEntityType(typeof(Group))!, nameof(Group.Visibility), nameof(Group.Status), nameof(Group.CreatedAt), nameof(Group.Id)));
+    Assert.True(HasIndex(model.FindEntityType(typeof(GroupJoinRequest))!, nameof(GroupJoinRequest.GroupId), nameof(GroupJoinRequest.ApplicantId)));
+    Assert.True(HasIndex(model.FindEntityType(typeof(GroupJoinRequest))!, nameof(GroupJoinRequest.GroupId), nameof(GroupJoinRequest.Status), nameof(GroupJoinRequest.CreatedAt), nameof(GroupJoinRequest.Id)));
+    Assert.True(HasIndex(model.FindEntityType(typeof(GroupJoinRequest))!, nameof(GroupJoinRequest.ApplicantId), nameof(GroupJoinRequest.CreatedAt), nameof(GroupJoinRequest.Id)));
 
     // Client-generated Guid PKs must use ValueGenerated.Never so child entities added to tracked aggregates are tracked as Added (not Modified)
     foreach (var et in model.GetEntityTypes().Where(t => typeof(Entity).IsAssignableFrom(t.ClrType)))
@@ -154,6 +163,17 @@ public class RepositoryArchitectureTests
     Assert.Contains("ORDER BY", sql);
     Assert.Contains("LIMIT", sql);
     Assert.DoesNotContain("OFFSET", sql);
+
+    var publicGroupsSql = db.Groups.AsNoTracking()
+      .Where(g => g.Visibility == GroupVisibility.Public && g.Status == GroupStatus.Open &&
+        (g.CreatedAt < afterAt || (g.CreatedAt == afterAt && g.Id.CompareTo(afterId) < 0)))
+      .OrderByDescending(g => g.CreatedAt).ThenByDescending(g => g.Id)
+      .Take(21)
+      .ToQueryString();
+    Assert.Contains("\"DeletedAt\" IS NULL", publicGroupsSql);
+    Assert.Contains("ORDER BY", publicGroupsSql);
+    Assert.Contains("LIMIT", publicGroupsSql);
+    Assert.DoesNotContain("OFFSET", publicGroupsSql);
   }
 
   [Fact]
