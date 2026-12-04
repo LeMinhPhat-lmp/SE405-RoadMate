@@ -50,6 +50,7 @@ public sealed class World
   public readonly List<AlertAck> Acks = [];
   public readonly List<NotificationDelivery> Deliveries = [];
   public readonly List<Group> Groups = [];
+  public readonly List<GroupJoinRequest> JoinRequests = [];
   public readonly List<GroupMessage> Messages = [];
   public readonly List<Memory> Memories = [];
   public readonly FakeStorage Storage = new();
@@ -60,6 +61,7 @@ public sealed class World
   public readonly RecordingPush Push = new();
   public int SaveCount;
   public bool ThrowUniqueOnNextSave;
+  public Action? OnBeforeSave;
   public Func<Alert, bool>? RepeatFailsFor;
   public ServiceProvider Provider { get; }
   public IServiceScope Scope { get; }
@@ -87,9 +89,11 @@ public sealed class World
     s.AddScoped<INotificationDeliveryRepository>(_ => new FakeDeliveries(this));
     s.AddScoped<IAlertReadModel>(_ => new FakeAlertRead(this));
     s.AddScoped<IGroupRepository>(_ => new FakeGroups(this));
+    s.AddScoped<IGroupJoinRequestRepository>(_ => new FakeGroupJoinRequests(this));
     s.AddScoped<IGroupMemberLocationWriter>(_ => new FakeGroupLoc(this));
     s.AddScoped<IGroupMessageRepository>(_ => new FakeGroupMessages(this));
     s.AddScoped<IGroupReadModel>(_ => new FakeGroupRead(this));
+    s.AddScoped<IPublicGroupReadModel>(_ => new FakePublicGroupRead(this));
     s.AddSingleton<INotificationChannel>(Sms);
     s.AddSingleton<INotificationChannel>(PushCh);
     s.AddSingleton<IPushNotifier>(Push);
@@ -137,6 +141,7 @@ public sealed class World
     public async Task<int> SaveChangesAsync(CancellationToken ct = default)
     {
       if (w.ThrowUniqueOnNextSave) { w.ThrowUniqueOnNextSave = false; throw new UniqueViolationException("test"); }
+      if (w.OnBeforeSave is { } beforeSave) { w.OnBeforeSave = null; beforeSave(); }
       for (var round = 0; round < 5; round++)
       {
         var pending = w.AllEntities().Where(e => e.DomainEvents.Count > 0).ToList();
@@ -426,7 +431,7 @@ public sealed class World
   private sealed class FakeGroupRead(World w) : IGroupReadModel
   {
     public Task<IReadOnlyList<GroupListItemResponse>> ListForUserAsync(Guid u, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<GroupListItemResponse>>([]);
-    public Task<GroupResponse?> GetAsync(Guid id, Guid u, CancellationToken ct = default) => Task.FromResult(w.Groups.FirstOrDefault(g => g.Id == id && g.IsMember(u))?.ToResponse(10));
+    public Task<GroupResponse?> GetAsync(Guid id, Guid u, CancellationToken ct = default) => Task.FromResult(w.Groups.FirstOrDefault(g => g.Id == id && g.IsMember(u))?.ToResponse(w.Groups.First(g => g.Id == id).MaxMembers));
     public Task<GroupSnapshotResponse?> GetSnapshotAsync(Guid id, Guid u, DateTimeOffset? since, int max, CancellationToken ct = default) => Task.FromResult<GroupSnapshotResponse?>(null);
     public Task<IReadOnlyList<GroupMessageResponse>> ListMessagesAsync(Guid id, DateTimeOffset? since, int max, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<GroupMessageResponse>>([]);
     public Task<CursorPage<GroupMessageResponse>> ListMessagesPageAsync(Guid id, CursorPosition? after, int limit, CancellationToken ct = default)
@@ -439,6 +444,134 @@ public sealed class World
       return Task.FromResult(new CursorPage<GroupMessageResponse>(
         page.Items.Select(m => new GroupMessageResponse(m.Id, m.SenderId, w.Users.FirstOrDefault(u => u.Id == m.SenderId)?.Name ?? "", m.QuickType ?? "", m.Text ?? "", m.CreatedAt)).ToList(),
         page.NextCursor, page.HasMore));
+    }
+  }
+
+  private sealed class FakeGroupJoinRequests(World w) : IGroupJoinRequestRepository
+  {
+    public Task<GroupJoinRequest?> GetByIdAsync(Guid id, bool trackChanges = false, CancellationToken ct = default) =>
+      Task.FromResult(w.JoinRequests.FirstOrDefault(r => r.Id == id));
+    public Task<List<GroupJoinRequest>> ListEntitiesAsync(int? skip, int? take, bool trackChanges = false, CancellationToken ct = default) =>
+      Task.FromResult(Slice(w.JoinRequests, skip, take));
+    public Task AddAsync(GroupJoinRequest entity, CancellationToken ct = default) { w.JoinRequests.Add(entity); return Task.CompletedTask; }
+    public Task AddRangeAsync(IEnumerable<GroupJoinRequest> entities, CancellationToken ct = default) { w.JoinRequests.AddRange(entities); return Task.CompletedTask; }
+    public void Update(GroupJoinRequest entity) { }
+    public void Remove(GroupJoinRequest entity) => w.JoinRequests.Remove(entity);
+    public void RemoveRange(IEnumerable<GroupJoinRequest> entities) { foreach (var entity in entities.ToList()) w.JoinRequests.Remove(entity); }
+
+    public Task<GroupJoinRequest?> GetByIdAndGroupAsync(Guid requestId, Guid groupId, bool shouldTrackChanges = false, CancellationToken ct = default) =>
+      Task.FromResult(Hydrate(w.JoinRequests.FirstOrDefault(r => r.Id == requestId && r.GroupId == groupId)));
+
+    public Task<GroupJoinRequest?> GetPendingAsync(Guid groupId, Guid applicantId, CancellationToken ct = default) =>
+      Task.FromResult(w.JoinRequests.FirstOrDefault(r => r.GroupId == groupId && r.ApplicantId == applicantId && r.Status == JoinRequestStatus.Pending));
+
+    public Task<IReadOnlyList<GroupJoinRequest>> ListByGroupAsync(Guid groupId, JoinRequestStatus? status, CancellationToken ct = default)
+    {
+      IEnumerable<GroupJoinRequest> query = w.JoinRequests.Where(r => r.GroupId == groupId);
+      if (status is { } requestedStatus) query = query.Where(r => r.Status == requestedStatus);
+      return Task.FromResult<IReadOnlyList<GroupJoinRequest>>(query
+        .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id)
+        .Select(r => Hydrate(r)!).ToList());
+    }
+
+    public Task<IReadOnlyList<GroupJoinRequest>> ListByApplicantAsync(Guid applicantId, CancellationToken ct = default) =>
+      Task.FromResult<IReadOnlyList<GroupJoinRequest>>(w.JoinRequests
+        .Where(r => r.ApplicantId == applicantId)
+        .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id)
+        .Select(r => Hydrate(r)!).ToList());
+
+    private GroupJoinRequest? Hydrate(GroupJoinRequest? joinRequest)
+    {
+      if (joinRequest is null) return null;
+      typeof(GroupJoinRequest).GetProperty(nameof(GroupJoinRequest.Applicant))!.SetValue(joinRequest, w.Users.FirstOrDefault(u => u.Id == joinRequest.ApplicantId));
+      typeof(GroupJoinRequest).GetProperty(nameof(GroupJoinRequest.Group))!.SetValue(joinRequest, w.Groups.FirstOrDefault(g => g.Id == joinRequest.GroupId));
+      return joinRequest;
+    }
+  }
+
+  private sealed class FakePublicGroupRead(World w) : IPublicGroupReadModel
+  {
+    public Task<CursorPage<PublicGroupSummaryDto>> BrowsePublicAsync(PublicGroupQuery query, CancellationToken ct = default)
+    {
+      IEnumerable<Group> groupQuery = w.Groups.Where(g => !g.IsDeleted && g.Visibility == GroupVisibility.Public && g.Status == GroupStatus.Open);
+
+      if (!string.IsNullOrWhiteSpace(query.SearchText))
+      {
+        var term = query.SearchText;
+        groupQuery = groupQuery.Where(g =>
+          g.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+          (g.Description?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+          (g.OriginName?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+          (g.DestName?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+          (g.TagsCsv?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false));
+      }
+      if (query.Pace is { } pace) groupQuery = groupQuery.Where(g => g.Pace == pace);
+      if (query.MinBikeCc is { } minBikeCc) groupQuery = groupQuery.Where(g => g.MinBikeCc.HasValue && g.MinBikeCc.Value >= minBikeCc);
+      if (query.MaxBikeCc is { } maxBikeCc) groupQuery = groupQuery.Where(g => !g.MinBikeCc.HasValue || g.MinBikeCc.Value <= maxBikeCc);
+      if (query.DepartFrom is { } departFrom) groupQuery = groupQuery.Where(g => g.DepartAt.HasValue && g.DepartAt.Value >= departFrom);
+      if (query.DepartTo is { } departTo) groupQuery = groupQuery.Where(g => g.DepartAt.HasValue && g.DepartAt.Value <= departTo);
+      if (!string.IsNullOrWhiteSpace(query.Tag))
+      {
+        var token = $",{query.Tag},";
+        groupQuery = groupQuery.Where(g => g.TagsCsv is not null && ($",{g.TagsCsv},").Contains(token, StringComparison.OrdinalIgnoreCase));
+      }
+      if (query.HasSlotsOnly) groupQuery = groupQuery.Where(g => g.Members.Count < g.MaxMembers);
+      if (query.NearLatitude is { } nearLat && query.NearLongitude is { } nearLng && query.RadiusKilometers is { } radiusKm)
+      {
+        var radiusMeters = radiusKm * 1000.0;
+        groupQuery = groupQuery.Where(g =>
+        {
+          var lat = g.OriginLat ?? g.MeetingLat;
+          var lng = g.OriginLng ?? g.MeetingLng;
+          return lat.HasValue && lng.HasValue && Geo.HaversineMeters(nearLat, nearLng, lat.Value, lng.Value) <= radiusMeters;
+        });
+      }
+      if (query.Cursor is { } cursor)
+      {
+        groupQuery = groupQuery.Where(g => g.CreatedAt < cursor.SortAt || (g.CreatedAt == cursor.SortAt && g.Id.CompareTo(cursor.Id) < 0));
+      }
+
+      var limit = Math.Clamp(query.Limit, 1, 50);
+      var rows = groupQuery.OrderByDescending(g => g.CreatedAt).ThenByDescending(g => g.Id).Take(limit + 1).ToList();
+      var page = CursorPagination.ToPage(rows, limit, g => new CursorPosition(g.CreatedAt, g.Id));
+      return Task.FromResult(new CursorPage<PublicGroupSummaryDto>(
+        page.Items.Select(g => HydrateLeader(g).ToPublicSummaryDto(ResolveUrl(g.CoverMediaPath))).ToList(),
+        page.NextCursor,
+        page.HasMore));
+    }
+
+    public Task<PublicGroupDetailDto?> GetPublicDetailAsync(Guid groupId, Guid viewerUserId, CancellationToken ct = default)
+    {
+      var group = w.Groups.FirstOrDefault(g => !g.IsDeleted && g.Id == groupId && g.Visibility == GroupVisibility.Public);
+      if (group is null) return Task.FromResult<PublicGroupDetailDto?>(null);
+
+      HydrateLeader(group);
+      var plannedTrip = group.PlannedTripId is { } tripId ? w.Trips.FirstOrDefault(t => !t.IsDeleted && t.Id == tripId) : null;
+      string callerJoinStatus;
+      Guid? pendingRequestId = null;
+      if (group.IsMember(viewerUserId))
+      {
+        callerJoinStatus = "member";
+      }
+      else
+      {
+        pendingRequestId = w.JoinRequests.FirstOrDefault(r => r.GroupId == groupId && r.ApplicantId == viewerUserId && r.Status == JoinRequestStatus.Pending)?.Id;
+        callerJoinStatus = pendingRequestId.HasValue ? "pending" : "none";
+      }
+      return Task.FromResult<PublicGroupDetailDto?>(group.ToPublicDetailDto(plannedTrip, ResolveUrl(group.CoverMediaPath), callerJoinStatus, pendingRequestId));
+    }
+
+    private Group HydrateLeader(Group group)
+    {
+      typeof(Group).GetProperty(nameof(Group.Leader))!.SetValue(group, w.Users.FirstOrDefault(u => u.Id == group.LeaderId));
+      return group;
+    }
+
+    private string? ResolveUrl(string? mediaPath)
+    {
+      if (string.IsNullOrWhiteSpace(mediaPath)) return null;
+      var signed = w.Storage.CreateDownloadUrl(mediaPath);
+      return signed.IsSuccess ? signed.Value.Url : null;
     }
   }
 

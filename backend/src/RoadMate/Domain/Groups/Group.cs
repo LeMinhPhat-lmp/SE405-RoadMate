@@ -8,6 +8,13 @@ namespace RoadMate.Domain.Groups;
 
 public sealed class Group : FullAuditedEntity, IAggregateRoot
 {
+  public const int DefaultMaxMembers = 10;
+  public const int MinAllowedMembers = 2;
+  public const int MaxAllowedMembers = 20;
+  public const int MaxDescriptionLength = 1000;
+  public const int MaxCoverMediaPathLength = 512;
+  public const int MaxPlaceNameLength = 200;
+
   private readonly List<GroupMember> _groupMembers = [];
 
   private Group() { }
@@ -20,6 +27,21 @@ public sealed class Group : FullAuditedEntity, IAggregateRoot
   public double? MeetingLat { get; private set; }
   public double? MeetingLng { get; private set; }
   public DateTimeOffset? DepartAt { get; private set; }
+  public GroupVisibility Visibility { get; private set; } = GroupVisibility.Private;
+  public string? Description { get; private set; }
+  public string? CoverMediaPath { get; private set; }
+  public string? OriginName { get; private set; }
+  public double? OriginLat { get; private set; }
+  public double? OriginLng { get; private set; }
+  public string? DestName { get; private set; }
+  public double? DestLat { get; private set; }
+  public double? DestLng { get; private set; }
+  public Guid? PlannedTripId { get; private set; }
+  public int MaxMembers { get; private set; } = DefaultMaxMembers;
+  public RidePace Pace { get; private set; } = RidePace.Moderate;
+  public int? MinBikeCc { get; private set; }
+  public bool RequiresApproval { get; private set; } = true;
+  public string? TagsCsv { get; private set; }
   public User? Leader { get; private set; }
   public IReadOnlyCollection<GroupMember> Members => _groupMembers.AsReadOnly();
 
@@ -43,6 +65,8 @@ public sealed class Group : FullAuditedEntity, IAggregateRoot
     group._groupMembers.Add(GroupMember.Create(group.Id, leaderId, GroupRole.Leader, createdAt));
     return group;
   }
+
+  public Result Join(Guid userId, DateTimeOffset joinedAt) => Join(userId, joinedAt, MaxMembers);
 
   public Result Join(Guid userId, DateTimeOffset joinedAt, int maximumMembers)
   {
@@ -165,6 +189,51 @@ public sealed class Group : FullAuditedEntity, IAggregateRoot
     }
     return groupMember.StragglingSince;
   }
+
+  public Result UpdateSettings(Guid actorUserId, GroupSettingsUpdate settingsUpdate, DateTimeOffset occurredAt)
+  {
+    if (LeaderId != actorUserId) return GroupErrors.NotLeader;
+    if (Status == GroupStatus.Closed) return GroupErrors.Closed;
+    if (settingsUpdate.MaxMembers is { } maxMembers && (maxMembers < MinAllowedMembers || maxMembers > MaxAllowedMembers || maxMembers < _groupMembers.Count))
+      return GroupErrors.InvalidMaxMembers;
+    if (settingsUpdate.MinBikeCc is { } minBikeCc && (minBikeCc <= 0 || minBikeCc > 3000)) return GroupErrors.InvalidMinBikeCc;
+    if (!AreCoordinatesValid(settingsUpdate.OriginLatitude, settingsUpdate.OriginLongitude) || !AreCoordinatesValid(settingsUpdate.DestLatitude, settingsUpdate.DestLongitude))
+      return Errors.InvalidLocation;
+    var trimmedDescription = NormalizeOptional(settingsUpdate.Description);
+    if (trimmedDescription is { Length: > MaxDescriptionLength }) return GroupErrors.DescriptionTooLong;
+    var trimmedCoverPath = NormalizeOptional(settingsUpdate.CoverMediaPath);
+    if (trimmedCoverPath is { Length: > MaxCoverMediaPathLength }) return GroupErrors.CoverMediaPathTooLong;
+    var trimmedOriginName = NormalizeOptional(settingsUpdate.OriginName);
+    if (trimmedOriginName is { Length: > MaxPlaceNameLength }) return GroupErrors.PlaceNameTooLong;
+    var trimmedDestName = NormalizeOptional(settingsUpdate.DestName);
+    if (trimmedDestName is { Length: > MaxPlaceNameLength }) return GroupErrors.PlaceNameTooLong;
+    if (settingsUpdate.HasTags && settingsUpdate.TagsCsv is { Length: > GroupTags.MaxTagsCsvLength }) return GroupErrors.TagsTooLong;
+
+    if (settingsUpdate.Visibility is { } visibility) Visibility = visibility;
+    if (settingsUpdate.Description is not null) Description = trimmedDescription;
+    if (settingsUpdate.CoverMediaPath is not null) CoverMediaPath = trimmedCoverPath;
+    if (settingsUpdate.OriginName is not null) OriginName = trimmedOriginName;
+    if (settingsUpdate.OriginLatitude.HasValue) { OriginLat = settingsUpdate.OriginLatitude; OriginLng = settingsUpdate.OriginLongitude; }
+    if (settingsUpdate.DestName is not null) DestName = trimmedDestName;
+    if (settingsUpdate.DestLatitude.HasValue) { DestLat = settingsUpdate.DestLatitude; DestLng = settingsUpdate.DestLongitude; }
+    if (settingsUpdate.PlannedTripId is { } plannedTripId) PlannedTripId = plannedTripId;
+    if (settingsUpdate.MaxMembers is { } updatedMaxMembers) MaxMembers = updatedMaxMembers;
+    if (settingsUpdate.Pace is { } ridePace) Pace = ridePace;
+    if (settingsUpdate.MinBikeCc is { } updatedMinBikeCc) MinBikeCc = updatedMinBikeCc;
+    if (settingsUpdate.RequiresApproval is { } requiresApproval) RequiresApproval = requiresApproval;
+    if (settingsUpdate.HasTags) TagsCsv = settingsUpdate.TagsCsv;
+
+    Touch(occurredAt);
+    return Result.Success();
+  }
+
+  private static bool AreCoordinatesValid(double? latitude, double? longitude)
+  {
+    if (latitude.HasValue != longitude.HasValue) return false;
+    return !latitude.HasValue || GeoPoint.Create(latitude.Value, longitude!.Value).IsSuccess;
+  }
+
+  private static string? NormalizeOptional(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
   public Result<GroupMessage> PostQuickMessage(Guid senderId, string quickType)
   {

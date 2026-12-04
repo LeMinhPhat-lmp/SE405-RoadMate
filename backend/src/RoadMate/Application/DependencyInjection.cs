@@ -66,6 +66,8 @@ public static class DependencyInjection
     services.AddScoped<ITripMonitorService, TripMonitorService>();
     services.AddScoped<ITripCheckService, TripCheckService>();
     services.AddScoped<IGroupService, GroupService>();
+    services.AddScoped<IPublicGroupService, PublicGroupService>();
+    services.AddScoped<IGroupJoinRequestService, GroupJoinRequestService>();
     services.AddScoped<IGroupMessageService, GroupMessageService>();
     services.AddScoped<IGroupMonitorService, GroupMonitorService>();
     services.AddScoped<IJournalService, JournalService>();

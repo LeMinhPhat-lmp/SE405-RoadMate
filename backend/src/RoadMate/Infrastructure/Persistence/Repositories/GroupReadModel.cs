@@ -26,7 +26,7 @@ public class GroupReadModel(AppDbContext dbContext, IOptions<GroupOptions> group
   public async Task<GroupResponse?> GetAsync(Guid groupId, Guid userId, CancellationToken cancellationToken = default)
   {
     var group = await Load(groupId, cancellationToken);
-    return group is not null && group.IsMember(userId) ? group.ToDto(MaxMembers) : null;
+    return group is not null && group.IsMember(userId) ? group.ToDto(group.MaxMembers) : null;
   }
 
   public async Task<GroupSnapshotResponse?> GetSnapshotAsync(Guid groupId, Guid userId, DateTimeOffset? since, int maximumMessages, CancellationToken cancellationToken = default)

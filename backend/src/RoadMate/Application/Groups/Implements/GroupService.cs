@@ -45,7 +45,7 @@ public class GroupService(IGroupRepository groupRepository, IUserRepository user
     var group = await groupRepository.GetByCodeAsync(normalizedCode, cancellationToken);
     if (group is null) return GroupErrors.CodeNotFound;
     if (!group.IsMember(userId) && await userRepository.GetByIdAsync(userId, cancellationToken: cancellationToken) is null) return Errors.UserNotSynced;
-    var joinResult = group.Join(userId, timeProvider.GetUtcNow(), Max);
+    var joinResult = group.Join(userId, timeProvider.GetUtcNow());
     if (joinResult.IsFailure) return joinResult.Error;
     try { await unitOfWork.SaveChangesAsync(cancellationToken); }
     catch (UniqueViolationException) { unitOfWork.DiscardChanges(); }      // two concurrent joins: already in

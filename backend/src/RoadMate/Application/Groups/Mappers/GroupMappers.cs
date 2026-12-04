@@ -24,9 +24,29 @@ public static class GroupMappers
   }
 
   public static GroupResponse ToDto(this Group group, int maximumMembers) => new(
-    group.Id, group.Name, group.Code, EnumWire.ToWire(group.Status), group.LeaderId,
+    group.Id,
+    group.Name,
+    group.Code,
+    EnumWire.ToWire(group.Status),
+    group.LeaderId,
     group.MeetingLat is not null && group.MeetingLng is not null ? new MeetingPointResponse(group.MeetingName, group.MeetingLat.Value, group.MeetingLng.Value) : null,
-    group.DepartAt.ToWire(), maximumMembers, group.ToMemberDtos());
+    group.DepartAt.ToWire(),
+    maximumMembers,
+    group.ToMemberDtos(),
+    EnumWire.ToWire(group.Visibility),
+    group.Description,
+    group.CoverMediaPath,
+    group.OriginName,
+    group.OriginLat,
+    group.OriginLng,
+    group.DestName,
+    group.DestLat,
+    group.DestLng,
+    group.PlannedTripId,
+    EnumWire.ToWire(group.Pace),
+    group.MinBikeCc,
+    group.RequiresApproval,
+    GroupTags.Parse(group.TagsCsv));
 
   public static GroupResponse ToResponse(this Group group, int maximumMembers) => group.ToDto(maximumMembers);
 
