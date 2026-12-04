@@ -146,7 +146,7 @@ public class FluentValidationTests
     var v = new SendGroupMessageRequestValidator();
     foreach (var t in new[] { "rest", "out_of_fuel", "need_help", "police" })
       Assert.True(v.Validate(new SendGroupMessageRequest(t)).IsValid);
-    v.Validate(new SendGroupMessageRequest("hello")).ShouldFailWith("INVALID_QUICK_TYPE", nameof(SendGroupMessageRequest.QuickType));
+    v.Validate(new SendGroupMessageRequest("hello")).ShouldFailWith("INVALID_MESSAGE_PAYLOAD", nameof(SendGroupMessageRequest.QuickType));
   }
 
   [Fact]

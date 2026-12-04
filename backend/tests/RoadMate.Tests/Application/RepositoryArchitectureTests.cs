@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using RoadMate.Application.Abstractions.Identity;
 using RoadMate.Application.Abstractions.Persistence;
 using RoadMate.Application.Common;
+using RoadMate.Application.Groups.Interfaces;
 using RoadMate.Domain.Abstractions;
 using RoadMate.Domain.Alerts;
 using RoadMate.Domain.Groups;
@@ -360,7 +361,7 @@ public class RepositoryArchitectureTests
     SetId(m3, Guid.Parse("00000000-0000-0000-0000-000000000203")); SetCreatedAt(m3, t0.AddSeconds(30));
     w.Messages.AddRange([m2, m1, m3]);
 
-    var msgSvc = w.Get<IGroupMessageService>();
+    var msgSvc = w.Get<IGroupMessageQueryService>();
     var mp1 = (await msgSvc.ListMessagesPageAsync(owner.Id, g.Id, null, 2, default)).ThrowIfFailed().Value;
     Assert.Equal([m1.Id, m2.Id], mp1.Items.Select(x => x.Id));
     Assert.True(mp1.HasMore);

@@ -30,6 +30,7 @@ using RoadMate.Domain.Abstractions;
 using RoadMate.Domain.Alerts;
 using RoadMate.Domain.Common;
 using RoadMate.Domain.Groups;
+using RoadMate.Domain.Social;
 using RoadMate.Domain.Trips;
 using RoadMate.Domain.Users;
 using RoadMate.Domain.ValueObjects;
@@ -41,7 +42,7 @@ namespace RoadMate.Tests.TestKit;
 /// (wired through the real <c>AddApplication()</c>). Lets Application tests exercise whole flows (e.g. FinishTrip → handlers close alerts →
 /// safe notices planned) without a database. Persistence semantics that need SQL (SKIP LOCKED, unique indexes) are covered by integration tests.
 /// </summary>
-public sealed class World
+public sealed partial class World
 {
   public readonly TestClock Clock = new();
   public readonly List<User> Users = [];
@@ -52,13 +53,18 @@ public sealed class World
   public readonly List<Group> Groups = [];
   public readonly List<GroupJoinRequest> JoinRequests = [];
   public readonly List<GroupMessage> Messages = [];
+  public readonly List<GroupMessage> PendingMessages = [];
   public readonly List<Memory> Memories = [];
+  public readonly List<TripLike> TripLikes = [];
+  public readonly List<TripBookmark> TripBookmarks = [];
+  public readonly List<TripComment> TripComments = [];
   public readonly FakeStorage Storage = new();
   public readonly List<TripPointSample> Points = [];
   public readonly Dictionary<Guid, TripLiveUpdate> Live = [];
   public readonly List<(Guid Group, Guid User, GeoPoint At)> GroupLocations = [];
   public readonly RecordingChannel Sms = new(DeliveryChannel.Sms), PushCh = new(DeliveryChannel.Push);
   public readonly RecordingPush Push = new();
+  public readonly RecordingGroupChatBroadcaster ChatBroadcaster = new();
   public int SaveCount;
   public bool ThrowUniqueOnNextSave;
   public Action? OnBeforeSave;
@@ -94,12 +100,19 @@ public sealed class World
     s.AddScoped<IGroupMessageRepository>(_ => new FakeGroupMessages(this));
     s.AddScoped<IGroupReadModel>(_ => new FakeGroupRead(this));
     s.AddScoped<IPublicGroupReadModel>(_ => new FakePublicGroupRead(this));
+    s.AddScoped<ITripLikeRepository>(_ => new FakeTripLikes(this));
+    s.AddScoped<ITripBookmarkRepository>(_ => new FakeTripBookmarks(this));
+    s.AddScoped<ITripCommentRepository>(_ => new FakeTripComments(this));
+    s.AddScoped<IFollowReadModel>(_ => new FakeFollowRead());
+    s.AddScoped<ITripFeedReadModel>(_ => new FakeTripFeedRead(this));
     s.AddSingleton<INotificationChannel>(Sms);
     s.AddSingleton<INotificationChannel>(PushCh);
     s.AddSingleton<IPushNotifier>(Push);
+    s.AddSingleton<IGroupChatBroadcaster>(ChatBroadcaster);
     s.AddSingleton<IMediaStorage>(Storage);
     s.AddSingleton(Options.Create(new StorageOptions()));
     s.AddScoped<IMemoryRepository>(_ => new FakeMemories(this));
+    RegisterInventoryFakes(s);
     s.AddSingleton<IGeocodingService, NoGeocoder>();
     s.AddSingleton<IIsolatedExecutor, ScopedExecutor>();
     Provider = s.BuildServiceProvider();
@@ -132,7 +145,7 @@ public sealed class World
   }
 
   public IEnumerable<IHasDomainEvents> AllEntities() =>
-    Users.Cast<IHasDomainEvents>().Concat(Users.SelectMany(u => u.Contacts)).Concat(Trips).Concat(Alerts).Concat(Groups).Concat(Memories).Concat(Deliveries).Concat(Acks);
+    Users.Cast<IHasDomainEvents>().Concat(Users.SelectMany(u => u.Contacts)).Concat(Trips).Concat(Alerts).Concat(Groups).Concat(Memories).Concat(Deliveries).Concat(Acks).Concat(TripComments).Concat(InventoryItems);
 
   // ---- fakes -------------------------------------------------------------------------------------------------
 
@@ -140,8 +153,13 @@ public sealed class World
   {
     public async Task<int> SaveChangesAsync(CancellationToken ct = default)
     {
-      if (w.ThrowUniqueOnNextSave) { w.ThrowUniqueOnNextSave = false; throw new UniqueViolationException("test"); }
       if (w.OnBeforeSave is { } beforeSave) { w.OnBeforeSave = null; beforeSave(); }
+      if (w.ThrowUniqueOnNextSave) { w.ThrowUniqueOnNextSave = false; throw new UniqueViolationException("test"); }
+      if (w.PendingMessages.Count > 0)
+      {
+        w.Messages.AddRange(w.PendingMessages);
+        w.PendingMessages.Clear();
+      }
       for (var round = 0; round < 5; round++)
       {
         var pending = w.AllEntities().Where(e => e.DomainEvents.Count > 0).ToList();
@@ -159,7 +177,7 @@ public sealed class World
       return 1;
     }
     public Task ExecuteInTransactionAsync(Func<CancellationToken, Task> action, CancellationToken ct = default) => action(ct);
-    public void DiscardChanges() { }
+    public void DiscardChanges() => w.PendingMessages.Clear();
   }
 
   private static List<T> Slice<T>(IEnumerable<T> source, int? skip, int? take) where T : Entity
@@ -223,7 +241,7 @@ public sealed class World
     }
   }
 
-  private sealed class FakeTrips(World w) : ITripRepository
+  private sealed partial class FakeTrips(World w) : ITripRepository
   {
     private IEnumerable<Trip> Active => w.Trips.Where(t => !t.IsDeleted);
     public Task<Trip?> GetByIdAsync(Guid id, bool trackChanges = false, CancellationToken ct = default) => Task.FromResult(Active.FirstOrDefault(t => t.Id == id));
@@ -414,37 +432,6 @@ public sealed class World
   private sealed class FakeGroupLoc(World w) : IGroupMemberLocationWriter
   {
     public Task UpdateAsync(Guid g, Guid u, GeoPoint at, int? b, DateTimeOffset now, CancellationToken ct = default) { w.GroupLocations.Add((g, u, at)); return Task.CompletedTask; }
-  }
-
-  private sealed class FakeGroupMessages(World w) : IGroupMessageRepository
-  {
-    public Task<GroupMessage?> GetByIdAsync(Guid id, bool trackChanges = false, CancellationToken ct = default) => Task.FromResult(w.Messages.FirstOrDefault(m => m.Id == id));
-    public Task<List<GroupMessage>> ListEntitiesAsync(int? skip, int? take, bool trackChanges = false, CancellationToken ct = default) => Task.FromResult(Slice(w.Messages, skip, take));
-    public Task AddAsync(GroupMessage m, CancellationToken ct = default) { w.Messages.Add(m); return Task.CompletedTask; }
-    public Task AddRangeAsync(IEnumerable<GroupMessage> entities, CancellationToken ct = default) { w.Messages.AddRange(entities); return Task.CompletedTask; }
-    public void Update(GroupMessage entity) { }
-    public void Remove(GroupMessage entity) => w.Messages.Remove(entity);
-    public void RemoveRange(IEnumerable<GroupMessage> entities) { foreach (var e in entities.ToList()) w.Messages.Remove(e); }
-    public Task<int> PurgeOlderThanAsync(DateTimeOffset cutoff, CancellationToken ct = default) => Task.FromResult(0);
-  }
-
-  private sealed class FakeGroupRead(World w) : IGroupReadModel
-  {
-    public Task<IReadOnlyList<GroupListItemResponse>> ListForUserAsync(Guid u, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<GroupListItemResponse>>([]);
-    public Task<GroupResponse?> GetAsync(Guid id, Guid u, CancellationToken ct = default) => Task.FromResult(w.Groups.FirstOrDefault(g => g.Id == id && g.IsMember(u))?.ToResponse(w.Groups.First(g => g.Id == id).MaxMembers));
-    public Task<GroupSnapshotResponse?> GetSnapshotAsync(Guid id, Guid u, DateTimeOffset? since, int max, CancellationToken ct = default) => Task.FromResult<GroupSnapshotResponse?>(null);
-    public Task<IReadOnlyList<GroupMessageResponse>> ListMessagesAsync(Guid id, DateTimeOffset? since, int max, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<GroupMessageResponse>>([]);
-    public Task<CursorPage<GroupMessageResponse>> ListMessagesPageAsync(Guid id, CursorPosition? after, int limit, CancellationToken ct = default)
-    {
-      var take = CursorPagination.NormalizeLimit(limit);
-      var q = w.Messages.Where(m => m.GroupId == id);
-      if (after is not null) q = q.Where(m => m.CreatedAt > after.SortAt || (m.CreatedAt == after.SortAt && m.Id.CompareTo(after.Id) > 0));
-      var rows = q.OrderBy(m => m.CreatedAt).ThenBy(m => m.Id).Take(take + 1).ToList();
-      var page = CursorPagination.ToPage(rows, take, m => new CursorPosition(m.CreatedAt, m.Id));
-      return Task.FromResult(new CursorPage<GroupMessageResponse>(
-        page.Items.Select(m => new GroupMessageResponse(m.Id, m.SenderId, w.Users.FirstOrDefault(u => u.Id == m.SenderId)?.Name ?? "", m.QuickType ?? "", m.Text ?? "", m.CreatedAt)).ToList(),
-        page.NextCursor, page.HasMore));
-    }
   }
 
   private sealed class FakeGroupJoinRequests(World w) : IGroupJoinRequestRepository
