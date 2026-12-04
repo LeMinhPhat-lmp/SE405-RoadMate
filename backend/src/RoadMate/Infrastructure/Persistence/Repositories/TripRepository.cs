@@ -45,4 +45,35 @@ public class TripRepository(AppDbContext dbContext, ICurrentUser currentUser, Ti
 
   public async Task<IReadOnlyList<Trip>> ListInGroupAsync(Guid userId, Guid groupId, CancellationToken cancellationToken = default) =>
     await Set.Where(trip => trip.OwnerId == userId && trip.GroupId == groupId).ToListAsync(cancellationToken);
+
+  public Task<Trip?> GetByIdWithDetailsAsync(Guid tripId, CancellationToken cancellationToken = default) =>
+    Set.AsNoTracking()
+      .Include(trip => trip.Waypoints)
+      .Include(trip => trip.Stats)
+      .AsSplitQuery()
+      .FirstOrDefaultAsync(trip => trip.Id == tripId, cancellationToken);
+
+  public Task AdjustLikeCountAsync(Guid tripId, int delta, CancellationToken cancellationToken = default) =>
+    Set.Where(trip => trip.Id == tripId)
+      .ExecuteUpdateAsync(
+        setters => setters.SetProperty(trip => trip.LikeCount, trip => trip.LikeCount + delta < 0 ? 0 : trip.LikeCount + delta),
+        cancellationToken);
+
+  public Task AdjustBookmarkCountAsync(Guid tripId, int delta, CancellationToken cancellationToken = default) =>
+    Set.Where(trip => trip.Id == tripId)
+      .ExecuteUpdateAsync(
+        setters => setters.SetProperty(trip => trip.BookmarkCount, trip => trip.BookmarkCount + delta < 0 ? 0 : trip.BookmarkCount + delta),
+        cancellationToken);
+
+  public Task AdjustCommentCountAsync(Guid tripId, int delta, CancellationToken cancellationToken = default) =>
+    Set.Where(trip => trip.Id == tripId)
+      .ExecuteUpdateAsync(
+        setters => setters.SetProperty(trip => trip.CommentCount, trip => trip.CommentCount + delta < 0 ? 0 : trip.CommentCount + delta),
+        cancellationToken);
+
+  public Task IncrementCloneCountAsync(Guid tripId, CancellationToken cancellationToken = default) =>
+    Set.Where(trip => trip.Id == tripId)
+      .ExecuteUpdateAsync(
+        setters => setters.SetProperty(trip => trip.CloneCount, trip => trip.CloneCount + 1),
+        cancellationToken);
 }

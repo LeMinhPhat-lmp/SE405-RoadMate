@@ -8,7 +8,7 @@ using RoadMate.Domain.ValueObjects;
 namespace RoadMate.Domain.Trips;
 
 /// <summary>Trip aggregate. State machine Draft → Active → Finished; every rule lives here, services only orchestrate.</summary>
-public sealed class Trip : FullAuditedEntity, IAggregateRoot
+public sealed partial class Trip : FullAuditedEntity, IAggregateRoot
 {
   private readonly List<TripWaypoint> _waypoints = [];
   private readonly List<TripAlertRecipient> _recipients = [];
