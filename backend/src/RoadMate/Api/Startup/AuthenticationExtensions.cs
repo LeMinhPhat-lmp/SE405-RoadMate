@@ -31,6 +31,18 @@ public static class AuthenticationExtensions
           ValidAudience = projectId,
           ValidateLifetime = true
         };
+        jwtBearerOptions.Events = new JwtBearerEvents
+        {
+          OnMessageReceived = messageReceivedContext =>
+          {
+            var accessToken = messageReceivedContext.Request.Query["access_token"];
+            if (!string.IsNullOrEmpty(accessToken) && messageReceivedContext.HttpContext.Request.Path.StartsWithSegments("/hubs"))
+            {
+              messageReceivedContext.Token = accessToken;
+            }
+            return Task.CompletedTask;
+          }
+        };
       });
     }
     services.AddAuthorization();

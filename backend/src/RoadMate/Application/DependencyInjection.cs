@@ -11,6 +11,8 @@ using RoadMate.Application.Contacts.Interfaces;
 using RoadMate.Application.Groups.Implements;
 using RoadMate.Application.Groups.Interfaces;
 using RoadMate.Application.Handlers;
+using RoadMate.Application.Inventory.Implements;
+using RoadMate.Application.Inventory.Interfaces;
 using RoadMate.Application.Journal.Implements;
 using RoadMate.Application.Journal.Interfaces;
 using RoadMate.Application.Maps.Implements;
@@ -18,6 +20,8 @@ using RoadMate.Application.Maps.Interfaces;
 using RoadMate.Application.Monitoring.Implements;
 using RoadMate.Application.Monitoring.Interfaces;
 using RoadMate.Application.Notifications;
+using RoadMate.Application.Social.Implements;
+using RoadMate.Application.Social.Interfaces;
 using RoadMate.Application.Tracking.Implements;
 using RoadMate.Application.Tracking.Interfaces;
 using RoadMate.Application.Trips.Implements;
@@ -49,6 +53,12 @@ public static class DependencyInjection
     services.AddScoped<ITripService, TripService>();
     services.AddScoped<ITripLifecycleService, TripLifecycleService>();
     services.AddScoped<ITripRouteService, TripRouteService>();
+    services.AddScoped<ITripAccessPolicy, TripAccessPolicy>();
+    services.AddScoped<ITripVisibilityService, TripVisibilityService>();
+    services.AddScoped<ITripFeedService, TripFeedService>();
+    services.AddScoped<ITripInteractionService, TripInteractionService>();
+    services.AddScoped<ITripCommentService, TripCommentService>();
+    services.AddScoped<ITripCloneService, TripCloneService>();
     services.AddScoped<ITelemetryService, TelemetryService>();
     services.AddScoped<ITrackingLinkService, TrackingLinkService>();
     services.AddScoped<IPublicTrackingService, PublicTrackingService>();
@@ -66,11 +76,17 @@ public static class DependencyInjection
     services.AddScoped<ITripMonitorService, TripMonitorService>();
     services.AddScoped<ITripCheckService, TripCheckService>();
     services.AddScoped<IGroupService, GroupService>();
+    services.AddScoped<IGroupAccessService, GroupAccessService>();
+    services.AddScoped<IGroupChatMediaService, GroupChatMediaService>();
     services.AddScoped<IPublicGroupService, PublicGroupService>();
     services.AddScoped<IGroupJoinRequestService, GroupJoinRequestService>();
+    services.AddScoped<IGroupMessageDispatcher, GroupMessageDispatcher>();
+    services.AddScoped<IGroupMessageQueryService, GroupMessageQueryService>();
     services.AddScoped<IGroupMessageService, GroupMessageService>();
     services.AddScoped<IGroupMonitorService, GroupMonitorService>();
     services.AddScoped<IJournalService, JournalService>();
+    services.AddScoped<IInventoryService, InventoryService>();
+    services.AddScoped<IInventoryTemplateService, InventoryTemplateService>();
     services.AddScoped<IMemoryService, MemoryService>();
     services.AddScoped<IMediaService, MediaService>();
     services.AddScoped<IMediaReferenceChecker, MediaReferenceChecker>();
@@ -88,6 +104,8 @@ public static class DependencyInjection
     services.AddScoped<IDomainEventHandler<LocationReported>, LocationReportedClosesLostSignal>();
     services.AddScoped<IDomainEventHandler<LocationReported>, LocationReportedUpdatesGroupMember>();
     services.AddScoped<IDomainEventHandler<MemberRemovedFromGroup>, MemberRemovedDetachesTrips>();
+    services.AddScoped<IDomainEventHandler<MemberRemovedFromGroup>, MemberRemovedUnassignsInventory>();
+    services.AddScoped<IDomainEventHandler<MemberRemovedFromGroup>, MemberRemovedLeavesGroupChat>();
     return services;
   }
 }

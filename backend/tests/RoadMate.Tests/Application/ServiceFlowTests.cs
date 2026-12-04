@@ -143,9 +143,9 @@ public class GroupFlowTests
     (await svc.JoinAsync(member.Id, new JoinGroupRequest("ZZZZZ9"), default)).ShouldFailWith("GROUP_CODE_NOT_FOUND");
 
     var msg = await w.Get<IGroupMessageService>().SendMessageAsync(member.Id, g.Id, new SendGroupMessageRequest("need_help"), default);
-    Assert.Equal("Cần hỗ trợ", msg.Value.Label); Assert.Single(w.Push.Calls);                         // only need_help pushes
+    Assert.Equal("Cần hỗ trợ", msg.Value.Message.Text); Assert.Single(w.Push.Calls);
     await w.Get<IGroupMessageService>().SendMessageAsync(member.Id, g.Id, new SendGroupMessageRequest("rest"), default);
-    Assert.Single(w.Push.Calls);
+    Assert.Equal(2, w.Push.Calls.Count);
 
     (await svc.LeaveAsync(leader.Id, g.Id, default)).ThrowIfFailed();
     Assert.Equal(member.Id, w.Groups[0].LeaderId);

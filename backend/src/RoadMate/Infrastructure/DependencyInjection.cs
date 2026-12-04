@@ -29,7 +29,11 @@ public static class DependencyInjection
     services.AddScoped<IUserRepository, UserRepository>();
     services.AddScoped<IEmergencyContactRepository, EmergencyContactRepository>();
     services.AddScoped<ITripRepository, TripRepository>();
+    services.AddScoped<ITripInventoryRepository, TripInventoryRepository>();
     services.AddScoped<IMemoryRepository, MemoryRepository>();
+    services.AddScoped<ITripLikeRepository, TripLikeRepository>();
+    services.AddScoped<ITripBookmarkRepository, TripBookmarkRepository>();
+    services.AddScoped<ITripCommentRepository, TripCommentRepository>();
     services.AddScoped<IAlertRepository, AlertRepository>();
     services.AddScoped<IAlertAckRepository, AlertAckRepository>();
     services.AddScoped<INotificationDeliveryRepository, NotificationDeliveryRepository>();
@@ -44,6 +48,8 @@ public static class DependencyInjection
     services.AddScoped<IGroupReadModel, GroupReadModel>();
     services.AddScoped<IPublicGroupReadModel, PublicGroupReadModel>();
     services.AddScoped<IPublicTrackingReadModel, PublicTrackingReadModel>();
+    services.AddScoped<IFollowReadModel, NoOpFollowReadModel>();
+    services.AddScoped<ITripFeedReadModel, TripFeedReadModel>();
 
     services.AddSingleton<IIsolatedExecutor, ScopedExecutor>();
     services.AddSingleton<ICooldown, MemoryCooldown>();

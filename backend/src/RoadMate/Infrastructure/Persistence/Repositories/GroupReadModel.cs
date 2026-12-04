@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using RoadMate.Application.Abstractions.Persistence;
+using RoadMate.Application.Abstractions.Storage;
 using RoadMate.Application.Common;
 using RoadMate.Application.Groups;
 using RoadMate.Application.Groups.DTOs.Responses;
@@ -10,7 +11,7 @@ using RoadMate.Domain.Groups;
 
 namespace RoadMate.Infrastructure.Persistence.Repositories;
 
-public class GroupReadModel(AppDbContext dbContext, IOptions<GroupOptions> groupOptions) : IGroupReadModel
+public class GroupReadModel(AppDbContext dbContext, IMediaStorage mediaStorage, IOptions<GroupOptions> groupOptions) : IGroupReadModel
 {
   private int MaxMembers => groupOptions.Value.MaxMembers;
 
@@ -33,21 +34,27 @@ public class GroupReadModel(AppDbContext dbContext, IOptions<GroupOptions> group
   {
     var group = await Load(groupId, cancellationToken);
     if (group is null || !group.IsMember(userId)) return null;
-    var groupMessages = since is null ? [] : await ListMessagesAsync(groupId, since, maximumMessages, cancellationToken);
+    var groupMessages = since is null ? [] : await ListSnapshotMessagesAsync(groupId, since, maximumMessages, cancellationToken);
     return new GroupSnapshotResponse(group.Id, EnumWire.ToWire(group.Status), group.DepartAt.ToWire(), group.ToMemberDtos(), groupMessages.ToList());
   }
 
-  public async Task<IReadOnlyList<GroupMessageResponse>> ListMessagesAsync(Guid groupId, DateTimeOffset? since, int maximumMessages, CancellationToken cancellationToken = default)
+  public async Task<IReadOnlyList<GroupMessageDto>> ListMessagesAsync(Guid groupId, DateTimeOffset? since, int maximumMessages, CancellationToken cancellationToken = default)
   {
-    var messageQuery = dbContext.GroupMessages.AsNoTracking().Include(groupMessage => groupMessage.Sender).Where(groupMessage => groupMessage.GroupId == groupId);
+    var messageQuery = BaseMessageQuery(groupId);
     if (since is { } sinceTimestamp) messageQuery = messageQuery.Where(groupMessage => groupMessage.CreatedAt > sinceTimestamp);
-    return (await messageQuery.OrderBy(groupMessage => groupMessage.CreatedAt).ThenBy(groupMessage => groupMessage.Id).Take(maximumMessages).ToListAsync(cancellationToken)).Select(groupMessage => groupMessage.ToDto()).ToList();
+    var groupMessages = await messageQuery
+      .OrderBy(groupMessage => groupMessage.CreatedAt)
+      .ThenBy(groupMessage => groupMessage.Id)
+      .Take(maximumMessages)
+      .ToListAsync(cancellationToken);
+
+    return groupMessages.Select(groupMessage => groupMessage.ToChatDto(mediaStorage)).ToList();
   }
 
-  public async Task<CursorPage<GroupMessageResponse>> ListMessagesPageAsync(Guid groupId, CursorPosition? cursorPosition, int limit, CancellationToken cancellationToken = default)
+  public async Task<CursorPage<GroupMessageDto>> ListMessagesPageAsync(Guid groupId, CursorPosition? cursorPosition, int limit, CancellationToken cancellationToken = default)
   {
     var normalizedLimit = CursorPagination.NormalizeLimit(limit);
-    IQueryable<GroupMessage> messageQuery = dbContext.GroupMessages.AsNoTracking().Include(groupMessage => groupMessage.Sender).Where(groupMessage => groupMessage.GroupId == groupId);
+    var messageQuery = BaseMessageQuery(groupId);
 
     if (cursorPosition is not null)
     {
@@ -56,10 +63,42 @@ public class GroupReadModel(AppDbContext dbContext, IOptions<GroupOptions> group
       messageQuery = messageQuery.Where(groupMessage => groupMessage.CreatedAt > cursorSortAt || (groupMessage.CreatedAt == cursorSortAt && groupMessage.Id.CompareTo(cursorId) > 0));
     }
 
-    var groupMessages = await messageQuery.OrderBy(groupMessage => groupMessage.CreatedAt).ThenBy(groupMessage => groupMessage.Id).Take(normalizedLimit + 1).ToListAsync(cancellationToken);
+    var groupMessages = await messageQuery
+      .OrderBy(groupMessage => groupMessage.CreatedAt)
+      .ThenBy(groupMessage => groupMessage.Id)
+      .Take(normalizedLimit + 1)
+      .ToListAsync(cancellationToken);
+
     var messagePage = CursorPagination.ToPage(groupMessages, normalizedLimit, groupMessage => new CursorPosition(groupMessage.CreatedAt, groupMessage.Id));
-    return new CursorPage<GroupMessageResponse>(messagePage.Items.Select(groupMessage => groupMessage.ToDto()).ToList(), messagePage.NextCursor, messagePage.HasMore);
+    return new CursorPage<GroupMessageDto>(
+      messagePage.Items.Select(groupMessage => groupMessage.ToChatDto(mediaStorage)).ToList(),
+      messagePage.NextCursor,
+      messagePage.HasMore);
   }
+
+  private async Task<IReadOnlyList<GroupMessageResponse>> ListSnapshotMessagesAsync(Guid groupId, DateTimeOffset? since, int maximumMessages, CancellationToken cancellationToken)
+  {
+    var messageQuery = dbContext.GroupMessages.AsNoTracking()
+      .Include(groupMessage => groupMessage.Sender)
+      .Where(groupMessage => groupMessage.GroupId == groupId && groupMessage.DeletedAt == null);
+
+    if (since is { } sinceTimestamp) messageQuery = messageQuery.Where(groupMessage => groupMessage.CreatedAt > sinceTimestamp);
+
+    return (await messageQuery
+      .OrderBy(groupMessage => groupMessage.CreatedAt)
+      .ThenBy(groupMessage => groupMessage.Id)
+      .Take(maximumMessages)
+      .ToListAsync(cancellationToken))
+      .Select(groupMessage => groupMessage.ToDto())
+      .ToList();
+  }
+
+  private IQueryable<GroupMessage> BaseMessageQuery(Guid groupId) =>
+    dbContext.GroupMessages.AsNoTracking()
+      .Include(groupMessage => groupMessage.Sender)
+      .Include(groupMessage => groupMessage.ReplyToMessage)
+        .ThenInclude(replyTarget => replyTarget!.Sender)
+      .Where(groupMessage => groupMessage.GroupId == groupId);
 
   private Task<Group?> Load(Guid groupId, CancellationToken cancellationToken) =>
     dbContext.Groups.AsNoTracking().Include(group => group.Members).ThenInclude(groupMember => groupMember.User).AsSplitQuery().FirstOrDefaultAsync(group => group.Id == groupId, cancellationToken);

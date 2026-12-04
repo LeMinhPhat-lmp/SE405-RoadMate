@@ -51,7 +51,13 @@ public static class GroupMappers
   public static GroupResponse ToResponse(this Group group, int maximumMembers) => group.ToDto(maximumMembers);
 
   public static GroupMessageResponse ToDto(this GroupMessage groupMessage) =>
-    new(groupMessage.Id, groupMessage.SenderId, groupMessage.Sender?.Name ?? "", groupMessage.QuickType ?? "", groupMessage.QuickType is null ? groupMessage.Text ?? "" : QuickMessages.Label(groupMessage.QuickType), groupMessage.CreatedAt);
+    new(
+      groupMessage.Id,
+      groupMessage.SenderId,
+      groupMessage.Sender?.Name ?? "",
+      groupMessage.QuickType ?? "",
+      (groupMessage.QuickType is { } quickType ? QuickMessages.Label(quickType) : null) ?? groupMessage.Text ?? "",
+      groupMessage.CreatedAt);
 
   public static GroupMessageResponse ToResponse(this GroupMessage groupMessage) => groupMessage.ToDto();
 }

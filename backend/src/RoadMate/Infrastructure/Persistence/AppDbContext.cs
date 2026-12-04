@@ -3,6 +3,8 @@ using RoadMate.Application.Abstractions.Identity;
 using RoadMate.Domain.Alerts;
 using RoadMate.Domain.Common;
 using RoadMate.Domain.Groups;
+using RoadMate.Domain.Inventory;
+using RoadMate.Domain.Social;
 using RoadMate.Domain.Trips;
 using RoadMate.Domain.Users;
 
@@ -26,6 +28,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> dbContextOptions, ICurr
   public DbSet<GroupMember> GroupMembers => Set<GroupMember>();
   public DbSet<GroupMessage> GroupMessages => Set<GroupMessage>();
   public DbSet<GroupJoinRequest> GroupJoinRequests => Set<GroupJoinRequest>();
+  public DbSet<TripLike> TripLikes => Set<TripLike>();
+  public DbSet<TripBookmark> TripBookmarks => Set<TripBookmark>();
+  public DbSet<TripComment> TripComments => Set<TripComment>();
+  public DbSet<TripInventoryItem> TripInventoryItems => Set<TripInventoryItem>();
 
   protected override void OnModelCreating(ModelBuilder modelBuilder) =>
     modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly)
@@ -47,9 +53,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> dbContextOptions, ICurr
     configurationBuilder.Properties<CrashSensitivity>().HaveConversion<WireConverter<CrashSensitivity>>().HaveMaxLength(20);
     configurationBuilder.Properties<GroupStatus>().HaveConversion<WireConverter<GroupStatus>>().HaveMaxLength(20);
     configurationBuilder.Properties<GroupRole>().HaveConversion<WireConverter<GroupRole>>().HaveMaxLength(20);
+    configurationBuilder.Properties<GroupMessageType>().HaveConversion<WireConverter<GroupMessageType>>().HaveMaxLength(20);
     configurationBuilder.Properties<GroupVisibility>().HaveConversion<WireConverter<GroupVisibility>>().HaveMaxLength(20);
     configurationBuilder.Properties<RidePace>().HaveConversion<WireConverter<RidePace>>().HaveMaxLength(20);
     configurationBuilder.Properties<JoinRequestStatus>().HaveConversion<WireConverter<JoinRequestStatus>>().HaveMaxLength(20);
+    configurationBuilder.Properties<TripVisibility>().HaveConversion<WireConverter<TripVisibility>>().HaveMaxLength(20);
+    configurationBuilder.Properties<InventoryScope>().HaveConversion<WireConverter<InventoryScope>>().HaveMaxLength(20);
+    configurationBuilder.Properties<InventoryCategory>().HaveConversion<WireConverter<InventoryCategory>>().HaveMaxLength(20);
+    configurationBuilder.Properties<InventoryItemStatus>().HaveConversion<WireConverter<InventoryItemStatus>>().HaveMaxLength(20);
   }
 
   public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)

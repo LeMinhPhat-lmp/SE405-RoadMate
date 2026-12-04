@@ -1,15 +1,18 @@
-using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
-using RoadMate.Application.Groups.Interfaces;
+using Microsoft.AspNetCore.RateLimiting;
+using RoadMate.Api.Http;
 using RoadMate.Application.Groups.DTOs.Requests;
+using RoadMate.Application.Groups.Interfaces;
 
 namespace RoadMate.Api.Controllers;
 
 /// <remarks>
-/// Nhóm phượt (tối đa 10 xe). Thời gian thực bằng polling: vị trí thành viên + tin mới trả kèm
-/// <c>POST trips/{id}/heartbeat</c> (cần gắn chuyến vào nhóm bằng <c>PUT trips/{id}/group</c>).
+/// Nhóm phượt. Tin nhắn nhóm hỗ trợ real-time qua SignalR (<c>/hubs/group-chat</c>), REST lịch sử phân trang con trỏ, và FCM push.
 /// </remarks>
-public class GroupsController(IGroupService groupService, IGroupMessageService groupMessageService) : ApiControllerBase
+public class GroupsController(
+  IGroupService groupService,
+  IGroupMessageService groupMessageService,
+  IGroupMessageQueryService groupMessageQueryService) : ApiControllerBase
 {
   [HttpPost("groups")]
   public async Task<IActionResult> Create(CreateGroupRequest request, CancellationToken cancellationToken) => HandleCreated(await groupService.CreateAsync(UserId, request, cancellationToken));
@@ -51,17 +54,28 @@ public class GroupsController(IGroupService groupService, IGroupMessageService g
   /// <summary>Tin nhắn nhóm; <c>since</c> (UTC) chỉ lấy tin mới hơn mốc này.</summary>
   [HttpGet("groups/{id:guid}/messages")]
   public async Task<IActionResult> Messages([FromRoute(Name = "id")] Guid groupId, [FromQuery] DateTime? since, CancellationToken cancellationToken) =>
-    Handle(await groupMessageService.ListMessagesAsync(UserId, groupId, since, cancellationToken));
+    Handle(await groupMessageQueryService.ListMessagesAsync(UserId, groupId, since, cancellationToken));
 
   /// <summary>Tin nhắn nhóm phân trang theo con trỏ (keyset cursor).</summary>
   [HttpGet("groups/{id:guid}/messages/paged")]
   public async Task<IActionResult> MessagesPaged([FromRoute(Name = "id")] Guid groupId, [FromQuery] string? cursor, [FromQuery] int? limit, CancellationToken cancellationToken) =>
-    Handle(await groupMessageService.ListMessagesPageAsync(UserId, groupId, cursor, limit, cancellationToken));
+    Handle(await groupMessageQueryService.ListMessagesPageAsync(UserId, groupId, cursor, limit, cancellationToken));
 
-  /// <summary>Gửi tin định sẵn: rest | out_of_fuel | need_help | police. "need_help" còn push cho cả nhóm.</summary>
+  /// <summary>Gửi tin nhắn nhóm (quick | text | image | location). Trả 201 khi tạo mới hoặc 200 nếu trùng clientId.</summary>
   [HttpPost("groups/{id:guid}/messages")]
-  public async Task<IActionResult> SendMessage([FromRoute(Name = "id")] Guid groupId, SendGroupMessageRequest request, CancellationToken cancellationToken) =>
-    HandleCreated(await groupMessageService.SendMessageAsync(UserId, groupId, request, cancellationToken));
+  public async Task<IActionResult> SendMessage([FromRoute(Name = "id")] Guid groupId, SendGroupMessageRequest request, CancellationToken cancellationToken)
+  {
+    var sendResult = await groupMessageService.SendMessageAsync(UserId, groupId, request, cancellationToken);
+    if (sendResult.IsFailure) return sendResult.Error.ToProblem(HttpContext);
+    return sendResult.Value.IsDuplicate
+      ? Ok(sendResult.Value.Message)
+      : StatusCode(StatusCodes.Status201Created, sendResult.Value.Message);
+  }
+
+  /// <summary>Xoá mềm nội dung tin nhắn (người gửi hoặc trưởng đoàn).</summary>
+  [HttpDelete("groups/{id:guid}/messages/{messageId:guid}")]
+  public async Task<IActionResult> DeleteMessage([FromRoute(Name = "id")] Guid groupId, Guid messageId, CancellationToken cancellationToken) =>
+    Handle(await groupMessageService.DeleteMessageAsync(UserId, groupId, messageId, cancellationToken));
 
   /// <summary>Gắn chuyến của mình vào nhóm (groupId = null để gỡ).</summary>
   [HttpPut("trips/{tripId:guid}/group")]

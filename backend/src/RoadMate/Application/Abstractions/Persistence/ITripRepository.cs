@@ -18,4 +18,10 @@ public interface ITripRepository : IGenericRepository<Trip>, ISoftDeleteReposito
   Task<IReadOnlyList<Trip>> ListActiveForMonitoringAsync(CancellationToken cancellationToken = default);
   /// <summary>Tracked trips of <paramref name="userId"/> attached to <paramref name="groupId"/>.</summary>
   Task<IReadOnlyList<Trip>> ListInGroupAsync(Guid userId, Guid groupId, CancellationToken cancellationToken = default);
+  /// <summary>No tracking, with waypoints and stats for cloning and public detail views.</summary>
+  Task<Trip?> GetByIdWithDetailsAsync(Guid tripId, CancellationToken cancellationToken = default);
+  Task AdjustLikeCountAsync(Guid tripId, int delta, CancellationToken cancellationToken = default);
+  Task AdjustBookmarkCountAsync(Guid tripId, int delta, CancellationToken cancellationToken = default);
+  Task AdjustCommentCountAsync(Guid tripId, int delta, CancellationToken cancellationToken = default);
+  Task IncrementCloneCountAsync(Guid tripId, CancellationToken cancellationToken = default);
 }
