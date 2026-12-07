@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using RoadMate.Application.Abstractions.Identity;
 using RoadMate.Domain.Alerts;
+using RoadMate.Domain.Chatbot;
 using RoadMate.Domain.Common;
 using RoadMate.Domain.Groups;
 using RoadMate.Domain.Inventory;
@@ -32,6 +33,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> dbContextOptions, ICurr
   public DbSet<TripBookmark> TripBookmarks => Set<TripBookmark>();
   public DbSet<TripComment> TripComments => Set<TripComment>();
   public DbSet<TripInventoryItem> TripInventoryItems => Set<TripInventoryItem>();
+  public DbSet<ChatbotSession> ChatbotSessions => Set<ChatbotSession>();
+  public DbSet<ChatbotMessage> ChatbotMessages => Set<ChatbotMessage>();
 
   protected override void OnModelCreating(ModelBuilder modelBuilder) =>
     modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly)
@@ -61,6 +64,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> dbContextOptions, ICurr
     configurationBuilder.Properties<InventoryScope>().HaveConversion<WireConverter<InventoryScope>>().HaveMaxLength(20);
     configurationBuilder.Properties<InventoryCategory>().HaveConversion<WireConverter<InventoryCategory>>().HaveMaxLength(20);
     configurationBuilder.Properties<InventoryItemStatus>().HaveConversion<WireConverter<InventoryItemStatus>>().HaveMaxLength(20);
+    configurationBuilder.Properties<ChatbotMessageRole>().HaveConversion<WireConverter<ChatbotMessageRole>>().HaveMaxLength(20);
   }
 
   public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)

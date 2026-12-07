@@ -79,3 +79,29 @@ Content-Type: application/json
 
 ### Người thân xác nhận (token trong link SMS) – không cần đăng nhập
 POST {{host}}/api/v1/public/ack/{ackToken}
+
+### ===== User Profile & AI Chatbot =====
+
+### Xem trang cá nhân công khai của người dùng khác
+GET {{host}}/api/v1/users/{targetUserId}
+X-Dev-Uid: {{uid}}
+
+### Xem danh sách chuyến đi công khai của người dùng khác
+GET {{host}}/api/v1/users/{targetUserId}/trips?sort=recent&limit=20
+X-Dev-Uid: {{uid}}
+
+### Hỏi trợ lý AI (tự tạo phiên mới hoặc tiếp tục sessionId)
+POST {{host}}/api/v1/chatbot/ask
+X-Dev-Uid: {{uid}}
+Content-Type: application/json
+
+{ "content": "Đi xe máy từ Sài Gòn lên Đà Lạt cần chuẩn bị gì?", "tripId": null }
+
+### Danh sách phiên trò chuyện AI
+GET {{host}}/api/v1/chatbot/sessions?limit=20
+X-Dev-Uid: {{uid}}
+
+### Lịch sử tin nhắn trong phiên trò chuyện AI
+GET {{host}}/api/v1/chatbot/sessions/{sessionId}/messages?limit=50
+X-Dev-Uid: {{uid}}
+

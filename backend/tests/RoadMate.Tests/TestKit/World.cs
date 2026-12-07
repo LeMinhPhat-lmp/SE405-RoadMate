@@ -113,6 +113,7 @@ public sealed partial class World
     s.AddSingleton(Options.Create(new StorageOptions()));
     s.AddScoped<IMemoryRepository>(_ => new FakeMemories(this));
     RegisterInventoryFakes(s);
+    RegisterProfileAndChatbotFakes(s);
     s.AddSingleton<IGeocodingService, NoGeocoder>();
     s.AddSingleton<IIsolatedExecutor, ScopedExecutor>();
     Provider = s.BuildServiceProvider();

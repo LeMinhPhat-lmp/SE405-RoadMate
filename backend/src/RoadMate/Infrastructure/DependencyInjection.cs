@@ -1,12 +1,15 @@
 using Google.Cloud.Storage.V1;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using RoadMate.Application.Abstractions.Chatbot;
 using RoadMate.Application.Abstractions.Maps;
 using RoadMate.Application.Abstractions.Messaging;
 using RoadMate.Application.Abstractions.Persistence;
 using RoadMate.Application.Abstractions.Storage;
 using RoadMate.Application.Abstractions.Weather;
+using RoadMate.Application.Chatbot;
 using RoadMate.Infrastructure.Background;
+using RoadMate.Infrastructure.Chatbot;
 using RoadMate.Infrastructure.Firebase;
 using RoadMate.Infrastructure.Maps;
 using RoadMate.Infrastructure.Notifications;
@@ -27,6 +30,9 @@ public static class DependencyInjection
     services.AddScoped<IUnitOfWork, UnitOfWork>();
     services.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
     services.AddScoped<IUserRepository, UserRepository>();
+    services.AddScoped<IUserProfileReadModel, UserProfileReadModel>();
+    services.AddScoped<IChatbotSessionRepository, ChatbotSessionRepository>();
+    services.AddScoped<IChatbotMessageRepository, ChatbotMessageRepository>();
     services.AddScoped<IEmergencyContactRepository, EmergencyContactRepository>();
     services.AddScoped<ITripRepository, TripRepository>();
     services.AddScoped<ITripInventoryRepository, TripInventoryRepository>();
@@ -77,6 +83,28 @@ public static class DependencyInjection
     // The URL carries api_key: no HTTP logging for these clients.
     services.AddHttpClient<IMapGateway, GoongClient>().RemoveAllLoggers();
     services.AddHttpClient<IWeatherClient, OpenMeteoClient>();
+
+    // LLM provider: Llm:Provider=openai|gemini|mock (default gemini). Headers carry API keys: HTTP logging removed.
+    var llmProvider = (configuration["Llm:Provider"] ?? "gemini").Trim().ToLowerInvariant();
+    if (llmProvider == "mock")
+    {
+      services.AddSingleton<ILlmClient, MockLlmClient>();
+    }
+    else if (llmProvider == "openai")
+    {
+      services.AddHttpClient<ILlmClient, OpenAiCompatibleLlmClient>(ConfigureLlmHttpClient).RemoveAllLoggers();
+    }
+    else
+    {
+      services.AddHttpClient<ILlmClient, GeminiLlmClient>(ConfigureLlmHttpClient).RemoveAllLoggers();
+    }
+
     return services;
+  }
+
+  private static void ConfigureLlmHttpClient(IServiceProvider serviceProvider, HttpClient httpClient)
+  {
+    var timeoutSeconds = Math.Clamp(serviceProvider.GetRequiredService<IOptions<LlmOptions>>().Value.TimeoutSeconds, 5, 180);
+    httpClient.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
   }
 }

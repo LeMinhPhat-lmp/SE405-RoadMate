@@ -16,6 +16,7 @@ public static class WebApiExtensions
   /// <summary>Số request/phút/người dùng cho nhóm routes/* và places/* (bảo vệ hạn mức Goong).</summary>
   public const int MapsPermitPerMinute = 120;
   public const int PublicPermitPerMinute = 60;
+  public const int ChatbotPermitPerMinute = 20;
 
   public static IServiceCollection AddWebApi(this IServiceCollection services, IConfiguration configuration, IHostEnvironment hostEnvironment)
   {
@@ -68,6 +69,9 @@ public static class WebApiExtensions
     rateLimiterOptions.AddPolicy("maps", httpContext => RateLimitPartition.GetFixedWindowLimiter(
       MapsPartitionKey(httpContext),
       _ => new FixedWindowRateLimiterOptions { PermitLimit = MapsPermitPerMinute, Window = TimeSpan.FromMinutes(1) }));
+    rateLimiterOptions.AddPolicy("chatbot", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+      MapsPartitionKey(httpContext),
+      _ => new FixedWindowRateLimiterOptions { PermitLimit = ChatbotPermitPerMinute, Window = TimeSpan.FromMinutes(1) }));
   });
 
   /// <summary>

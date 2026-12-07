@@ -10,6 +10,7 @@ using RoadMate.Application.Common;
 using RoadMate.Application.Groups.Interfaces;
 using RoadMate.Domain.Abstractions;
 using RoadMate.Domain.Alerts;
+using RoadMate.Domain.Chatbot;
 using RoadMate.Domain.Groups;
 using RoadMate.Domain.Trips;
 using RoadMate.Domain.Users;
@@ -76,6 +77,12 @@ public class RepositoryArchitectureTests
 
     Assert.True(typeof(IGenericRepository<GroupJoinRequest>).IsAssignableFrom(typeof(IGroupJoinRequestRepository)));
     Assert.False(typeof(IGroupJoinRequestRepository).GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ISoftDeleteRepository<>)));
+
+    Assert.True(typeof(IGenericRepository<ChatbotSession>).IsAssignableFrom(typeof(IChatbotSessionRepository)));
+    Assert.True(typeof(ISoftDeleteRepository<ChatbotSession>).IsAssignableFrom(typeof(IChatbotSessionRepository)));
+
+    Assert.True(typeof(IGenericRepository<ChatbotMessage>).IsAssignableFrom(typeof(IChatbotMessageRepository)));
+    Assert.DoesNotContain(typeof(IChatbotMessageRepository).GetInterfaces(), i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ISoftDeleteRepository<>));
   }
 
   [Fact]
@@ -128,10 +135,11 @@ public class RepositoryArchitectureTests
     var model = db.Model;
 
     // Global soft-delete query filters on ISoftDeletableEntity types, absent on Alert
-    foreach (var t in new[] { typeof(User), typeof(EmergencyContact), typeof(Trip), typeof(Memory), typeof(Group) })
+    foreach (var t in new[] { typeof(User), typeof(EmergencyContact), typeof(Trip), typeof(Memory), typeof(Group), typeof(ChatbotSession) })
       Assert.NotEmpty(model.FindEntityType(t)!.GetDeclaredQueryFilters());
     Assert.Empty(model.FindEntityType(typeof(Alert))!.GetDeclaredQueryFilters());
     Assert.Empty(model.FindEntityType(typeof(GroupJoinRequest))!.GetDeclaredQueryFilters());
+    Assert.Empty(model.FindEntityType(typeof(ChatbotMessage))!.GetDeclaredQueryFilters());
 
     static bool HasIndex(Microsoft.EntityFrameworkCore.Metadata.IEntityType et, params string[] cols) =>
       et.GetIndexes().Any(ix => ix.Properties.Select(p => p.Name).SequenceEqual(cols));
@@ -146,6 +154,8 @@ public class RepositoryArchitectureTests
     Assert.True(HasIndex(model.FindEntityType(typeof(GroupJoinRequest))!, nameof(GroupJoinRequest.GroupId), nameof(GroupJoinRequest.ApplicantId)));
     Assert.True(HasIndex(model.FindEntityType(typeof(GroupJoinRequest))!, nameof(GroupJoinRequest.GroupId), nameof(GroupJoinRequest.Status), nameof(GroupJoinRequest.CreatedAt), nameof(GroupJoinRequest.Id)));
     Assert.True(HasIndex(model.FindEntityType(typeof(GroupJoinRequest))!, nameof(GroupJoinRequest.ApplicantId), nameof(GroupJoinRequest.CreatedAt), nameof(GroupJoinRequest.Id)));
+    Assert.True(HasIndex(model.FindEntityType(typeof(ChatbotSession))!, nameof(ChatbotSession.UserId), nameof(ChatbotSession.LastMessageAt), nameof(ChatbotSession.Id)));
+    Assert.True(HasIndex(model.FindEntityType(typeof(ChatbotMessage))!, nameof(ChatbotMessage.SessionId), nameof(ChatbotMessage.SentAt), nameof(ChatbotMessage.Id)));
 
     // Client-generated Guid PKs must use ValueGenerated.Never so child entities added to tracked aggregates are tracked as Added (not Modified)
     foreach (var et in model.GetEntityTypes().Where(t => typeof(Entity).IsAssignableFrom(t.ClrType)))

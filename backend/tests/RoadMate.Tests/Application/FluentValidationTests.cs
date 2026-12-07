@@ -4,6 +4,8 @@ using System.Linq;
 using FluentValidation;
 using Microsoft.Extensions.Options;
 using RoadMate.Application.Abstractions.Storage;
+using RoadMate.Application.Chatbot.DTOs.Requests;
+using RoadMate.Application.Chatbot.Validators;
 using RoadMate.Application.Shared;
 using RoadMate.Tests.TestKit;
 
@@ -35,6 +37,9 @@ public class FluentValidationTests
     Assert.IsType<RestRequestValidator>(w.Get<IValidator<RestRequest>>());
     Assert.IsType<StartTripRequestValidator>(w.Get<IValidator<StartTripRequest>>());
     Assert.IsType<TripUpsertRequestValidator>(w.Get<IValidator<TripUpsertRequest>>());
+    Assert.IsType<CreateChatbotSessionRequestValidator>(w.Get<IValidator<CreateChatbotSessionRequest>>());
+    Assert.IsType<SendChatbotMessageRequestValidator>(w.Get<IValidator<SendChatbotMessageRequest>>());
+    Assert.IsType<AskChatbotRequestValidator>(w.Get<IValidator<AskChatbotRequest>>());
   }
 
   [Fact]
@@ -282,5 +287,29 @@ public class FluentValidationTests
       .ShouldFailWith("INVALID_LOCATION", nameof(TripUpsertRequest.Destination));
     v.Validate(new TripUpsertRequest("T", ok, ok, [new WaypointRequest("W", 95, 106, null)], null, null, null, false, false, null, null, null, false, null))
       .ShouldFailWith("INVALID_LOCATION");
+  }
+
+  [Fact]
+  public void Chatbot_validators_check_title_and_message_boundaries()
+  {
+    var sessionValidator = new CreateChatbotSessionRequestValidator();
+    Assert.True(sessionValidator.Validate(new CreateChatbotSessionRequest(null, null)).IsValid);
+    Assert.True(sessionValidator.Validate(new CreateChatbotSessionRequest(new string('a', 120), null)).IsValid);
+    sessionValidator.Validate(new CreateChatbotSessionRequest(new string('a', 121), null))
+      .ShouldFailWith("INVALID_CHATBOT_TITLE", nameof(CreateChatbotSessionRequest.Title));
+
+    var sendValidator = new SendChatbotMessageRequestValidator();
+    Assert.True(sendValidator.Validate(new SendChatbotMessageRequest("Xin chào")).IsValid);
+    sendValidator.Validate(new SendChatbotMessageRequest("   "))
+      .ShouldFailWith("CHATBOT_MESSAGE_REQUIRED", nameof(SendChatbotMessageRequest.Content));
+    sendValidator.Validate(new SendChatbotMessageRequest(new string('a', 4001)))
+      .ShouldFailWith("CHATBOT_MESSAGE_TOO_LONG", nameof(SendChatbotMessageRequest.Content));
+
+    var askValidator = new AskChatbotRequestValidator();
+    Assert.True(askValidator.Validate(new AskChatbotRequest("Gợi ý hành trình")).IsValid);
+    askValidator.Validate(new AskChatbotRequest(""))
+      .ShouldFailWith("CHATBOT_MESSAGE_REQUIRED", nameof(AskChatbotRequest.Content));
+    askValidator.Validate(new AskChatbotRequest(new string('a', 4001)))
+      .ShouldFailWith("CHATBOT_MESSAGE_TOO_LONG", nameof(AskChatbotRequest.Content));
   }
 }

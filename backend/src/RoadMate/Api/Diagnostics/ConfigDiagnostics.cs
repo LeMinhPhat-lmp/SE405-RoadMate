@@ -28,5 +28,10 @@ public static class ConfigDiagnostics
     if ((configuration["Tracking:BaseUrl"] ?? "").Contains("roadmate.app"))
       logger.LogWarning("[CONFIG] Tracking:BaseUrl đang là domain mẫu (roadmate.app): link theo dõi gửi cho người thân chưa mở được.");
     if (configuration.GetValue<bool>("Debug:EnableSimulator")) logger.LogWarning("[CONFIG] Debug:EnableSimulator đang bật.");
+    var llmProvider = (configuration["Llm:Provider"] ?? "gemini").Trim();
+    if (llmProvider.Equals("mock", StringComparison.OrdinalIgnoreCase))
+      logger.LogWarning("[CONFIG] Llm:Provider=mock: chatbot AI đang dùng phản hồi mô phỏng.");
+    else if (string.IsNullOrWhiteSpace(configuration["Llm:ApiKey"]) && !configuration.GetValue<bool>("Llm:AllowEmptyApiKey"))
+      logger.LogWarning("[CONFIG] Thiếu Llm:ApiKey (đặt Llm__ApiKey trong .env): /chatbot/* sẽ trả lỗi LLM_NOT_CONFIGURED.");
   }
 }

@@ -7,6 +7,7 @@ public static class Errors
   public const int MaxContactsPerUser = 5;
 
   public static readonly Error UserNotSynced = Error.Conflict("USER_NOT_SYNCED", "Chưa đồng bộ tài khoản, hãy gọi POST /auth/sync sau khi đăng nhập.");
+  public static readonly Error UserNotFound = Error.NotFound("USER_NOT_FOUND", "Không tìm thấy người dùng.");
   public static readonly Error TripNotFound = Error.NotFound("TRIP_NOT_FOUND", "Không tìm thấy chuyến đi.");
   public static readonly Error TripNotActive = Error.Conflict("TRIP_NOT_ACTIVE", "Chuyến đi chưa bắt đầu hoặc đã kết thúc.");
   public static readonly Error TripNotDraft = Error.Conflict("TRIP_NOT_DRAFT", "Chỉ thao tác được với chuyến ở trạng thái nháp.");

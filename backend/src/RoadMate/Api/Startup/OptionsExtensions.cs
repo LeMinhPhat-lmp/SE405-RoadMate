@@ -1,5 +1,6 @@
 using RoadMate.Application.Abstractions.Storage;
 using RoadMate.Application.Alerts;
+using RoadMate.Application.Chatbot;
 using RoadMate.Application.Groups;
 using RoadMate.Application.Maps;
 using RoadMate.Application.Monitoring;
@@ -27,5 +28,6 @@ public static class OptionsExtensions
     .Configure<WeatherOptions>(configuration.GetSection("Weather"))
     .Configure<StorageOptions>(configuration.GetSection("Storage"))
     .Configure<FirebaseOptions>(configuration.GetSection("Firebase"))
+    .Configure<LlmOptions>(configuration.GetSection("Llm"))
     .Configure<ObservabilityOptions>(configuration.GetSection(ObservabilityOptions.Section));
 }

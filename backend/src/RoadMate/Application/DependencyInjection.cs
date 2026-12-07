@@ -6,6 +6,8 @@ using RoadMate.Application.Accounts.Interfaces;
 using RoadMate.Application.Alerts;
 using RoadMate.Application.Alerts.Implements;
 using RoadMate.Application.Alerts.Interfaces;
+using RoadMate.Application.Chatbot.Implements;
+using RoadMate.Application.Chatbot.Interfaces;
 using RoadMate.Application.Contacts.Implements;
 using RoadMate.Application.Contacts.Interfaces;
 using RoadMate.Application.Groups.Implements;
@@ -48,6 +50,10 @@ public static class DependencyInjection
 
     // Services (scoped: one DbContext per request)
     services.AddScoped<IAuthService, AuthService>();
+    services.AddScoped<IUserProfileService, UserProfileService>();
+    services.AddScoped<IChatbotSessionService, ChatbotSessionService>();
+    services.AddScoped<IChatbotContextBuilder, ChatbotContextBuilder>();
+    services.AddScoped<IChatbotService, ChatbotService>();
     services.AddScoped<IEmergencyContactService, EmergencyContactService>();
     services.AddScoped<IContactTestService, ContactTestService>();
     services.AddScoped<ITripService, TripService>();
