@@ -1,15 +1,12 @@
 using RoadMate.Application.Abstractions.Messaging;
 using RoadMate.Application.Abstractions.Persistence;
 using RoadMate.Domain.Events;
-using RoadMate.Domain.Groups;
 
 namespace RoadMate.Application.Handlers;
 
-/// <summary>A member left or was removed: unassign their shared gear so the leader can reassign it.</summary>
+/// <summary>A member left or was removed: unassign their shared gear in-transaction so the leader can reassign it.</summary>
 public sealed class MemberRemovedUnassignsInventory(
-  ITripInventoryRepository tripInventoryRepository,
-  IGroupRepository groupRepository,
-  IPushNotifier pushNotifier) : IDomainEventHandler<MemberRemovedFromGroup>
+  ITripInventoryRepository tripInventoryRepository) : IDomainEventHandler<MemberRemovedFromGroup>
 {
   public async Task HandleAsync(MemberRemovedFromGroup memberRemovedEvent, CancellationToken cancellationToken)
   {
@@ -29,24 +26,10 @@ public sealed class MemberRemovedUnassignsInventory(
       inventoryItem.UnassignOnMemberRemoved();
     }
 
-    var group = await groupRepository.GetWithMembersAsync(memberRemovedEvent.GroupId, cancellationToken);
-    if (group is not null &&
-        group.Status != GroupStatus.Closed &&
-        group.Members.Count > 0 &&
-        group.LeaderId != memberRemovedEvent.UserId)
-    {
-      await pushNotifier.NotifyUsersAsync(
-        [group.LeaderId],
-        new PushContent(
-          "Đồ dùng chung cần phân công lại",
-          $"Có {assignedItems.Count} vật dụng dùng chung trong nhóm {group.Name} vừa được bỏ phân công.",
-          new Dictionary<string, string>
-          {
-            ["type"] = "inventory_unassigned",
-            ["groupId"] = group.Id.ToString(),
-            ["unassignedCount"] = assignedItems.Count.ToString()
-          }),
-        cancellationToken);
-    }
+    assignedItems[0].RecordUnassignedBatch(
+      memberRemovedEvent.GroupId,
+      memberRemovedEvent.UserId,
+      assignedItems.Count,
+      memberRemovedEvent.OccurredAt);
   }
 }

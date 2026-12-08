@@ -76,6 +76,7 @@ public static class DependencyInjection
     services.AddScoped<IAlertSimulationService, AlertSimulationService>();
     services.AddScoped<IAlertAckService, AlertAckService>();
     services.AddScoped<IDeliveryMessageBuilder, DeliveryMessageBuilder>();
+    services.AddScoped<IOutboxDeliveryService, OutboxDeliveryService>();
     services.AddScoped<IOutboxProcessor, OutboxProcessor>();
     services.AddScoped<IAlertRepeatProcessor, AlertRepeatProcessor>();
     services.AddScoped<IAlertRepeatService, AlertRepeatService>();
@@ -84,11 +85,14 @@ public static class DependencyInjection
     services.AddScoped<IGroupService, GroupService>();
     services.AddScoped<IGroupAccessService, GroupAccessService>();
     services.AddScoped<IGroupChatMediaService, GroupChatMediaService>();
+    services.AddScoped<IGroupCoverMediaService, GroupCoverMediaService>();
+    services.AddScoped<IGroupSettingsService, GroupSettingsService>();
     services.AddScoped<IPublicGroupService, PublicGroupService>();
     services.AddScoped<IGroupJoinRequestService, GroupJoinRequestService>();
     services.AddScoped<IGroupMessageDispatcher, GroupMessageDispatcher>();
     services.AddScoped<IGroupMessageQueryService, GroupMessageQueryService>();
     services.AddScoped<IGroupMessageService, GroupMessageService>();
+    services.AddScoped<IGroupStragglerCheckService, GroupStragglerCheckService>();
     services.AddScoped<IGroupMonitorService, GroupMonitorService>();
     services.AddScoped<IJournalService, JournalService>();
     services.AddScoped<IInventoryService, InventoryService>();
@@ -103,15 +107,18 @@ public static class DependencyInjection
     services.AddScoped<IWeatherWatchService, WeatherWatchService>();
     services.AddScoped<IPushNotifier, PushNotifier>();
 
-    // Domain-event handlers: adding behaviour = adding a class here
+    // Domain-event handlers (in-transaction EF state mutations, pre-commit)
     services.AddScoped<IDomainEventHandler<AlertClosed>, AlertClosedPlansSafeNotice>();
     services.AddScoped<IDomainEventHandler<TripFinished>, TripFinishedClosesAlerts>();
     services.AddScoped<IDomainEventHandler<ExpectedReturnExtended>, ExpectedReturnExtendedClosesLateReturn>();
     services.AddScoped<IDomainEventHandler<LocationReported>, LocationReportedClosesLostSignal>();
-    services.AddScoped<IDomainEventHandler<LocationReported>, LocationReportedUpdatesGroupMember>();
     services.AddScoped<IDomainEventHandler<MemberRemovedFromGroup>, MemberRemovedDetachesTrips>();
     services.AddScoped<IDomainEventHandler<MemberRemovedFromGroup>, MemberRemovedUnassignsInventory>();
-    services.AddScoped<IDomainEventHandler<MemberRemovedFromGroup>, MemberRemovedLeavesGroupChat>();
+
+    // Post-commit domain-event handlers (external side effects & raw SQL after commit succeeds)
+    services.AddScoped<IPostCommitDomainEventHandler<LocationReported>, LocationReportedUpdatesGroupMember>();
+    services.AddScoped<IPostCommitDomainEventHandler<MemberRemovedFromGroup>, MemberRemovedLeavesGroupChat>();
+    services.AddScoped<IPostCommitDomainEventHandler<SharedInventoryUnassigned>, SharedInventoryUnassignedNotifiesLeader>();
     return services;
   }
 }

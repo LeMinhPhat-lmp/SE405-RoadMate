@@ -16,9 +16,27 @@ public class GcsMediaStorage(ServiceAccountCredential serviceAccountCredential, 
 {
   private readonly UrlSigner _urlSigner = UrlSigner.FromCredential(serviceAccountCredential);
   private const string SizeRangeHeader = "x-goog-content-length-range";
+  private static readonly Error InvalidMediaPath = Error.Validation("INVALID_MEDIA_PATH", "Đường dẫn media không hợp lệ.");
+
+  public static bool IsValidObjectPath(string? objectPath)
+  {
+    if (string.IsNullOrWhiteSpace(objectPath)) return false;
+    if (objectPath.StartsWith('/') || objectPath.EndsWith('/')) return false;
+    if (objectPath.Contains("//", StringComparison.Ordinal) ||
+        objectPath.Contains("..", StringComparison.Ordinal) ||
+        objectPath.Contains('\\', StringComparison.Ordinal))
+      return false;
+    foreach (var ch in objectPath)
+    {
+      if (char.IsControl(ch) || char.IsWhiteSpace(ch)) return false;
+    }
+    return objectPath.StartsWith("users/", StringComparison.Ordinal) ||
+           objectPath.StartsWith("groups/", StringComparison.Ordinal);
+  }
 
   public Result<SignedUpload> CreateUploadUrl(string objectPath, string contentType, long maximumBytes)
   {
+    if (!IsValidObjectPath(objectPath)) return InvalidMediaPath;
     var settings = storageOptions.Value;
     var validityDuration = TimeSpan.FromMinutes(Math.Clamp(settings.UploadUrlMinutes, 1, 60));
     var uploadHeaders = new Dictionary<string, string> { ["Content-Type"] = contentType };
@@ -50,6 +68,7 @@ public class GcsMediaStorage(ServiceAccountCredential serviceAccountCredential, 
 
   public Result<SignedUrl> CreateDownloadUrl(string objectPath)
   {
+    if (!IsValidObjectPath(objectPath)) return InvalidMediaPath;
     var settings = storageOptions.Value;
     var validityDuration = TimeSpan.FromMinutes(Math.Clamp(settings.DownloadUrlMinutes, 1, 24 * 60));
     try
@@ -67,6 +86,7 @@ public class GcsMediaStorage(ServiceAccountCredential serviceAccountCredential, 
 
   public async Task<Result<StoredObject>> GetObjectAsync(string objectPath, CancellationToken cancellationToken)
   {
+    if (!IsValidObjectPath(objectPath)) return InvalidMediaPath;
     try
     {
       var storageObject = await storageClient.GetObjectAsync(storageOptions.Value.Bucket, objectPath, cancellationToken: cancellationToken);

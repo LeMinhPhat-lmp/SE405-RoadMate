@@ -17,4 +17,7 @@ public class GroupRepository(AppDbContext dbContext, ICurrentUser currentUser, T
 
   public async Task<IReadOnlyList<Group>> ListRidingAsync(CancellationToken cancellationToken = default) =>
     await Set.Include(group => group.Members).ThenInclude(groupMember => groupMember.User).AsSplitQuery().Where(group => group.Status == GroupStatus.Riding).ToListAsync(cancellationToken);
+
+  public async Task<IReadOnlyList<Guid>> ListRidingIdsAsync(CancellationToken cancellationToken = default) =>
+    await Set.AsNoTracking().Where(group => group.Status == GroupStatus.Riding).Select(group => group.Id).ToListAsync(cancellationToken);
 }

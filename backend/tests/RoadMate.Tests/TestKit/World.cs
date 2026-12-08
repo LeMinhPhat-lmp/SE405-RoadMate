@@ -152,21 +152,19 @@ public sealed partial class World
 
   private sealed class FakeUow(World w, IServiceProvider sp) : IUnitOfWork
   {
+    private readonly List<IDomainEvent> _deferredPostCommit = [];
+    private int _transactionDepth;
+
     public async Task<int> SaveChangesAsync(CancellationToken ct = default)
     {
-      if (w.OnBeforeSave is { } beforeSave) { w.OnBeforeSave = null; beforeSave(); }
-      if (w.ThrowUniqueOnNextSave) { w.ThrowUniqueOnNextSave = false; throw new UniqueViolationException("test"); }
-      if (w.PendingMessages.Count > 0)
-      {
-        w.Messages.AddRange(w.PendingMessages);
-        w.PendingMessages.Clear();
-      }
+      var dispatched = new List<IDomainEvent>();
       for (var round = 0; round < 5; round++)
       {
         var pending = w.AllEntities().Where(e => e.DomainEvents.Count > 0).ToList();
         if (pending.Count == 0) break;
         var events = pending.SelectMany(e => e.DomainEvents).ToList();
         foreach (var e in pending) e.ClearDomainEvents();
+        dispatched.AddRange(events);
         foreach (var ev in events)
         {
           var handlerType = typeof(IDomainEventHandler<>).MakeGenericType(ev.GetType());
@@ -174,11 +172,59 @@ public sealed partial class World
             await (Task)handlerType.GetMethod("HandleAsync")!.Invoke(h, [ev, ct])!;
         }
       }
+      if (w.OnBeforeSave is { } beforeSave) { w.OnBeforeSave = null; beforeSave(); }
+      if (w.ThrowUniqueOnNextSave) { w.ThrowUniqueOnNextSave = false; throw new UniqueViolationException("test"); }
+      if (w.PendingMessages.Count > 0)
+      {
+        w.Messages.AddRange(w.PendingMessages);
+        w.PendingMessages.Clear();
+      }
       w.SaveCount++;
+      if (dispatched.Count > 0)
+      {
+        if (_transactionDepth > 0) _deferredPostCommit.AddRange(dispatched);
+        else await DispatchPostCommitAsync(dispatched, ct);
+      }
       return 1;
     }
-    public Task ExecuteInTransactionAsync(Func<CancellationToken, Task> action, CancellationToken ct = default) => action(ct);
-    public void DiscardChanges() => w.PendingMessages.Clear();
+
+    public async Task ExecuteInTransactionAsync(Func<CancellationToken, Task> action, CancellationToken ct = default)
+    {
+      _transactionDepth++;
+      try
+      {
+        await action(ct);
+        _transactionDepth--;
+        if (_transactionDepth == 0 && _deferredPostCommit.Count > 0)
+        {
+          var committed = _deferredPostCommit.ToList();
+          _deferredPostCommit.Clear();
+          await DispatchPostCommitAsync(committed, ct);
+        }
+      }
+      catch
+      {
+        _transactionDepth = Math.Max(0, _transactionDepth - 1);
+        if (_transactionDepth == 0) _deferredPostCommit.Clear();
+        throw;
+      }
+    }
+
+    public void DiscardChanges()
+    {
+      _deferredPostCommit.Clear();
+      w.PendingMessages.Clear();
+    }
+
+    private async Task DispatchPostCommitAsync(IEnumerable<IDomainEvent> events, CancellationToken ct)
+    {
+      foreach (var ev in events)
+      {
+        var handlerType = typeof(IPostCommitDomainEventHandler<>).MakeGenericType(ev.GetType());
+        foreach (var h in sp.GetServices(handlerType))
+          await (Task)handlerType.GetMethod(nameof(IPostCommitDomainEventHandler<IDomainEvent>.HandleAfterCommitAsync))!.Invoke(h, [ev, ct])!;
+      }
+    }
   }
 
   private static List<T> Slice<T>(IEnumerable<T> source, int? skip, int? take) where T : Entity
@@ -349,12 +395,20 @@ public sealed partial class World
     public void Remove(NotificationDelivery entity) => w.Deliveries.Remove(entity);
     public void RemoveRange(IEnumerable<NotificationDelivery> entities) { foreach (var e in entities.ToList()) w.Deliveries.Remove(e); }
     public Task<bool> ExistsAsync(Guid alert, NotificationKind kind, int seq, CancellationToken ct = default) => Task.FromResult(w.Deliveries.Any(d => d.AlertId == alert && d.Kind == kind && d.Sequence == seq));
-    public Task<IReadOnlyList<NotificationDelivery>> ClaimDueAsync(string worker, DateTimeOffset now, TimeSpan lease, int take, CancellationToken ct = default)
+    public Task<IReadOnlyList<Guid>> ClaimDueAsync(string worker, DateTimeOffset now, TimeSpan lease, int take, int maxAttempts, CancellationToken ct = default)
     {
-      var claimed = new List<NotificationDelivery>();
-      foreach (var d in w.Deliveries.Where(d => (d.Status == DeliveryStatus.Queued && d.NextAttemptAt <= now) || (d.Status == DeliveryStatus.Processing && d.LockedUntil < now)).Take(take))
-        if (d.Claim(worker, now, lease).IsSuccess) claimed.Add(d);
-      return Task.FromResult<IReadOnlyList<NotificationDelivery>>(claimed);
+      foreach (var expired in w.Deliveries.Where(d => d.Status == DeliveryStatus.Processing && d.LockedUntil < now && d.Attempts >= maxAttempts))
+        expired.FailExpiredLease("Đã vượt quá số lần thử lại sau khi hết hạn khoá.");
+
+      var claimed = new List<Guid>();
+      foreach (var d in w.Deliveries
+        .Where(d => ((d.Status == DeliveryStatus.Queued && d.NextAttemptAt <= now) || (d.Status == DeliveryStatus.Processing && d.LockedUntil < now)) && d.Attempts < maxAttempts)
+        .OrderBy(d => d.NextAttemptAt)
+        .Take(take))
+      {
+        if (d.Claim(worker, now, lease, maxAttempts).IsSuccess) claimed.Add(d.Id);
+      }
+      return Task.FromResult<IReadOnlyList<Guid>>(claimed);
     }
     public Task<DeliveryContext?> LoadContextAsync(NotificationDelivery d, CancellationToken ct = default)
     {
@@ -428,6 +482,7 @@ public sealed partial class World
     public Task<Group?> GetByCodeAsync(string code, CancellationToken ct = default) => Task.FromResult(Active.FirstOrDefault(g => g.Code == code));
     public Task<bool> CodeExistsAsync(string code, CancellationToken ct = default) => Task.FromResult(Active.Any(g => g.Code == code));
     public Task<IReadOnlyList<Group>> ListRidingAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Group>>(Active.Where(g => g.Status == GroupStatus.Riding).ToList());
+    public Task<IReadOnlyList<Guid>> ListRidingIdsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Guid>>(Active.Where(g => g.Status == GroupStatus.Riding).Select(g => g.Id).ToList());
   }
 
   private sealed class FakeGroupLoc(World w) : IGroupMemberLocationWriter
@@ -523,7 +578,7 @@ public sealed partial class World
       var rows = groupQuery.OrderByDescending(g => g.CreatedAt).ThenByDescending(g => g.Id).Take(limit + 1).ToList();
       var page = CursorPagination.ToPage(rows, limit, g => new CursorPosition(g.CreatedAt, g.Id));
       return Task.FromResult(new CursorPage<PublicGroupSummaryDto>(
-        page.Items.Select(g => HydrateLeader(g).ToPublicSummaryDto(ResolveUrl(g.CoverMediaPath))).ToList(),
+        page.Items.Select(g => HydrateLeader(g).ToPublicSummaryDto(ResolveUrl(g.Id, g.CoverMediaPath))).ToList(),
         page.NextCursor,
         page.HasMore));
     }
@@ -546,7 +601,7 @@ public sealed partial class World
         pendingRequestId = w.JoinRequests.FirstOrDefault(r => r.GroupId == groupId && r.ApplicantId == viewerUserId && r.Status == JoinRequestStatus.Pending)?.Id;
         callerJoinStatus = pendingRequestId.HasValue ? "pending" : "none";
       }
-      return Task.FromResult<PublicGroupDetailDto?>(group.ToPublicDetailDto(plannedTrip, ResolveUrl(group.CoverMediaPath), callerJoinStatus, pendingRequestId));
+      return Task.FromResult<PublicGroupDetailDto?>(group.ToPublicDetailDto(plannedTrip, ResolveUrl(group.Id, group.CoverMediaPath), callerJoinStatus, pendingRequestId));
     }
 
     private Group HydrateLeader(Group group)
@@ -555,10 +610,10 @@ public sealed partial class World
       return group;
     }
 
-    private string? ResolveUrl(string? mediaPath)
+    private string? ResolveUrl(Guid groupId, string? mediaPath)
     {
-      if (string.IsNullOrWhiteSpace(mediaPath)) return null;
-      var signed = w.Storage.CreateDownloadUrl(mediaPath);
+      if (!GroupMediaPaths.IsValidCoverPath(groupId, mediaPath)) return null;
+      var signed = w.Storage.CreateDownloadUrl(mediaPath!);
       return signed.IsSuccess ? signed.Value.Url : null;
     }
   }

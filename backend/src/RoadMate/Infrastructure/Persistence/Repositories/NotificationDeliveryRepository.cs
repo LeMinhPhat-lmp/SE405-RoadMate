@@ -10,20 +10,30 @@ public class NotificationDeliveryRepository(AppDbContext dbContext) : Repository
     Set.AnyAsync(delivery => delivery.AlertId == alertId && delivery.Kind == notificationKind && delivery.Sequence == sequence, cancellationToken);
 
   /// <summary>
-  /// Same transition as <c>NotificationDelivery.Claim</c>, done atomically in SQL with FOR UPDATE SKIP LOCKED so several workers never take the same row.
-  /// A row left in Processing by a crashed worker becomes claimable again once its lease expired.
+  /// Sweeps expired Processing rows that already reached <paramref name="maxAttempts"/> to Failed, then atomically claims due rows
+  /// with FOR UPDATE SKIP LOCKED so several workers never take the same row. Returns IDs only so each row runs in its own DI scope.
   /// </summary>
-  public async Task<IReadOnlyList<NotificationDelivery>> ClaimDueAsync(string workerId, DateTimeOffset currentTime, TimeSpan leaseDuration, int batchSize, CancellationToken cancellationToken = default)
+  public async Task<IReadOnlyList<Guid>> ClaimDueAsync(string workerId, DateTimeOffset currentTime, TimeSpan leaseDuration, int batchSize, int maxAttempts, CancellationToken cancellationToken = default)
   {
-    var claimedDeliveryIds = await Db.Database.SqlQuery<Guid>($"""
-      UPDATE "NotificationDeliveries" SET "Status"='processing', "Attempts"="Attempts"+1, "LockedBy"={workerId}, "LockedUntil"={(currentTime + leaseDuration).UtcDateTime}
+    var nowUtc = currentTime.UtcDateTime;
+    var lockedUntilUtc = (currentTime + leaseDuration).UtcDateTime;
+    const string exhaustedError = "Đã vượt quá số lần thử lại sau khi hết hạn khoá.";
+
+    await Db.Database.ExecuteSqlInterpolatedAsync($"""
+      UPDATE "NotificationDeliveries"
+      SET "Status"='failed', "LockedBy"=NULL, "LockedUntil"=NULL, "Error"=COALESCE("Error", {exhaustedError})
+      WHERE "Status"='processing' AND "LockedUntil" < {nowUtc} AND "Attempts" >= {maxAttempts}
+      """, cancellationToken);
+
+    return await Db.Database.SqlQuery<Guid>($"""
+      UPDATE "NotificationDeliveries" SET "Status"='processing', "Attempts"="Attempts"+1, "LockedBy"={workerId}, "LockedUntil"={lockedUntilUtc}
       WHERE "Id" IN (
         SELECT "Id" FROM "NotificationDeliveries"
-        WHERE ("Status"='queued' AND "NextAttemptAt" <= {currentTime.UtcDateTime}) OR ("Status"='processing' AND "LockedUntil" < {currentTime.UtcDateTime})
+        WHERE (("Status"='queued' AND "NextAttemptAt" <= {nowUtc}) OR ("Status"='processing' AND "LockedUntil" < {nowUtc}))
+          AND "Attempts" < {maxAttempts}
         ORDER BY "NextAttemptAt" LIMIT {batchSize} FOR UPDATE SKIP LOCKED)
       RETURNING "Id" AS "Value"
       """).ToListAsync(cancellationToken);
-    return claimedDeliveryIds.Count == 0 ? [] : await Set.Where(delivery => claimedDeliveryIds.Contains(delivery.Id)).ToListAsync(cancellationToken);
   }
 
   public async Task<DeliveryContext?> LoadContextAsync(NotificationDelivery delivery, CancellationToken cancellationToken = default)

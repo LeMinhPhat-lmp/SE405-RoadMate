@@ -1,0 +1,25 @@
+# Environment and secret files
+.env
+.env.*
+src/RoadMate/secrets/
+**/secrets/
+*.pem
+*.key
+
+# Build outputs
+**/bin/
+**/obj/
+out/
+
+# Runtime logs and local artifacts
+logs/
+**/logs/
+
+# VCS and IDE metadata
+.git/
+.gitignore
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo

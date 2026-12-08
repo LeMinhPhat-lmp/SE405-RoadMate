@@ -2,63 +2,60 @@ using Microsoft.Extensions.Options;
 using RoadMate.Application.Abstractions.Messaging;
 using RoadMate.Application.Abstractions.Persistence;
 using RoadMate.Application.Alerts.Interfaces;
-using RoadMate.Domain.Alerts;
 
 namespace RoadMate.Application.Alerts.Implements;
 
 /// <summary>
-/// At-least-once delivery with per-row retry (15 s / 30 s / 60 s, then Failed). A crash mid-send leaves the row Processing;
-/// after the lease it is re-claimed. Rows of closed alerts are abandoned instead of sent (except the "safe" notice itself).
+/// At-least-once delivery with per-row retry (15 s / 30 s / 60 s, then Failed). Claims IDs atomically and processes each
+/// delivery in its OWN scope so an unexpected error on one row never detaches or poisons the rest of the batch.
 /// </summary>
-public class OutboxProcessor(INotificationDeliveryRepository notificationDeliveryRepository, IEnumerable<INotificationChannel> notificationChannels, IDeliveryMessageBuilder deliveryMessageBuilder,
-  IUnitOfWork unitOfWork, IOptions<AlertOptions> alertOptions, TimeProvider timeProvider, ILogger<OutboxProcessor> logger) : IOutboxProcessor
+public class OutboxProcessor(
+  INotificationDeliveryRepository notificationDeliveryRepository,
+  IIsolatedExecutor isolatedExecutor,
+  IOptions<AlertOptions> alertOptions,
+  TimeProvider timeProvider,
+  ILogger<OutboxProcessor> logger) : IOutboxProcessor
 {
   public async Task<int> ProcessBatchAsync(string workerId, CancellationToken cancellationToken)
   {
     var settings = alertOptions.Value;
-    var claimedDeliveries = await notificationDeliveryRepository.ClaimDueAsync(workerId, timeProvider.GetUtcNow(), TimeSpan.FromSeconds(settings.DeliveryLeaseSeconds), settings.DeliveryBatchSize, cancellationToken);
-    foreach (var delivery in claimedDeliveries)
+    var claimedDeliveryIds = await notificationDeliveryRepository.ClaimDueAsync(
+      workerId,
+      timeProvider.GetUtcNow(),
+      TimeSpan.FromSeconds(settings.DeliveryLeaseSeconds),
+      settings.DeliveryBatchSize,
+      settings.DeliveryMaxAttempts,
+      cancellationToken);
+
+    foreach (var deliveryId in claimedDeliveryIds)
     {
-      try { await HandleAsync(delivery, settings.Retry, cancellationToken); }
-      catch (Exception exception) when (exception is not OperationCanceledException)
+      try
       {
-        logger.LogError(exception, "Gửi thông báo {DeliveryId} lỗi không mong đợi", delivery.Id);
-        unitOfWork.DiscardChanges();
-        await MarkFailedAfterErrorAsync(delivery.Id, exception.Message, settings.Retry, cancellationToken);
+        await isolatedExecutor.RunAsync<IOutboxDeliveryService>(
+          deliveryService => deliveryService.ProcessOneAsync(deliveryId, cancellationToken),
+          cancellationToken);
+      }
+      catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+      {
+        logger.LogError(exception, "Gửi thông báo {DeliveryId} lỗi không mong đợi", deliveryId);
+        await TryMarkFailedAfterErrorAsync(deliveryId, exception.Message, cancellationToken);
       }
     }
-    return claimedDeliveries.Count;
+
+    return claimedDeliveryIds.Count;
   }
 
-  private async Task HandleAsync(NotificationDelivery delivery, DeliveryRetryPolicy retryPolicy, CancellationToken cancellationToken)
+  private async Task TryMarkFailedAfterErrorAsync(Guid deliveryId, string errorMessage, CancellationToken cancellationToken)
   {
-    var currentTime = timeProvider.GetUtcNow();
-    var deliveryContext = await notificationDeliveryRepository.LoadContextAsync(delivery, cancellationToken);
-    if (deliveryContext is null || (delivery.Kind != NotificationKind.Closed && !deliveryContext.Alert.IsOpen))
+    try
     {
-      delivery.Abandon(deliveryContext is null ? "context-missing" : "alert-closed", currentTime);
-      await unitOfWork.SaveChangesAsync(cancellationToken);
-      return;
+      await isolatedExecutor.RunAsync<IOutboxDeliveryService>(
+        deliveryService => deliveryService.MarkFailedAfterErrorAsync(deliveryId, errorMessage, cancellationToken),
+        cancellationToken);
     }
-
-    var notificationMessage = await deliveryMessageBuilder.BuildAsync(delivery, deliveryContext, cancellationToken);
-    var notificationChannel = notificationChannels.FirstOrDefault(channel => channel.Channel == delivery.Channel);
-    if (notificationMessage is null || notificationChannel is null) { delivery.Abandon("no-recipient", currentTime); await unitOfWork.SaveChangesAsync(cancellationToken); return; }
-
-    var sendResult = await notificationChannel.SendAsync(notificationMessage, cancellationToken);
-    if (sendResult.IsSuccess)
+    catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
     {
-      delivery.MarkSent(sendResult.Value, timeProvider.GetUtcNow());
-      if (delivery.Kind != NotificationKind.Closed) deliveryContext.Alert.MarkDelivered(timeProvider.GetUtcNow());
+      logger.LogWarning(exception, "Không ghi nhận được lỗi cho lượt gửi {DeliveryId}, sẽ xử lý khi hết hạn khoá", deliveryId);
     }
-    else delivery.MarkFailed(sendResult.Error.Message, timeProvider.GetUtcNow(), retryPolicy);
-    await unitOfWork.SaveChangesAsync(cancellationToken);
-  }
-
-  private async Task MarkFailedAfterErrorAsync(Guid deliveryId, string errorMessage, DeliveryRetryPolicy retryPolicy, CancellationToken cancellationToken)
-  {
-    // After DiscardChanges the lease is still in the database; the row will be re-claimed when it expires, so recording is best-effort.
-    logger.LogWarning("Lượt gửi {DeliveryId} sẽ được thử lại khi hết hạn khoá: {Error}", deliveryId, errorMessage);
-    await Task.CompletedTask;
   }
 }

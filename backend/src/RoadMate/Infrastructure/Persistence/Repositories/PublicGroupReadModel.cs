@@ -29,7 +29,7 @@ public sealed class PublicGroupReadModel(AppDbContext dbContext, IMediaStorage m
 
       var groupPage = CursorPagination.ToPage(pagedGroups, limit, group => new CursorPosition(group.CreatedAt, group.Id));
       return new CursorPage<PublicGroupSummaryDto>(
-        groupPage.Items.Select(group => group.ToPublicSummaryDto(ResolveSignedUrl(group.CoverMediaPath))).ToList(),
+        groupPage.Items.Select(group => group.ToPublicSummaryDto(ResolveSignedUrl(group.Id, group.CoverMediaPath))).ToList(),
         groupPage.NextCursor,
         groupPage.HasMore);
     }
@@ -65,7 +65,7 @@ public sealed class PublicGroupReadModel(AppDbContext dbContext, IMediaStorage m
 
     var radiusPage = CursorPagination.ToPage(matchedGroups, limit, group => new CursorPosition(group.CreatedAt, group.Id));
     return new CursorPage<PublicGroupSummaryDto>(
-      radiusPage.Items.Select(group => group.ToPublicSummaryDto(ResolveSignedUrl(group.CoverMediaPath))).ToList(),
+      radiusPage.Items.Select(group => group.ToPublicSummaryDto(ResolveSignedUrl(group.Id, group.CoverMediaPath))).ToList(),
       radiusPage.NextCursor,
       radiusPage.HasMore);
   }
@@ -107,7 +107,7 @@ public sealed class PublicGroupReadModel(AppDbContext dbContext, IMediaStorage m
       callerJoinStatus = callerPendingRequestId.HasValue ? "pending" : "none";
     }
 
-    return group.ToPublicDetailDto(plannedTrip, ResolveSignedUrl(group.CoverMediaPath), callerJoinStatus, callerPendingRequestId);
+    return group.ToPublicDetailDto(plannedTrip, ResolveSignedUrl(group.Id, group.CoverMediaPath), callerJoinStatus, callerPendingRequestId);
   }
 
   private IQueryable<Group> BuildBaseQuery(PublicGroupQuery query)
@@ -205,10 +205,10 @@ public sealed class PublicGroupReadModel(AppDbContext dbContext, IMediaStorage m
     return Geo.HaversineMeters(nearLatitude, nearLongitude, anchorLatitude.Value, anchorLongitude.Value) <= radiusMeters;
   }
 
-  private string? ResolveSignedUrl(string? mediaPath)
+  private string? ResolveSignedUrl(Guid groupId, string? mediaPath)
   {
-    if (string.IsNullOrWhiteSpace(mediaPath)) return null;
-    var signedUrlResult = mediaStorage.CreateDownloadUrl(mediaPath);
+    if (!GroupMediaPaths.IsValidCoverPath(groupId, mediaPath)) return null;
+    var signedUrlResult = mediaStorage.CreateDownloadUrl(mediaPath!);
     return signedUrlResult.IsSuccess ? signedUrlResult.Value.Url : null;
   }
 }

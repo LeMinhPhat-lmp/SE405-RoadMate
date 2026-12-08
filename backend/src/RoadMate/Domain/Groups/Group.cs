@@ -203,6 +203,7 @@ public sealed class Group : FullAuditedEntity, IAggregateRoot
     if (trimmedDescription is { Length: > MaxDescriptionLength }) return GroupErrors.DescriptionTooLong;
     var trimmedCoverPath = NormalizeOptional(settingsUpdate.CoverMediaPath);
     if (trimmedCoverPath is { Length: > MaxCoverMediaPathLength }) return GroupErrors.CoverMediaPathTooLong;
+    if (trimmedCoverPath is not null && !GroupMediaPaths.IsValidCoverPath(Id, trimmedCoverPath)) return GroupErrors.InvalidCoverMediaPath;
     var trimmedOriginName = NormalizeOptional(settingsUpdate.OriginName);
     if (trimmedOriginName is { Length: > MaxPlaceNameLength }) return GroupErrors.PlaceNameTooLong;
     var trimmedDestName = NormalizeOptional(settingsUpdate.DestName);

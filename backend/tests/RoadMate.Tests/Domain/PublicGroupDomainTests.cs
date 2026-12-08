@@ -25,6 +25,7 @@ public class PublicGroupDomainTests
   {
     var group = Make.Group();
     var plannedTripId = Guid.NewGuid();
+    var validCoverPath = GroupMediaPaths.BuildCoverPath(group.Id, ".jpg");
     var normalizedTags = GroupTags.Normalize([" Mountain ", "CAMPING", "mountain", "Weekend"]).ThrowIfFailed().Value;
 
     var updateResult = group.UpdateSettings(
@@ -32,7 +33,7 @@ public class PublicGroupDomainTests
       new GroupSettingsUpdate(
         Visibility: GroupVisibility.Public,
         Description: "  Cung đường Đà Lạt cuối tuần  ",
-        CoverMediaPath: "groups/cover.jpg",
+        CoverMediaPath: validCoverPath,
         OriginName: "TP.HCM",
         OriginLatitude: 10.7769,
         OriginLongitude: 106.7009,
@@ -51,7 +52,7 @@ public class PublicGroupDomainTests
     updateResult.ThrowIfFailed();
     Assert.Equal(GroupVisibility.Public, group.Visibility);
     Assert.Equal("Cung đường Đà Lạt cuối tuần", group.Description);
-    Assert.Equal("groups/cover.jpg", group.CoverMediaPath);
+    Assert.Equal(validCoverPath, group.CoverMediaPath);
     Assert.Equal("TP.HCM", group.OriginName);
     Assert.Equal(10.7769, group.OriginLat);
     Assert.Equal(106.7009, group.OriginLng);

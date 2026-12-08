@@ -70,8 +70,15 @@ public sealed class NotificationDelivery : Entity
     return Result.Success();
   }
 
-  public Result Claim(string workerId, DateTimeOffset currentTime, TimeSpan leaseDuration)
+  public Result Claim(string workerId, DateTimeOffset currentTime, TimeSpan leaseDuration) =>
+    Claim(workerId, currentTime, leaseDuration, maxAttempts: null);
+
+  public Result Claim(string workerId, DateTimeOffset currentTime, TimeSpan leaseDuration, int? maxAttempts)
   {
+    if (maxAttempts is { } limit && Attempts >= limit)
+    {
+      return Errors.DeliveryInvalidState;
+    }
     bool isEligible = (Status == DeliveryStatus.Queued && NextAttemptAt <= currentTime)
                  || (Status == DeliveryStatus.Processing && LockedUntil.HasValue && LockedUntil.Value < currentTime);
     if (!isEligible)
@@ -82,6 +89,22 @@ public sealed class NotificationDelivery : Entity
     Attempts++;
     LockedBy = workerId;
     LockedUntil = currentTime + leaseDuration;
+    return Result.Success();
+  }
+
+  public Result FailExpiredLease(string errorMessage)
+  {
+    if (Status != DeliveryStatus.Processing)
+    {
+      return Errors.DeliveryInvalidState;
+    }
+    Status = DeliveryStatus.Failed;
+    LockedBy = null;
+    LockedUntil = null;
+    if (string.IsNullOrWhiteSpace(Error))
+    {
+      Error = errorMessage.Length > 500 ? errorMessage.Substring(0, 500) : errorMessage;
+    }
     return Result.Success();
   }
 

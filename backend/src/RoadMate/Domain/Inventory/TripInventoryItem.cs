@@ -1,5 +1,6 @@
 using RoadMate.Domain.Abstractions;
 using RoadMate.Domain.Common;
+using RoadMate.Domain.Events;
 using RoadMate.Domain.Groups;
 using RoadMate.Domain.Trips;
 using RoadMate.Domain.Users;
@@ -178,6 +179,9 @@ public sealed class TripInventoryItem : FullAuditedEntity, IAggregateRoot
     AssignedToUserId = null;
     Status = InventoryItemStatus.Needed;
   }
+
+  public void RecordUnassignedBatch(Guid groupId, Guid removedUserId, int unassignedCount, DateTimeOffset occurredAt) =>
+    AddEvent(new SharedInventoryUnassigned(groupId, removedUserId, unassignedCount, occurredAt));
 
   private static Result<TripInventoryItem> CreateValidated(
     InventoryScope scope,
