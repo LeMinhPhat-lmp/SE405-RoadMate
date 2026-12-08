@@ -46,12 +46,13 @@ class RoadMateApi {
     );
   }
 
-  Future<Map<String, String>> _headers() async {
-    _prefs ??= await SharedPreferences.getInstance();
+  Future<Map<String, String>> _headers({bool includeCredentials = true}) async {
     final headers = {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
     };
+    if (!includeCredentials) return headers;
+    _prefs ??= await SharedPreferences.getInstance();
     if (FirebaseBridge.available) {
       final token = await FirebaseAuth.instance.currentUser?.getIdToken();
       if (token != null) headers['Authorization'] = 'Bearer $token';
@@ -61,10 +62,15 @@ class RoadMateApi {
     return headers;
   }
 
-  Future<dynamic> _request(String method, String path, {Object? body}) async {
+  Future<dynamic> _request(
+    String method,
+    String path, {
+    Object? body,
+    bool anonymous = false,
+  }) async {
     final uri = _uri(path);
     final request = http.Request(method, uri);
-    request.headers.addAll(await _headers());
+    request.headers.addAll(await _headers(includeCredentials: !anonymous));
     if (body != null) request.body = jsonEncode(body);
     final http.StreamedResponse response;
     try {
@@ -602,4 +608,21 @@ class RoadMateApi {
 
   Future<Map<String, dynamic>> createTrackingLink(String tripId) async =>
       _map(await _request('POST', '/trips/$tripId/tracking-link'));
+
+  Future<Map<String, dynamic>> getPublicTracking(String token) async => _map(
+    await _request(
+      'GET',
+      '/public/track/${Uri.encodeComponent(token)}',
+      anonymous: true,
+    ),
+  );
+
+  Future<Map<String, dynamic>> getPublicTrackingRoute(String token) async =>
+      _map(
+        await _request(
+          'GET',
+          '/public/track/${Uri.encodeComponent(token)}/route',
+          anonymous: true,
+        ),
+      );
 }

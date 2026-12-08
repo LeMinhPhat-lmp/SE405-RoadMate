@@ -41,6 +41,7 @@ part 'features/trips/place_search_page.dart';
 part 'features/trips/trip_safety_page.dart';
 part 'features/home/home_page.dart';
 part 'features/trips/trips_page.dart';
+part 'features/trips/shared_trip_page.dart';
 part 'features/navigation/navigation_page.dart';
 part 'features/safety/crash_alert_page.dart';
 part 'features/safety/alert_active_page.dart';
