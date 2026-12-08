@@ -172,7 +172,7 @@ class _ShellState extends State<Shell> {
   Future<void> _restore() async {
     await runtime.restore();
     // An emergency alert survived an app restart: show it again.
-    if (runtime.alerts.active) {
+    if (runtime.alerts.active && runtime.alerts.type != 'offroute') {
       unawaited(
         roadMateNavigatorKey.currentState?.push(AlertActivePage.route(runtime)),
       );
@@ -202,6 +202,19 @@ class _ShellState extends State<Shell> {
             content: Text('Hết giờ nghỉ chân – tiếp tục hành trình nhé!'),
           ),
         );
+      case SafetyEventType.offRoute:
+        final context = navigator.context;
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(
+              event.isOffRoute == true
+                  ? 'Bạn đang lệch tuyến. Hãy kiểm tra bản đồ.'
+                  : 'Đã trở lại tuyến dự kiến.',
+            ),
+          ),
+        );
+      case SafetyEventType.lowBattery:
+        unawaited(navigator.push(AlertActivePage.route(runtime)));
     }
   }
 

@@ -37,6 +37,10 @@ class _AlertActivePageState extends State<AlertActivePage> {
   }
 
   Future<void> _resolve() async {
+    if (alerts.type == 'offroute') {
+      Navigator.pop(context);
+      return;
+    }
     setState(() => resolving = true);
     await alerts.resolve();
     if (mounted) Navigator.pop(context);
@@ -87,6 +91,7 @@ class _AlertActivePageState extends State<AlertActivePage> {
       }
       final me = widget.runtime.profile.me;
       final recipients = widget.runtime.recipients;
+      final isOffRoute = alerts.type == 'offroute';
       final next = alerts.nextUpdateAt;
       final untilNext = next == null
           ? Duration.zero
@@ -98,7 +103,9 @@ class _AlertActivePageState extends State<AlertActivePage> {
             padding: EdgeInsets.zero,
             children: [
               Container(
-                color: RoadMateColors.danger,
+                color: isOffRoute
+                    ? RoadMateColors.amber
+                    : RoadMateColors.danger,
                 padding: EdgeInsets.fromLTRB(
                   20,
                   MediaQuery.paddingOf(context).top + 12,
@@ -110,41 +117,67 @@ class _AlertActivePageState extends State<AlertActivePage> {
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.emergency, color: Colors.white),
+                        Icon(
+                          isOffRoute ? Icons.route : Icons.emergency,
+                          color: isOffRoute ? RoadMateColors.ink : Colors.white,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Cảnh báo khẩn cấp đang hoạt động · ${alertTypeLabel(alerts.type)}',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                            ),
+                            isOffRoute
+                                ? 'Cảnh báo lộ trình · ${alertTypeLabel(alerts.type)}'
+                                : 'Cảnh báo khẩn cấp đang hoạt động · ${alertTypeLabel(alerts.type)}',
+                            style: const TextStyle(fontWeight: FontWeight.w700)
+                                .copyWith(
+                                  color: isOffRoute
+                                      ? RoadMateColors.ink
+                                      : Colors.white,
+                                ),
                           ),
                         ),
                         IconButton(
                           tooltip: 'Thu nhỏ',
                           onPressed: () => Navigator.pop(context),
-                          icon: const Icon(Icons.close, color: Colors.white),
+                          icon: Icon(
+                            Icons.close,
+                            color: isOffRoute
+                                ? RoadMateColors.ink
+                                : Colors.white,
+                          ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 12),
                     Text(
                       alerts.queued
-                          ? 'Chưa gửi được – đang thử lại'
+                          ? isOffRoute
+                                ? 'Cảnh báo sẽ đồng bộ khi có mạng'
+                                : 'Chưa gửi được – đang thử lại'
+                          : isOffRoute
+                          ? 'Đang lệch lộ trình'
                           : 'Đã gửi vị trí cho người thân',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 24,
-                        fontWeight: FontWeight.w900,
-                      ),
+                      style:
+                          const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w900,
+                          ).copyWith(
+                            color: isOffRoute
+                                ? RoadMateColors.ink
+                                : Colors.white,
+                          ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       alerts.queued
-                          ? 'Không có mạng. Hãy gửi SMS thủ công bên dưới.'
+                          ? isOffRoute
+                                ? 'Chỉ hiển thị trên thiết bị; sẽ đóng khi bạn quay lại tuyến.'
+                                : 'Không có mạng. Hãy gửi SMS thủ công bên dưới.'
+                          : isOffRoute
+                          ? 'Chỉ cảnh báo bạn; tự đóng sau khi quay lại trong 50 m.'
                           : 'Tự cập nhật vị trí mỗi 2 phút · lần kế sau ${formatCountdown(untilNext)}',
-                      style: const TextStyle(color: Colors.white),
+                      style: TextStyle(
+                        color: isOffRoute ? RoadMateColors.ink : Colors.white,
+                      ),
                     ),
                   ],
                 ),
@@ -154,33 +187,44 @@ class _AlertActivePageState extends State<AlertActivePage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Card(
-                      child: Column(
-                        children: [
-                          if (recipients.isEmpty)
-                            const ListTile(
-                              leading: Icon(Icons.warning_amber),
-                              title: Text('Chưa có liên hệ khẩn cấp'),
-                              subtitle: Text('Hãy gọi số khẩn cấp bên dưới.'),
-                            ),
-                          for (final contact in recipients)
-                            ListTile(
-                              leading: InitialAvatar(
-                                contact['name'] as String?,
+                    if (isOffRoute)
+                      const Card(
+                        child: ListTile(
+                          leading: Icon(Icons.alt_route),
+                          title: Text('Kiểm tra bản đồ trước khi tiếp tục'),
+                          subtitle: Text(
+                            'Cảnh báo tự đóng khi vị trí trở lại gần tuyến dự kiến.',
+                          ),
+                        ),
+                      )
+                    else
+                      Card(
+                        child: Column(
+                          children: [
+                            if (recipients.isEmpty)
+                              const ListTile(
+                                leading: Icon(Icons.warning_amber),
+                                title: Text('Chưa có liên hệ khẩn cấp'),
+                                subtitle: Text('Hãy gọi số khẩn cấp bên dưới.'),
                               ),
-                              title: Text(contact['name'] as String),
-                              subtitle: Text(_deliveryText(contact)),
-                              trailing: IconButton(
-                                tooltip: 'Gọi',
-                                icon: const Icon(Icons.phone),
-                                onPressed: () =>
-                                    openDialer(contact['phone'] as String),
+                            for (final contact in recipients)
+                              ListTile(
+                                leading: InitialAvatar(
+                                  contact['name'] as String?,
+                                ),
+                                title: Text(contact['name'] as String),
+                                subtitle: Text(_deliveryText(contact)),
+                                trailing: IconButton(
+                                  tooltip: 'Gọi',
+                                  icon: const Icon(Icons.phone),
+                                  onPressed: () =>
+                                      openDialer(contact['phone'] as String),
+                                ),
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    if (alerts.queued && recipients.isNotEmpty)
+                    if (!isOffRoute && alerts.queued && recipients.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
                         child: FilledButton.icon(
@@ -198,68 +242,71 @@ class _AlertActivePageState extends State<AlertActivePage> {
                           label: const Text('Gửi SMS thủ công cho người thân'),
                         ),
                       ),
-                    const SectionLabel('Thông tin đã gửi'),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: MetricTile(
-                                    value: me['bloodType']?.toString() ?? '--',
-                                    label: 'Nhóm máu',
+                    if (!isOffRoute) const SectionLabel('Thông tin đã gửi'),
+                    if (!isOffRoute)
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: MetricTile(
+                                      value:
+                                          me['bloodType']?.toString() ?? '--',
+                                      label: 'Nhóm máu',
+                                    ),
                                   ),
-                                ),
-                                Expanded(
-                                  child: MetricTile(
-                                    value:
-                                        me['plateNumber']?.toString() ?? '--',
-                                    label: 'Biển số',
+                                  Expanded(
+                                    child: MetricTile(
+                                      value:
+                                          me['plateNumber']?.toString() ?? '--',
+                                      label: 'Biển số',
+                                    ),
                                   ),
-                                ),
-                                Expanded(
-                                  child: MetricTile(
-                                    value: alerts.battery == null
-                                        ? '--'
-                                        : '${alerts.battery}%',
-                                    label: 'Pin',
+                                  Expanded(
+                                    child: MetricTile(
+                                      value: alerts.battery == null
+                                          ? '--'
+                                          : '${alerts.battery}%',
+                                      label: 'Pin',
+                                    ),
                                   ),
-                                ),
-                              ],
-                            ),
-                            if (alerts.lat != null && alerts.lng != null)
-                              TextButton.icon(
-                                onPressed: () => launchUrl(
-                                  Uri.parse(
-                                    googleMapsLink(alerts.lat!, alerts.lng!),
-                                  ),
-                                  mode: LaunchMode.externalApplication,
-                                ),
-                                icon: const Icon(Icons.place_outlined),
-                                label: Text(
-                                  googleMapsLink(
-                                    alerts.lat!,
-                                    alerts.lng!,
-                                  ).replaceFirst('https://', ''),
-                                ),
+                                ],
                               ),
-                          ],
+                              if (alerts.lat != null && alerts.lng != null)
+                                TextButton.icon(
+                                  onPressed: () => launchUrl(
+                                    Uri.parse(
+                                      googleMapsLink(alerts.lat!, alerts.lng!),
+                                    ),
+                                    mode: LaunchMode.externalApplication,
+                                  ),
+                                  icon: const Icon(Icons.place_outlined),
+                                  label: Text(
+                                    googleMapsLink(
+                                      alerts.lat!,
+                                      alerts.lng!,
+                                    ).replaceFirst('https://', ''),
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                    const SectionLabel('Gọi khẩn cấp'),
-                    const EmergencyDialRow(),
-                    const Padding(
-                      padding: EdgeInsets.only(top: 8),
-                      child: Text(
-                        'Chỉ mở trình quay số, không tự động gọi.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: RoadMateColors.muted),
+                    if (!isOffRoute) const SectionLabel('Gọi khẩn cấp'),
+                    if (!isOffRoute) const EmergencyDialRow(),
+                    if (!isOffRoute)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Chỉ mở trình quay số, không tự động gọi.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: RoadMateColors.muted),
+                        ),
                       ),
-                    ),
                     if (alerts.error != null && !alerts.queued)
                       ErrorBanner(alerts.error!),
                   ],
@@ -273,7 +320,11 @@ class _AlertActivePageState extends State<AlertActivePage> {
               child: FilledButton.icon(
                 onPressed: resolving ? null : _resolve,
                 icon: const Icon(Icons.check),
-                label: const Text('Tôi đã an toàn – dừng cảnh báo'),
+                label: Text(
+                  isOffRoute
+                      ? 'Tiếp tục chuyến đi'
+                      : 'Tôi đã an toàn – dừng cảnh báo',
+                ),
               ),
             ),
           ),

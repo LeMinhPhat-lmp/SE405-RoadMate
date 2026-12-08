@@ -214,9 +214,12 @@ class SafetyAlertController extends ChangeNotifier {
   int? battery;
   String? error;
   bool sending = false;
+  bool _resolvePending = false;
+  bool _resolutionRequestedDuringSend = false;
   Timer? _timer;
 
   bool get active => type != null;
+  bool get resolutionPending => _resolvePending;
 
   /// Raised locally but not yet accepted by the server (offline).
   bool get queued => active && alert == null;
@@ -238,8 +241,11 @@ class SafetyAlertController extends ChangeNotifier {
     alert = alertJson == null
         ? null
         : Map<String, dynamic>.from(alertJson as Map);
+    _resolvePending = json['resolvePending'] == true;
     notifyListeners();
-    _schedule(alert == null ? Duration.zero : repeatInterval);
+    _schedule(
+      _resolvePending || alert == null ? Duration.zero : repeatInterval,
+    );
   }
 
   Future<void> _persist() async {
@@ -254,6 +260,7 @@ class SafetyAlertController extends ChangeNotifier {
         'lng': lng,
         'raisedAt': raisedAt?.toUtc().toIso8601String(),
         'alert': alert,
+        'resolvePending': _resolvePending,
       }),
     );
   }
@@ -265,13 +272,16 @@ class SafetyAlertController extends ChangeNotifier {
     tripId = forTripId;
     type = alertType;
     clientId = '$alertType-${DateTime.now().microsecondsSinceEpoch}';
+    final requestClientId = clientId;
     raisedAt = DateTime.now();
     alert = null;
     error = null;
     onLog?.call('raise $alertType alert');
     notifyListeners();
     await _refreshLocation();
+    if (!active || tripId != forTripId || clientId != requestClientId) return;
     await _persist();
+    if (!active || tripId != forTripId || clientId != requestClientId) return;
     await _send();
   }
 
@@ -295,14 +305,35 @@ class SafetyAlertController extends ChangeNotifier {
   Future<void> _send() async {
     final id = tripId;
     if (id == null || !active || sending) return;
+    final requestClientId = clientId;
     sending = true;
     notifyListeners();
     try {
+      if (_resolvePending) {
+        final resolvingAlertId = alertId;
+        if (resolvingAlertId == null) {
+          if (tripId == id && clientId == requestClientId) {
+            await _clear();
+          }
+          return;
+        }
+        await api.resolveAlert(resolvingAlertId);
+        if (!active ||
+            tripId != id ||
+            clientId != requestClientId ||
+            alertId != resolvingAlertId) {
+          return;
+        }
+        onLog?.call('alert resolved on server');
+        await _clear();
+        return;
+      }
       await _refreshLocation();
+      if (!active || tripId != id || clientId != requestClientId) return;
       final latitude = lat ?? defaultMapCenter.latitude;
       final longitude = lng ?? defaultMapCenter.longitude;
       if (alert == null) {
-        alert = await api.createAlert(
+        final createdAlert = await api.createAlert(
           id,
           clientId: clientId!,
           type: type!,
@@ -310,27 +341,54 @@ class SafetyAlertController extends ChangeNotifier {
           lng: longitude,
           battery: battery,
         );
+        if (!active || tripId != id || clientId != requestClientId) return;
+        alert = createdAlert;
         onLog?.call('alert ${alert!['id']} sent to contacts');
       } else {
+        final currentAlertId = alertId;
+        if (currentAlertId == null) return;
         await api.updateAlertLocation(
-          alertId!,
+          currentAlertId,
           lat: latitude,
           lng: longitude,
           battery: battery,
         );
+        if (!active ||
+            tripId != id ||
+            clientId != requestClientId ||
+            alertId != currentAlertId) {
+          return;
+        }
         await _refreshDeliveries(id);
         onLog?.call('alert location updated');
       }
+      if (!active || tripId != id || clientId != requestClientId) return;
       error = null;
       await _persist();
       _schedule(repeatInterval);
     } on Object catch (exception) {
       error = exception.toString();
-      onLog?.call('alert send failed, retrying: $exception');
-      _schedule(alert == null ? _retryInterval : repeatInterval);
+      onLog?.call(
+        _resolvePending
+            ? 'resolve failed, retrying: $exception'
+            : 'alert send failed, retrying: $exception',
+      );
+      _schedule(
+        _resolvePending
+            ? _retryInterval
+            : alert == null
+            ? _retryInterval
+            : repeatInterval,
+      );
     } finally {
       sending = false;
       notifyListeners();
+      if (_resolutionRequestedDuringSend) {
+        _resolutionRequestedDuringSend = false;
+        _schedule(Duration.zero);
+      } else if (active && clientId != requestClientId) {
+        _schedule(Duration.zero);
+      }
     }
   }
 
@@ -377,19 +435,32 @@ class SafetyAlertController extends ChangeNotifier {
   Future<void> resolve() async {
     final id = alertId;
     _timer?.cancel();
-    await SafetyAlarm.stop();
-    if (id != null) {
-      try {
-        await api.resolveAlert(id);
-      } on Object catch (exception) {
-        onLog?.call('resolve failed: $exception');
-      }
+    if (SafetyAlarm.playing) await SafetyAlarm.stop();
+    if (id == null) {
+      await _clear();
+      return;
     }
-    onLog?.call('alert resolved by user');
+    _resolvePending = true;
+    await _persist();
+    onLog?.call('alert resolution requested');
+    if (sending) {
+      _resolutionRequestedDuringSend = true;
+      return;
+    }
+    await _send();
+  }
+
+  /// Clears local alert state after the server finishes its trip and closes
+  /// that trip's open alerts.
+  Future<void> clearAfterTripFinished(String finishedTripId) async {
+    if (tripId != finishedTripId) return;
+    _timer?.cancel();
+    if (SafetyAlarm.playing) await SafetyAlarm.stop();
     await _clear();
   }
 
   Future<void> _clear() async {
+    _timer?.cancel();
     tripId = null;
     type = null;
     clientId = null;
@@ -397,9 +468,14 @@ class SafetyAlertController extends ChangeNotifier {
     raisedAt = null;
     nextUpdateAt = null;
     error = null;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_prefsKey);
-    notifyListeners();
+    _resolvePending = false;
+    _resolutionRequestedDuringSend = false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_prefsKey);
+    } finally {
+      notifyListeners();
+    }
   }
 
   @override
