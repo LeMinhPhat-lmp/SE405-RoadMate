@@ -22,6 +22,7 @@ Future<bool> startTripAndNavigate(
   final trip = Map<String, dynamic>.from(result['trip'] as Map);
   try {
     await runtime.startTracking(tripId, tripData: trip);
+    runtime.markDataChanged();
   } on Object catch (exception) {
     // Without GPS the trip cannot be protected: roll back to keep data clean.
     await api.finishTrip(tripId);
@@ -188,6 +189,7 @@ class _NavigationPageState extends State<NavigationPage> {
     try {
       await runtime.stopTracking();
       await widget.api.finishTrip(id);
+      runtime.markDataChanged();
       unawaited(
         navigator.pushReplacement(
           MaterialPageRoute(

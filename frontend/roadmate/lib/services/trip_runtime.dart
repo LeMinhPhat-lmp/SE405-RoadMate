@@ -68,6 +68,14 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
   int _spokenStep = -1;
   bool _spokenNear = false;
 
+  /// Bumped after a trip starts or finishes so screens reload their data.
+  int dataVersion = 0;
+
+  void markDataChanged() {
+    dataVersion++;
+    notifyListeners();
+  }
+
   // Debug Simulator
   double? simulatedSpeedKmh;
   final List<String> logs = [];

@@ -50,7 +50,8 @@ class _RoadMateAppState extends State<RoadMateApp> {
       home: ValueListenableBuilder<bool>(
         valueListenable: FirebaseBridge.availability,
         builder: (context, firebaseAvailable, _) {
-          if (!firebaseAvailable) return Shell(api: widget.api);
+          // Dev mode (no Firebase): still sync the dev user before any API call.
+          if (!firebaseAvailable) return AuthenticatedShell(api: widget.api);
           return FirebaseAuthGate(api: widget.api);
         },
       ),
@@ -78,9 +79,11 @@ class FirebaseAuthGate extends StatelessWidget {
 }
 
 class AuthenticatedShell extends StatefulWidget {
-  const AuthenticatedShell({required this.api, required this.user, super.key});
+  const AuthenticatedShell({required this.api, this.user, super.key});
   final RoadMateApi api;
-  final User user;
+
+  /// Null in development mode (backend dev auth, no Firebase).
+  final User? user;
 
   @override
   State<AuthenticatedShell> createState() => _AuthenticatedShellState();
@@ -90,13 +93,19 @@ class _AuthenticatedShellState extends State<AuthenticatedShell> {
   Object? error;
   StreamSubscription<String>? _tokenSubscription;
 
+  /// The backend rejects every call (409 USER_NOT_SYNCED) until
+  /// /auth/sync succeeds, so the shell is shown only after the first sync.
+  bool ready = false;
+
   @override
   void initState() {
     super.initState();
     unawaited(_syncUser());
-    _tokenSubscription = FirebaseBridge.tokenRefresh.listen((token) {
-      unawaited(_syncUser(fcmToken: token));
-    });
+    if (FirebaseBridge.available) {
+      _tokenSubscription = FirebaseBridge.tokenRefresh.listen((token) {
+        unawaited(_syncUser(fcmToken: token));
+      });
+    }
   }
 
   @override
@@ -117,19 +126,39 @@ class _AuthenticatedShellState extends State<AuthenticatedShell> {
           );
         }
       }
+      final user = widget.user;
       await widget.api.syncUser(
-        widget.user.displayName?.trim().isNotEmpty == true
-            ? widget.user.displayName!
-            : widget.user.email ?? 'RoadMate rider',
+        user == null
+            ? 'RoadMate rider'
+            : user.displayName?.trim().isNotEmpty == true
+            ? user.displayName!
+            : user.email ?? 'RoadMate rider',
         fcmToken: token,
       );
+      if (mounted) setState(() => error = null);
     } catch (exception) {
       if (mounted) setState(() => error = exception);
+    } finally {
+      if (mounted) setState(() => ready = true);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (!ready) {
+      return const Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(height: 12),
+              Text('Đang đồng bộ tài khoản…'),
+            ],
+          ),
+        ),
+      );
+    }
     return Shell(
       api: widget.api,
       startupError: error,
@@ -162,11 +191,37 @@ class _ShellState extends State<Shell> {
   late final TripRuntime runtime = TripRuntime(widget.api);
   StreamSubscription<SafetyEvent>? _safetyEvents;
 
+  /// One signal per tab: bumped when the tab is opened again, and for all
+  /// tabs after a trip starts or finishes, so no tab shows stale data.
+  final List<ValueNotifier<int>> _refresh = List.generate(
+    5,
+    (_) => ValueNotifier(0),
+  );
+  int _seenDataVersion = 0;
+
   @override
   void initState() {
     super.initState();
     _safetyEvents = runtime.events.listen(_onSafetyEvent);
+    runtime.addListener(_onRuntimeChanged);
     unawaited(_restore());
+  }
+
+  void _onRuntimeChanged() {
+    if (runtime.dataVersion == _seenDataVersion) return;
+    _seenDataVersion = runtime.dataVersion;
+    for (final signal in _refresh) {
+      signal.value++;
+    }
+  }
+
+  void _selectTab(int value) {
+    if (value == index) {
+      _refresh[value].value++;
+      return;
+    }
+    setState(() => index = value);
+    _refresh[value].value++;
   }
 
   Future<void> _restore() async {
@@ -208,6 +263,10 @@ class _ShellState extends State<Shell> {
   @override
   void dispose() {
     unawaited(_safetyEvents?.cancel());
+    runtime.removeListener(_onRuntimeChanged);
+    for (final signal in _refresh) {
+      signal.dispose();
+    }
     runtime.dispose();
     super.dispose();
   }
@@ -230,16 +289,18 @@ class _ShellState extends State<Shell> {
         api: widget.api,
         runtime: runtime,
         onTripCreated: (id) => setState(() => activeTripId = id),
-        onOpenTab: (value) => setState(() => index = value),
+        onOpenTab: _selectTab,
+        refresh: _refresh[0],
       ),
-      TripsPage(api: widget.api, runtime: runtime),
+      TripsPage(api: widget.api, runtime: runtime, refresh: _refresh[1]),
       JournalPage(
         api: widget.api,
         runtime: runtime,
         tripId: runtime.activeTripId ?? activeTripId,
+        refresh: _refresh[2],
       ),
-      ContactsPage(api: widget.api),
-      ProfilePage(api: widget.api, runtime: runtime),
+      ContactsPage(api: widget.api, refresh: _refresh[3]),
+      ProfilePage(api: widget.api, runtime: runtime, refresh: _refresh[4]),
     ];
     return Scaffold(
       body: SafeArea(
@@ -276,14 +337,20 @@ class _ShellState extends State<Shell> {
                 onTap: _openNavigation,
               ),
             Expanded(
-              child: IndexedStack(index: index, children: pages),
+              child: IndexedStack(
+                index: index,
+                children: [
+                  for (var i = 0; i < pages.length; i++)
+                    KeyedSubtree(key: ValueKey('tab-$i'), child: pages[i]),
+                ],
+              ),
             ),
           ],
         ),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,
-        onDestinationSelected: (value) => setState(() => index = value),
+        onDestinationSelected: _selectTab,
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.home_outlined),

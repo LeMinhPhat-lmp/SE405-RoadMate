@@ -159,6 +159,8 @@ class MetricTile extends StatelessWidget {
         Text(
           label,
           textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: 12,
             color: inverted ? Colors.white70 : RoadMateColors.muted,
@@ -430,4 +432,28 @@ class _SosHoldButtonState extends State<SosHoldButton>
       ),
     ),
   );
+}
+
+/// A bottom-navigation tab that reloads its data when the shell asks:
+/// when the tab is opened again and after a trip starts or finishes.
+mixin RefreshableTab<T extends StatefulWidget> on State<T> {
+  ValueListenable<int>? get refreshSignal;
+
+  void reload();
+
+  void _onRefresh() {
+    if (mounted) reload();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    refreshSignal?.addListener(_onRefresh);
+  }
+
+  @override
+  void dispose() {
+    refreshSignal?.removeListener(_onRefresh);
+    super.dispose();
+  }
 }

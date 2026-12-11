@@ -31,11 +31,7 @@ class SafetyAlarm {
   static Future<void> start() async {
     if (_playing) return;
     _playing = true;
-    try {
-      await FlutterRingtonePlayer().playAlarm(looping: true, asAlarm: true);
-    } on Object catch (error) {
-      debugPrint('RoadMate alarm sound failed: $error');
-    }
+    await NotificationService.startSiren();
     try {
       if (await Vibration.hasVibrator()) {
         await Vibration.vibrate(pattern: [0, 800, 400, 800], repeat: 0);
@@ -57,11 +53,7 @@ class SafetyAlarm {
 
   static Future<void> stop() async {
     _playing = false;
-    try {
-      await FlutterRingtonePlayer().stop();
-    } on Object {
-      // Ignore: nothing playing.
-    }
+    await NotificationService.stopSiren();
     try {
       await Vibration.cancel();
     } on Object {
@@ -99,8 +91,71 @@ class NotificationService {
         playSound: true,
       ),
     );
+    await android?.createNotificationChannel(
+      const AndroidNotificationChannel(
+        _sirenChannelId,
+        'RoadMate siren',
+        description: 'Còi báo động khi có sự cố.',
+        importance: Importance.max,
+        playSound: true,
+        sound: _alarmSound,
+        audioAttributesUsage: AudioAttributesUsage.alarm,
+      ),
+    );
     await android?.requestNotificationsPermission();
     _ready = true;
+  }
+
+  static const _sirenChannelId = 'roadmate_siren';
+  static const _sirenId = 1999;
+
+  /// The device's default alarm tone.
+  static const _alarmSound = UriAndroidNotificationSound(
+    'content://settings/system/alarm_alert',
+  );
+
+  /// Loud siren: a notification on an alarm-usage channel with the
+  /// "insistent" flag, so the alarm tone loops until [stopSiren].
+  static Future<void> startSiren() async {
+    try {
+      await _ensureReady();
+      await _plugin.show(
+        _sirenId,
+        'RoadMate: cảnh báo khẩn cấp',
+        'Mở app để xác nhận bạn an toàn.',
+        NotificationDetails(
+          android: AndroidNotificationDetails(
+            _sirenChannelId,
+            'RoadMate siren',
+            channelDescription: 'Còi báo động khi có sự cố.',
+            importance: Importance.max,
+            priority: Priority.max,
+            category: AndroidNotificationCategory.alarm,
+            sound: _alarmSound,
+            audioAttributesUsage: AudioAttributesUsage.alarm,
+            ongoing: true,
+            autoCancel: false,
+            fullScreenIntent: true,
+            // FLAG_INSISTENT: repeat the sound until the notification is cancelled.
+            additionalFlags: Int32List.fromList(const [4]),
+          ),
+          iOS: const DarwinNotificationDetails(
+            presentSound: true,
+            interruptionLevel: InterruptionLevel.timeSensitive,
+          ),
+        ),
+      );
+    } on Object catch (error) {
+      debugPrint('RoadMate siren failed: $error');
+    }
+  }
+
+  static Future<void> stopSiren() async {
+    try {
+      await _plugin.cancel(_sirenId);
+    } on Object {
+      // Nothing to stop.
+    }
   }
 
   static Future<void> show(int id, String title, String body) async {

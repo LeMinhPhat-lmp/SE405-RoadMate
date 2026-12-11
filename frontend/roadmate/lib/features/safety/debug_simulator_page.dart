@@ -136,13 +136,15 @@ class _DebugSimulatorPageState extends State<DebugSimulatorPage> {
               ),
             ),
             const SizedBox(height: 8),
-            GridView.count(
-              crossAxisCount: 2,
+            GridView(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 1.45,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                mainAxisExtent: 124,
+              ),
               children: [
                 _SimulatorTile(
                   icon: Icons.car_crash_outlined,
