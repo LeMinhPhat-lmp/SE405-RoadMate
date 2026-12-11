@@ -38,7 +38,7 @@ public class NotificationDeliveryRepository(AppDbContext dbContext) : Repository
 
   public async Task<DeliveryContext?> LoadContextAsync(NotificationDelivery delivery, CancellationToken cancellationToken = default)
   {
-    var alert = await Db.Alerts.FirstOrDefaultAsync(existingAlert => existingAlert.Id == delivery.AlertId, cancellationToken);
+    var alert = await Db.Alerts.AsNoTracking().FirstOrDefaultAsync(existingAlert => existingAlert.Id == delivery.AlertId, cancellationToken);
     if (alert is null) return null;
     var owner = await Db.Users.AsNoTracking().FirstOrDefaultAsync(user => user.Id == alert.UserId, cancellationToken);
     if (owner is null) return null;

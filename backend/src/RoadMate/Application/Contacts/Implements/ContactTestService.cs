@@ -8,14 +8,22 @@ using RoadMate.Domain.Common;
 namespace RoadMate.Application.Contacts.Implements;
 
 /// <summary>Immediate test SMS (+push when linked) in Live mode. Not stored in the outbox: the caller wants the result now.</summary>
-public class ContactTestService(IUserRepository userRepository, IEmergencyContactRepository emergencyContactRepository, IEnumerable<INotificationChannel> notificationChannels) : IContactTestService
+public class ContactTestService(IUserRepository userRepository, IEmergencyContactRepository emergencyContactRepository, IEnumerable<INotificationChannel> notificationChannels, ICooldown cooldown) : IContactTestService
 {
+  private static readonly TimeSpan UserCooldown = TimeSpan.FromSeconds(30);
+  private static readonly TimeSpan PhoneCooldown = TimeSpan.FromMinutes(2);
+
   public async Task<Result<List<DeliveryResponse>>> TestAsync(Guid userId, Guid contactId, CancellationToken cancellationToken)
   {
     var emergencyContact = await emergencyContactRepository.GetOwnedAsync(userId, contactId, cancellationToken);
     if (emergencyContact is null) return Errors.ContactNotFound;
     var user = await userRepository.GetByIdAsync(userId, cancellationToken: cancellationToken);
     if (user is null) return Errors.UserNotSynced;
+
+    if (!cooldown.TryAcquire($"contact-test:u:{userId}", UserCooldown))
+      return Error.TooManyRequests("CONTACT_TEST_COOLDOWN", "Vui lòng đợi trước khi gửi lại tin nhắn thử.");
+    if (!cooldown.TryAcquire($"contact-test:p:{emergencyContact.Phone}", PhoneCooldown))
+      return Error.TooManyRequests("CONTACT_TEST_PHONE_COOLDOWN", "Số điện thoại này vừa nhận tin nhắn thử, vui lòng thử lại sau.");
 
     var messageBody = $"[RoadMate] Tin nhắn thử: {user.Name} đã thêm bạn làm người liên hệ khẩn cấp.";
     var payloadData = new Dictionary<string, string> { ["type"] = "test" };

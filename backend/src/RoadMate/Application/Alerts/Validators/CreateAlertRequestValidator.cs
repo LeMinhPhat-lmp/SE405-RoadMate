@@ -18,9 +18,10 @@ public sealed class CreateAlertRequestValidator : AbstractValidator<CreateAlertR
       .MaximumLength(ClientRequestId.MaxLength).WithError(Errors.InvalidClientId);
 
     RuleFor(request => request.Type)
-      .Must(alertTypeValue => EnumWire.TryParse<AlertType>(alertTypeValue, out _))
+      .Must(alertTypeValue => EnumWire.TryParse<AlertType>(alertTypeValue, out var alertType)
+        && alertType is not (AlertType.LostSignal or AlertType.LateReturn))
       .WithErrorCode("INVALID_TYPE")
-      .WithMessage($"type phải thuộc: {EnumWire.JoinWire<AlertType>()}.");
+      .WithMessage("type phải thuộc: crash, idle, sos, offroute, lowBattery.");
 
     RuleFor(request => request)
       .Must(request => GeoPoint.Create(request.Lat, request.Lng).IsSuccess)

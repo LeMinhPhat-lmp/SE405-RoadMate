@@ -9,5 +9,5 @@ public abstract class AuditableEntity : Entity, IAuditableEntity
   public Guid? UpdatedBy { get; private set; }
 
   /// <summary>Marks the row as modified (bumps UpdatedAt) so optimistic-concurrency tokens change even when only children changed.</summary>
-  public void Touch(DateTimeOffset now) => UpdatedAt = now;
+  public void Touch(DateTimeOffset now) => UpdatedAt = UpdatedAt == now ? now.AddMicroseconds(1) : now;
 }

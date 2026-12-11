@@ -36,7 +36,15 @@ public class TripLifecycleService(ITripRepository tripRepository, IEmergencyCont
     var configurationWarnings = new List<string>();
     if ((await emergencyContactRepository.ListForUserAsync(userId, cancellationToken)).Count == 0) configurationWarnings.Add("Bạn chưa có liên hệ khẩn cấp nào, cảnh báo sẽ không gửi được cho ai.");
     if (trip.ExpectedReturnTime is null) configurationWarnings.Add("Chưa đặt giờ dự kiến về nên sẽ không có cảnh báo về trễ.");
-    await unitOfWork.SaveChangesAsync(cancellationToken);
+    try
+    {
+      await unitOfWork.SaveChangesAsync(cancellationToken);
+    }
+    catch (UniqueViolationException)
+    {
+      unitOfWork.DiscardChanges();
+      return Error.Conflict("ANOTHER_TRIP_ACTIVE", "Bạn đang có một chuyến khác đang chạy.");
+    }
     logger.LogInformation("Chuyến {TripId} bắt đầu (user {UserId}, liveShare {LiveShare}, {Warnings} cảnh báo cấu hình)", tripId, userId, trip.LiveShare, configurationWarnings.Count);
     var tripResponse = trip.ToDto(BaseUrl);
     return new StartTripResponse(tripResponse, tripResponse.TrackingUrl, configurationWarnings);

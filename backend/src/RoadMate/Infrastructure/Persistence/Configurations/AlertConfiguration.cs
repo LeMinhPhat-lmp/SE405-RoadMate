@@ -11,8 +11,9 @@ public class AlertConfiguration : IEntityTypeConfiguration<Alert>
 {
   public void Configure(EntityTypeBuilder<Alert> entityBuilder)
   {
-    entityBuilder.HasOne(alert => alert.Trip).WithMany().HasForeignKey(alert => alert.TripId);
-    entityBuilder.HasOne(alert => alert.User).WithMany().HasForeignKey(alert => alert.UserId);
+    entityBuilder.UseXmin();
+    entityBuilder.HasOne(alert => alert.Trip).WithMany().HasForeignKey(alert => alert.TripId).IsRequired(false);
+    entityBuilder.HasOne(alert => alert.User).WithMany().HasForeignKey(alert => alert.UserId).IsRequired(false);
     entityBuilder.HasMany(alert => alert.Deliveries).WithOne(delivery => delivery.Alert).HasForeignKey(delivery => delivery.AlertId).OnDelete(DeleteBehavior.Cascade);
     entityBuilder.HasMany(alert => alert.Acks).WithOne(acknowledgment => acknowledgment.Alert).HasForeignKey(acknowledgment => acknowledgment.AlertId).OnDelete(DeleteBehavior.Cascade);
     entityBuilder.Navigation(alert => alert.Deliveries).UsePropertyAccessMode(PropertyAccessMode.Field);

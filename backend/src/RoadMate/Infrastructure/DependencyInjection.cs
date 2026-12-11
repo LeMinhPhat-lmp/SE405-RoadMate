@@ -8,6 +8,7 @@ using RoadMate.Application.Abstractions.Persistence;
 using RoadMate.Application.Abstractions.Storage;
 using RoadMate.Application.Abstractions.Weather;
 using RoadMate.Application.Chatbot;
+using RoadMate.Application.Weather;
 using RoadMate.Infrastructure.Background;
 using RoadMate.Infrastructure.Chatbot;
 using RoadMate.Infrastructure.Firebase;
@@ -58,8 +59,9 @@ public static class DependencyInjection
     services.AddScoped<ITripFeedReadModel, TripFeedReadModel>();
 
     services.AddSingleton<IIsolatedExecutor, ScopedExecutor>();
+    services.AddSingleton<IDistributedLock, PostgresAdvisoryLock>();
     services.AddSingleton<ICooldown, MemoryCooldown>();
-    services.AddMemoryCache();
+    services.AddMemoryCache(options => options.SizeLimit = 10_000);
     services.AddHealthChecks().AddDbContextCheck<AppDbContext>("db", tags: ["ready"]);
 
     // Firebase: one context decides between the real FCM/GCS adapters and the safe log-only/503 ones.
@@ -69,20 +71,22 @@ public static class DependencyInjection
     services.AddSingleton<IMediaStorage>(serviceProvider =>
     {
       var firebaseContext = serviceProvider.GetRequiredService<FirebaseContext>();
-      return firebaseContext.IsConfigured
-        ? new GcsMediaStorage(firebaseContext.ServiceAccount!, StorageClient.Create(firebaseContext.Credential), serviceProvider.GetRequiredService<IOptions<StorageOptions>>(), serviceProvider.GetRequiredService<TimeProvider>(), serviceProvider.GetRequiredService<ILogger<GcsMediaStorage>>())
+      var storageOptions = serviceProvider.GetRequiredService<IOptions<StorageOptions>>();
+      return firebaseContext.IsConfigured && !string.IsNullOrWhiteSpace(storageOptions.Value.Bucket)
+        ? new GcsMediaStorage(firebaseContext.ServiceAccount!, StorageClient.Create(firebaseContext.Credential), storageOptions, serviceProvider.GetRequiredService<TimeProvider>(), serviceProvider.GetRequiredService<ILogger<GcsMediaStorage>>())
         : new UnconfiguredMediaStorage();
     });
     services.AddSingleton<INotificationChannel, SmsChannel>();
     services.AddSingleton<INotificationChannel, PushChannel>();
 
     // SMS provider: Sms:Provider=esms → real gateway, anything else → log only (safe for dev). The body contains keys: HTTP logging removed.
-    if (string.Equals(configuration["Sms:Provider"], "esms", StringComparison.OrdinalIgnoreCase)) services.AddHttpClient<ISmsProvider, ESmsSender>().RemoveAllLoggers();
+    if (string.Equals(configuration["Sms:Provider"], "esms", StringComparison.OrdinalIgnoreCase))
+      services.AddHttpClient<ISmsProvider, ESmsSender>(ConfigureSmsHttpClient).RemoveAllLoggers();
     else services.AddSingleton<ISmsProvider, LogSmsSender>();
 
     // The URL carries api_key: no HTTP logging for these clients.
-    services.AddHttpClient<IMapGateway, GoongClient>().RemoveAllLoggers();
-    services.AddHttpClient<IWeatherClient, OpenMeteoClient>();
+    services.AddHttpClient<IMapGateway, GoongClient>(ConfigureGoongHttpClient).RemoveAllLoggers();
+    services.AddHttpClient<IWeatherClient, OpenMeteoClient>(ConfigureWeatherHttpClient);
 
     // LLM provider: Llm:Provider=openai|gemini|mock (default gemini). Headers carry API keys: HTTP logging removed.
     var llmProvider = (configuration["Llm:Provider"] ?? "gemini").Trim().ToLowerInvariant();
@@ -100,6 +104,24 @@ public static class DependencyInjection
     }
 
     return services;
+  }
+
+  private static void ConfigureGoongHttpClient(IServiceProvider serviceProvider, HttpClient httpClient)
+  {
+    var timeoutSeconds = Math.Clamp(serviceProvider.GetRequiredService<IOptions<GoongOptions>>().Value.TimeoutSeconds, 2, 60);
+    httpClient.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
+  }
+
+  private static void ConfigureWeatherHttpClient(IServiceProvider serviceProvider, HttpClient httpClient)
+  {
+    var timeoutSeconds = Math.Clamp(serviceProvider.GetRequiredService<IOptions<WeatherOptions>>().Value.TimeoutSeconds, 2, 60);
+    httpClient.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
+  }
+
+  private static void ConfigureSmsHttpClient(IServiceProvider serviceProvider, HttpClient httpClient)
+  {
+    var timeoutSeconds = Math.Clamp(serviceProvider.GetRequiredService<IOptions<SmsOptions>>().Value.ESms.TimeoutSeconds, 2, 60);
+    httpClient.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
   }
 
   private static void ConfigureLlmHttpClient(IServiceProvider serviceProvider, HttpClient httpClient)

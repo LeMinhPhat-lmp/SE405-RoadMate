@@ -10,7 +10,8 @@ public class GroupMessageConfiguration : IEntityTypeConfiguration<GroupMessage>
   {
     entityBuilder.HasOne(groupMessage => groupMessage.Sender)
       .WithMany()
-      .HasForeignKey(groupMessage => groupMessage.SenderId);
+      .HasForeignKey(groupMessage => groupMessage.SenderId)
+      .IsRequired(false);
 
     entityBuilder.HasOne(groupMessage => groupMessage.ReplyToMessage)
       .WithMany()

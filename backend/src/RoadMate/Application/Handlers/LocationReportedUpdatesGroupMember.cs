@@ -10,5 +10,7 @@ namespace RoadMate.Application.Handlers;
 public sealed class LocationReportedUpdatesGroupMember(IGroupMemberLocationWriter groupMemberLocationWriter) : IPostCommitDomainEventHandler<LocationReported>
 {
   public Task HandleAfterCommitAsync(LocationReported locationReportedEvent, CancellationToken cancellationToken) =>
-    locationReportedEvent.GroupId is { } groupId ? groupMemberLocationWriter.UpdateAsync(groupId, locationReportedEvent.OwnerId, locationReportedEvent.Location, locationReportedEvent.Battery, locationReportedEvent.OccurredAt, cancellationToken) : Task.CompletedTask;
+    locationReportedEvent.PositionAdvanced && locationReportedEvent.GroupId is { } groupId
+      ? groupMemberLocationWriter.UpdateAsync(groupId, locationReportedEvent.OwnerId, locationReportedEvent.Location, locationReportedEvent.Battery, locationReportedEvent.OccurredAt, cancellationToken)
+      : Task.CompletedTask;
 }

@@ -184,7 +184,7 @@ public sealed partial class Trip : FullAuditedEntity, IAggregateRoot
     if (newExpectedReturnTime <= currentTime) return Errors.InvalidReturnTime;
     ExpectedReturnTime = newExpectedReturnTime;
     LateReturnRemindedAt = null;
-    AddEvent(new ExpectedReturnExtended(Id, OwnerId, newExpectedReturnTime));
+    AddEvent(new ExpectedReturnExtended(Id, OwnerId, currentTime));
     return Result.Success();
   }
 
@@ -226,15 +226,16 @@ public sealed partial class Trip : FullAuditedEntity, IAggregateRoot
     if (Live.ReportedAt != default && reportedAt < Live.ReportedAt)
     {
       Live.Refresh(receivedAt);
+      if (LostSignalAlertOpen) ReportLocation(location, batteryLevel, receivedAt, positionAdvanced: false);
       return false;
     }
     Live.Apply(location.Lat, location.Lng, speed, batteryLevel, isNetworkAvailable, reportedAt, receivedAt);
-    ReportLocation(location, batteryLevel, receivedAt);
+    ReportLocation(location, batteryLevel, receivedAt, positionAdvanced: true);
     return true;
   }
 
-  public void ReportLocation(GeoPoint location, int? batteryLevel, DateTimeOffset reportedAt) =>
-    AddEvent(new LocationReported(Id, OwnerId, GroupId, location, batteryLevel, LostSignalAlertOpen, reportedAt));
+  public void ReportLocation(GeoPoint location, int? batteryLevel, DateTimeOffset reportedAt, bool positionAdvanced = true) =>
+    AddEvent(new LocationReported(Id, OwnerId, GroupId, location, batteryLevel, LostSignalAlertOpen, reportedAt, positionAdvanced));
 
   public void MarkLostSignalRaised(DateTimeOffset raisedAt)
   {

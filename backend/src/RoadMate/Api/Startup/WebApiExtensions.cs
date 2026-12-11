@@ -1,7 +1,7 @@
-using System.Security.Cryptography;
+using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
-using System.Text;
+using Microsoft.AspNetCore.SignalR;
 using System.Text.Encodings.Web;
 using RoadMate.Api.Auth;
 using RoadMate.Api.ErrorHandling;
@@ -15,14 +15,19 @@ public static class WebApiExtensions
 {
   /// <summary>Số request/phút/người dùng cho nhóm routes/* và places/* (bảo vệ hạn mức Goong).</summary>
   public const int MapsPermitPerMinute = 120;
+  public const int MapsHeavyPermitPerMinute = 30;
   public const int PublicPermitPerMinute = 60;
   public const int ChatbotPermitPerMinute = 20;
+  public const int SmsTestPermitPerMinute = 3;
+  public const int AlertCreatePermitPerMinute = 10;
+  public const int UploadUrlPermitPerMinute = 20;
 
   public static IServiceCollection AddWebApi(this IServiceCollection services, IConfiguration configuration, IHostEnvironment hostEnvironment)
   {
     services.AddControllers(mvcOptions => { mvcOptions.Filters.Add<SyncedUserFilter>(); mvcOptions.Filters.Add<ValidationFilter>(); })
       .AddJsonOptions(jsonOptions => jsonOptions.JsonSerializerOptions.Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping);
     services.AddSignalR();
+    services.AddSingleton<IUserIdProvider, InternalIdUserIdProvider>();
     services.AddSingleton<GroupChatConnectionRegistry>();
     services.AddScoped<IGroupChatBroadcaster, SignalRGroupChatBroadcaster>();
     services.AddExceptionHandler<GlobalExceptionHandler>();
@@ -65,13 +70,25 @@ public static class WebApiExtensions
     rateLimiterOptions.AddPolicy("public", httpContext => RateLimitPartition.GetFixedWindowLimiter(
       httpContext.Connection.RemoteIpAddress?.ToString() ?? "anon",
       _ => new FixedWindowRateLimiterOptions { PermitLimit = PublicPermitPerMinute, Window = TimeSpan.FromMinutes(1) }));
-    // UseRateLimiter chạy TRƯỚC UseAuthentication nên chưa có ctx.User: phân vùng theo hash của token (hoặc X-Dev-Uid khi dev), thiếu thì theo IP.
+    // UseRateLimiter chạy SAU UseAuthentication + UseAuthorization nên ctx.User đã được xác thực.
     rateLimiterOptions.AddPolicy("maps", httpContext => RateLimitPartition.GetFixedWindowLimiter(
-      MapsPartitionKey(httpContext),
+      UserPartitionKey(httpContext),
       _ => new FixedWindowRateLimiterOptions { PermitLimit = MapsPermitPerMinute, Window = TimeSpan.FromMinutes(1) }));
+    rateLimiterOptions.AddPolicy("maps-heavy", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+      UserPartitionKey(httpContext),
+      _ => new FixedWindowRateLimiterOptions { PermitLimit = MapsHeavyPermitPerMinute, Window = TimeSpan.FromMinutes(1) }));
     rateLimiterOptions.AddPolicy("chatbot", httpContext => RateLimitPartition.GetFixedWindowLimiter(
-      MapsPartitionKey(httpContext),
+      UserPartitionKey(httpContext),
       _ => new FixedWindowRateLimiterOptions { PermitLimit = ChatbotPermitPerMinute, Window = TimeSpan.FromMinutes(1) }));
+    rateLimiterOptions.AddPolicy("sms-test", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+      UserPartitionKey(httpContext),
+      _ => new FixedWindowRateLimiterOptions { PermitLimit = SmsTestPermitPerMinute, Window = TimeSpan.FromMinutes(1) }));
+    rateLimiterOptions.AddPolicy("alerts", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+      UserPartitionKey(httpContext),
+      _ => new FixedWindowRateLimiterOptions { PermitLimit = AlertCreatePermitPerMinute, Window = TimeSpan.FromMinutes(1) }));
+    rateLimiterOptions.AddPolicy("upload", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+      UserPartitionKey(httpContext),
+      _ => new FixedWindowRateLimiterOptions { PermitLimit = UploadUrlPermitPerMinute, Window = TimeSpan.FromMinutes(1) }));
   });
 
   /// <summary>
@@ -89,11 +106,12 @@ public static class WebApiExtensions
     });
   }
 
-  private static string MapsPartitionKey(HttpContext httpContext)
+  private static string UserPartitionKey(HttpContext httpContext)
   {
-    var identityHeader = httpContext.Request.Headers.Authorization.ToString();
-    if (string.IsNullOrEmpty(identityHeader)) identityHeader = httpContext.Request.Headers["X-Dev-Uid"].ToString();
-    if (string.IsNullOrEmpty(identityHeader)) return "ip:" + (httpContext.Connection.RemoteIpAddress?.ToString() ?? "anon");
-    return "u:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identityHeader)))[..16];
+    var userId = httpContext.User.FindFirstValue(UserClaims.InternalId)
+      ?? httpContext.User.FindFirstValue(UserClaims.FirebaseUid)
+      ?? httpContext.User.FindFirstValue("sub");
+    if (!string.IsNullOrEmpty(userId)) return "u:" + userId;
+    return "ip:" + (httpContext.Connection.RemoteIpAddress?.ToString() ?? "anon");
   }
 }

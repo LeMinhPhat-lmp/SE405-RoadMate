@@ -13,29 +13,31 @@ public class GroupMonitorService(
   IGroupRepository groupRepository,
   IGroupMessageRepository groupMessageRepository,
   IIsolatedExecutor isolatedExecutor,
+  IDistributedLock distributedLock,
   ICooldown cooldown,
   IOptions<GroupOptions> groupOptions,
   TimeProvider timeProvider,
   ILogger<GroupMonitorService> logger) : IGroupMonitorService
 {
-  public async Task RunOnceAsync(CancellationToken cancellationToken)
-  {
-    var currentTime = timeProvider.GetUtcNow();
-    await PurgeAsync(currentTime, cancellationToken);
-    foreach (var groupId in await groupRepository.ListRidingIdsAsync(cancellationToken))
+  public Task RunOnceAsync(CancellationToken cancellationToken) =>
+    distributedLock.TryRunWithLockAsync("monitor:group", async lockCancellationToken =>
     {
-      try
+      var currentTime = timeProvider.GetUtcNow();
+      await PurgeAsync(currentTime, lockCancellationToken);
+      foreach (var groupId in await groupRepository.ListRidingIdsAsync(lockCancellationToken))
       {
-        await isolatedExecutor.RunAsync<IGroupStragglerCheckService>(
-          checkService => checkService.CheckAsync(groupId, currentTime, cancellationToken),
-          cancellationToken);
+        try
+        {
+          await isolatedExecutor.RunAsync<IGroupStragglerCheckService>(
+            checkService => checkService.CheckAsync(groupId, currentTime, lockCancellationToken),
+            lockCancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !lockCancellationToken.IsCancellationRequested)
+        {
+          logger.LogError(exception, "Kiểm tra tụt đoàn của nhóm {GroupId} lỗi, bỏ qua", groupId);
+        }
       }
-      catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-      {
-        logger.LogError(exception, "Kiểm tra tụt đoàn của nhóm {GroupId} lỗi, bỏ qua", groupId);
-      }
-    }
-  }
+    }, cancellationToken);
 
   private async Task PurgeAsync(DateTimeOffset currentTime, CancellationToken cancellationToken)
   {

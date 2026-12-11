@@ -14,6 +14,10 @@ public interface ITripRepository : IGenericRepository<Trip>, ISoftDeleteReposito
   /// <summary>No tracking, keyset-paginated by descending (CreatedAt, Id).</summary>
   Task<CursorPage<Trip>> ListByOwnerPageAsync(Guid ownerId, TripStatus? tripStatus, CursorPosition? cursorPosition, int limit, CancellationToken cancellationToken = default);
   Task<bool> HasActiveAsync(Guid ownerId, CancellationToken cancellationToken = default);
+  /// <summary>No tracking, active trip IDs only (lightweight monitor scan).</summary>
+  Task<IReadOnlyList<Guid>> ListActiveIdsAsync(CancellationToken cancellationToken = default);
+  /// <summary>Tracked single active trip with Live position (per-trip monitor check).</summary>
+  Task<Trip?> GetActiveWithLiveAsync(Guid tripId, CancellationToken cancellationToken = default);
   /// <summary>Tracked active trips with Live and Waypoints (monitors).</summary>
   Task<IReadOnlyList<Trip>> ListActiveForMonitoringAsync(CancellationToken cancellationToken = default);
   /// <summary>Tracked trips of <paramref name="userId"/> attached to <paramref name="groupId"/>.</summary>

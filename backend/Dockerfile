@@ -37,7 +37,9 @@ RUN adduser \
   --shell "/sbin/nologin" \
   --no-create-home \
   --uid "${UID}" \
-  appuser
+  appuser \
+  && mkdir -p /app/logs \
+  && chown -R appuser:appuser /app/logs
 
 USER appuser
 

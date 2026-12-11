@@ -31,5 +31,15 @@ public class FcmPushSender(ILogger<FcmPushSender> logger) : IPushProvider
       logger.LogWarning("FCM từ chối push: {ErrorCode}/{MessagingErrorCode}", exception.ErrorCode, exception.MessagingErrorCode);
       return Error.External("PUSH_FAILED", $"FCM: {exception.MessagingErrorCode?.ToString() ?? exception.ErrorCode.ToString()}");
     }
+    catch (HttpRequestException exception)
+    {
+      logger.LogWarning(exception, "FCM gặp lỗi kết nối khi gửi push");
+      return Error.External("PUSH_FAILED", "FCM: lỗi kết nối.");
+    }
+    catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+    {
+      logger.LogWarning(exception, "FCM quá thời gian chờ khi gửi push");
+      return Error.External("PUSH_FAILED", "FCM: quá thời gian chờ.");
+    }
   }
 }

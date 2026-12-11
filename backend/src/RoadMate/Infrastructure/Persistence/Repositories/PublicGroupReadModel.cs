@@ -120,13 +120,17 @@ public sealed class PublicGroupReadModel(AppDbContext dbContext, IMediaStorage m
 
     if (!string.IsNullOrWhiteSpace(query.SearchText))
     {
-      var searchPattern = $"%{query.SearchText}%";
+      var escapedSearch = query.SearchText
+        .Replace("\\", "\\\\", StringComparison.Ordinal)
+        .Replace("%", "\\%", StringComparison.Ordinal)
+        .Replace("_", "\\_", StringComparison.Ordinal);
+      var searchPattern = $"%{escapedSearch}%";
       groupQuery = groupQuery.Where(group =>
-        EF.Functions.ILike(group.Name, searchPattern) ||
-        (group.Description != null && EF.Functions.ILike(group.Description, searchPattern)) ||
-        (group.OriginName != null && EF.Functions.ILike(group.OriginName, searchPattern)) ||
-        (group.DestName != null && EF.Functions.ILike(group.DestName, searchPattern)) ||
-        (group.TagsCsv != null && EF.Functions.ILike(group.TagsCsv, searchPattern)));
+        EF.Functions.ILike(group.Name, searchPattern, "\\") ||
+        (group.Description != null && EF.Functions.ILike(group.Description, searchPattern, "\\")) ||
+        (group.OriginName != null && EF.Functions.ILike(group.OriginName, searchPattern, "\\")) ||
+        (group.DestName != null && EF.Functions.ILike(group.DestName, searchPattern, "\\")) ||
+        (group.TagsCsv != null && EF.Functions.ILike(group.TagsCsv, searchPattern, "\\")));
     }
 
     if (query.Pace is { } requiredPace)

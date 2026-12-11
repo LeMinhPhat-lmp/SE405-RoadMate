@@ -85,7 +85,7 @@ public sealed class User : FullAuditedEntity, IAggregateRoot
     return Result.Success();
   }
 
-  public Result<EmergencyContact> AddContact(string name, PhoneNumber phoneNumber, string? relation, int? priority, Guid? linkedUserId)
+  public Result<EmergencyContact> AddContact(string name, PhoneNumber phoneNumber, string? relation, int? priority, Guid? linkedUserId, DateTimeOffset? now = null)
   {
     if (string.IsNullOrWhiteSpace(name))
     {
@@ -98,6 +98,7 @@ public sealed class User : FullAuditedEntity, IAggregateRoot
     int contactPriority = priority.HasValue ? priority.Value : ActiveContactCount + 1;
     var emergencyContact = EmergencyContact.Create(Id, name, phoneNumber, relation, contactPriority, linkedUserId);
     _contacts.Add(emergencyContact);
+    Touch(now ?? (UpdatedAt ?? DateTimeOffset.UnixEpoch).AddMicroseconds(1));
     return emergencyContact;
   }
 
@@ -109,6 +110,7 @@ public sealed class User : FullAuditedEntity, IAggregateRoot
       return Errors.ContactNotFound;
     }
     emergencyContact.SoftDelete(actorUserId, deletedAt);
+    Touch(deletedAt);
     return emergencyContact;
   }
 }

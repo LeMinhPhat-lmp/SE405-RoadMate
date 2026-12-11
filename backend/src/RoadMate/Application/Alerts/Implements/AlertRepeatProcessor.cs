@@ -17,7 +17,7 @@ public class AlertRepeatProcessor(IAlertRepository alertRepository, IIsolatedExe
     foreach (var alertId in claimedAlertIds)
     {
       try { await isolatedExecutor.RunAsync<IAlertRepeatService>(alertRepeatService => alertRepeatService.RepeatAsync(alertId, cancellationToken), cancellationToken); }
-      catch (Exception exception) when (exception is not OperationCanceledException) { logger.LogError(exception, "Lặp cảnh báo {AlertId} lỗi, sẽ thử lại sau", alertId); }
+      catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { logger.LogError(exception, "Lặp cảnh báo {AlertId} lỗi, sẽ thử lại sau", alertId); }
     }
     return claimedAlertIds.Count;
   }

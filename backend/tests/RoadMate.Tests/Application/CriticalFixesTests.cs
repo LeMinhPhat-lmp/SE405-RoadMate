@@ -120,7 +120,7 @@ public class CriticalFixesTests
     // VerifyOnCreate rejects missing object or wrong content-type
     world.Storage.Existing = null;
     (await publicGroupService.UpdateSettingsAsync(leader.Id, group.Id, new UpdateGroupSettingsRequest(CoverMediaPath: upload.MediaPath), default))
-      .ShouldFailWith("MEDIA_OBJECT_NOT_FOUND");
+      .ShouldFailWith("MEDIA_NOT_UPLOADED");
 
     world.Storage.Existing = new StoredObject(1024, "video/mp4");
     (await publicGroupService.UpdateSettingsAsync(leader.Id, group.Id, new UpdateGroupSettingsRequest(CoverMediaPath: upload.MediaPath), default))
@@ -159,6 +159,7 @@ public class CriticalFixesTests
     services.AddSingleton(Options.Create(new AlertOptions { DeliveryMaxAttempts = 4 }));
     services.AddSingleton<INotificationChannel>(throwingChannel);
     services.AddScoped<INotificationDeliveryRepository>(_ => world.Get<INotificationDeliveryRepository>());
+    services.AddScoped<IAlertDeliveryReconciler>(_ => world.Get<IAlertDeliveryReconciler>());
     services.AddScoped<IDeliveryMessageBuilder>(_ => world.Get<IDeliveryMessageBuilder>());
     services.AddScoped<IUnitOfWork>(_ => world.Get<IUnitOfWork>());
     services.AddScoped<IOutboxDeliveryService, OutboxDeliveryService>();
@@ -202,6 +203,7 @@ public class CriticalFixesTests
     services.AddSingleton(Options.Create(new AlertOptions { DeliveryMaxAttempts = 3 }));
     services.AddSingleton<INotificationChannel>(alwaysThrow);
     services.AddScoped<INotificationDeliveryRepository>(_ => world.Get<INotificationDeliveryRepository>());
+    services.AddScoped<IAlertDeliveryReconciler>(_ => world.Get<IAlertDeliveryReconciler>());
     services.AddScoped<IDeliveryMessageBuilder>(_ => world.Get<IDeliveryMessageBuilder>());
     services.AddScoped<IUnitOfWork>(_ => world.Get<IUnitOfWork>());
     services.AddScoped<IOutboxDeliveryService, OutboxDeliveryService>();
@@ -291,6 +293,7 @@ public class CriticalFixesTests
       world.Get<IGroupRepository>(),
       world.Get<IGroupMessageRepository>(),
       new ScopeBasedExecutor(provider),
+      world.Get<IDistributedLock>(),
       new AlwaysAllowCooldown(),
       Options.Create(new GroupOptions()),
       world.Clock,

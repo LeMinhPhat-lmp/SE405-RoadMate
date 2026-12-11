@@ -12,17 +12,18 @@ namespace RoadMate.Application.Weather.Implements;
 /// Each cycle, for every active trip with a live position: pick the nearest ≤ WatchMaxPoints stops ahead within WatchLookaheadKm;
 /// when the forecast is bad send ONE push to the owner. Repeats are suppressed by an in-memory cooldown per (trip, grid cell).
 /// </summary>
-public class WeatherWatchService(ITripRepository tripRepository, IWeatherService weatherService, IPushNotifier pushNotifier, ICooldown cooldown,
+public class WeatherWatchService(ITripRepository tripRepository, IWeatherService weatherService, IPushNotifier pushNotifier, IDistributedLock distributedLock, ICooldown cooldown,
   IOptions<WeatherOptions> weatherOptions, TimeProvider timeProvider, ILogger<WeatherWatchService> logger) : IWeatherWatchService
 {
-  public async Task RunOnceAsync(CancellationToken cancellationToken)
-  {
-    foreach (var trip in await tripRepository.ListActiveForMonitoringAsync(cancellationToken))
+  public Task RunOnceAsync(CancellationToken cancellationToken) =>
+    distributedLock.TryRunWithLockAsync("monitor:weather", async lockCancellationToken =>
     {
-      try { await CheckTripAsync(trip, cancellationToken); }
-      catch (Exception exception) when (exception is not OperationCanceledException) { logger.LogError(exception, "Theo dõi thời tiết chuyến {TripId} lỗi, bỏ qua", trip.Id); }
-    }
-  }
+      foreach (var trip in await tripRepository.ListActiveForMonitoringAsync(lockCancellationToken))
+      {
+        try { await CheckTripAsync(trip, lockCancellationToken); }
+        catch (Exception exception) when (exception is not OperationCanceledException || !lockCancellationToken.IsCancellationRequested) { logger.LogError(exception, "Theo dõi thời tiết chuyến {TripId} lỗi, bỏ qua", trip.Id); }
+      }
+    }, cancellationToken);
 
   private async Task CheckTripAsync(Trip trip, CancellationToken cancellationToken)
   {

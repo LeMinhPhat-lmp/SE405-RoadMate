@@ -19,6 +19,7 @@ public class PlacesController(IPlaceService placeService, IGeocodingService geoc
   /// rồi lọc theo bán kính thật bằng toạ độ của Place Detail (tốn tới 10 request chi tiết, đã có cache). type: gas_station|repair|hospital|clinic|pharmacy|atm|lodging|homestay|food|cafe.
   /// </remarks>
   [HttpGet("places/nearby")]
+  [EnableRateLimiting("maps-heavy")]
   public async Task<IActionResult> Nearby([FromQuery(Name = "lat")] double latitude, [FromQuery(Name = "lng")] double longitude, [FromQuery(Name = "type")] string placeType,
     [FromQuery(Name = "radius")] int radiusMeters, [FromQuery] int? limit, CancellationToken cancellationToken) =>
     Handle(await placeService.NearbyAsync(latitude, longitude, placeType, radiusMeters == 0 ? 5000 : radiusMeters, limit, cancellationToken));

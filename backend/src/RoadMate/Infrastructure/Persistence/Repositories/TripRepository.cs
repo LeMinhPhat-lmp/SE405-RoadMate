@@ -40,6 +40,12 @@ public class TripRepository(AppDbContext dbContext, ICurrentUser currentUser, Ti
 
   public Task<bool> HasActiveAsync(Guid ownerId, CancellationToken cancellationToken = default) => Set.AnyAsync(trip => trip.OwnerId == ownerId && trip.Status == TripStatus.Active, cancellationToken);
 
+  public async Task<IReadOnlyList<Guid>> ListActiveIdsAsync(CancellationToken cancellationToken = default) =>
+    await Set.AsNoTracking().Where(trip => trip.Status == TripStatus.Active).Select(trip => trip.Id).ToListAsync(cancellationToken);
+
+  public Task<Trip?> GetActiveWithLiveAsync(Guid tripId, CancellationToken cancellationToken = default) =>
+    Set.Include(trip => trip.Live).FirstOrDefaultAsync(trip => trip.Id == tripId && trip.Status == TripStatus.Active, cancellationToken);
+
   public async Task<IReadOnlyList<Trip>> ListActiveForMonitoringAsync(CancellationToken cancellationToken = default) =>
     await Set.Include(trip => trip.Live).Include(trip => trip.Waypoints).Include(trip => trip.Owner).AsSplitQuery().Where(trip => trip.Status == TripStatus.Active).ToListAsync(cancellationToken);
 

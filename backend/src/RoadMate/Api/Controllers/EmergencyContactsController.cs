@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using RoadMate.Application.Contacts.DTOs.Requests;
 using RoadMate.Application.Contacts.Interfaces;
 
@@ -23,5 +24,6 @@ public class EmergencyContactsController(IEmergencyContactService emergencyConta
   /// và liên hệ đã liên kết tài khoản (số điện thoại Firebase đã xác thực). Xem docs/SETUP_AND_LIMITATIONS.md.
   /// </remarks>
   [HttpPost("emergency-contacts/{id:guid}/test")]
+  [EnableRateLimiting("sms-test")]
   public async Task<IActionResult> Test([FromRoute(Name = "id")] Guid contactId, CancellationToken cancellationToken) => Handle(await contactTestService.TestAsync(UserId, contactId, cancellationToken));
 }

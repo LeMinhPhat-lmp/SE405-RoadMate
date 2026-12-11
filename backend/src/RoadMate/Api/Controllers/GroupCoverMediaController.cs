@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using RoadMate.Application.Groups.DTOs.Requests;
 using RoadMate.Application.Groups.Interfaces;
 
@@ -8,6 +9,7 @@ namespace RoadMate.Api.Controllers;
 public sealed class GroupCoverMediaController(IGroupCoverMediaService groupCoverMediaService) : ApiControllerBase
 {
   [HttpPost("groups/{id:guid}/cover/upload-url")]
+  [EnableRateLimiting("upload")]
   public async Task<IActionResult> CreateUploadUrl(
     [FromRoute(Name = "id")] Guid groupId,
     GroupCoverUploadUrlRequest request,

@@ -106,7 +106,7 @@ public class MediaTests
     var w = new World(); var u = w.AddUser(); var t = w.AddActiveTrip(u);
     var path = MediaPaths.Build(u.FirebaseUid, t.Id, ".jpg"); var svc = w.Get<IMemoryService>();
     w.Storage.Existing = null;
-    (await svc.AddAsync(u.Id, t.Id, new MemoryRequest("photo", path, null, null, null, null, null, null, null), default)).ShouldFailWith("MEDIA_OBJECT_NOT_FOUND");
+    (await svc.AddAsync(u.Id, t.Id, new MemoryRequest("photo", path, null, null, null, null, null, null, null), default)).ShouldFailWith("MEDIA_NOT_UPLOADED");
     w.Storage.Existing = new StoredObject(10_000_000, "image/jpeg");
     (await svc.AddAsync(u.Id, t.Id, new MemoryRequest("photo", path, null, null, null, null, null, null, null), default)).ShouldFailWith("FILE_TOO_LARGE");
     w.Storage.Existing = new StoredObject(10, "text/html");

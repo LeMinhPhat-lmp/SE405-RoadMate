@@ -5,7 +5,7 @@ using RoadMate.Application.Maps.DTOs.Requests;
 
 namespace RoadMate.Api.Controllers;
 
-[EnableRateLimiting("maps")]
+[EnableRateLimiting("maps-heavy")]
 public class TripRouteController(ITripRouteService tripRouteService) : ApiControllerBase
 {
   /// <remarks>

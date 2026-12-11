@@ -60,7 +60,7 @@ public sealed class Alert : AuditableEntity, IAggregateRoot
       NotifiesContacts = alertTypePolicy.NotifiesContacts,
       NextRepeatAt = alertTypePolicy.NotifiesContacts && repeatInterval is { } interval ? occurredAt + interval : null
     };
-    alert.AddEvent(new AlertRaised(alert.Id, tripId, occurredAt));
+    alert.AddEvent(new AlertRaised(alert.Id, tripId, occurredAt, alertType, simulationMode is not null));
     return alert;
   }
 
@@ -79,7 +79,7 @@ public sealed class Alert : AuditableEntity, IAggregateRoot
 
     var wasNotified = RepeatCount > 0 && NotifiesContacts;
     Status = targetStatus; ResolvedAt = resolvedAt; ResolvedBy = resolvedBy; NextRepeatAt = null; LockedBy = null; LockedUntil = null;
-    AddEvent(new AlertClosed(Id, TripId, UserId, targetStatus, resolvedBy, wasNotified, resolvedAt));
+    AddEvent(new AlertClosed(Id, TripId, UserId, Type, targetStatus, resolvedBy, wasNotified, resolvedAt));
     return Result.Success();
   }
 

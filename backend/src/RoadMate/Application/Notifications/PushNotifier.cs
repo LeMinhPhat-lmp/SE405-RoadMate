@@ -24,6 +24,6 @@ public class PushNotifier(IUserRepository userRepository, IEnumerable<INotificat
     var pushChannel = notificationChannels.FirstOrDefault(channel => channel.Channel == DeliveryChannel.Push);
     if (pushChannel is null) return Error.NotConfigured("PUSH_NOT_CONFIGURED", "Chưa cấu hình kênh push.");
     try { return await pushChannel.SendAsync(new NotificationMessage(fcmToken, pushContent.Title, pushContent.Body, pushContent.Data), cancellationToken); }
-    catch (Exception exception) when (exception is not OperationCanceledException) { logger.LogWarning(exception, "Push lỗi không mong đợi"); return Error.External("PUSH_FAILED", "Gửi push lỗi."); }
+    catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { logger.LogWarning(exception, "Push lỗi không mong đợi"); return Error.External("PUSH_FAILED", "Gửi push lỗi."); }
   }
 }

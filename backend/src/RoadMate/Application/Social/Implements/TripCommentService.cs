@@ -96,15 +96,15 @@ public sealed class TripCommentService(
 
     await unitOfWork.ExecuteInTransactionAsync(async transactionCancellationToken =>
     {
-      var wasDeleted = await tripCommentRepository.SoftDeleteIfActiveAsync(
+      var deletedCount = await tripCommentRepository.SoftDeleteIfActiveAsync(
         commentId,
         tripId,
         userId,
         timeProvider.GetUtcNow(),
         transactionCancellationToken);
-      if (wasDeleted)
+      if (deletedCount > 0)
       {
-        await tripRepository.AdjustCommentCountAsync(tripId, -1, transactionCancellationToken);
+        await tripRepository.AdjustCommentCountAsync(tripId, -deletedCount, transactionCancellationToken);
       }
     }, cancellationToken);
 

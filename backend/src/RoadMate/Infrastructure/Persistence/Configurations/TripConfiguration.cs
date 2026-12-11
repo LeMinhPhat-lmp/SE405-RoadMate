@@ -30,6 +30,8 @@ public class TripConfiguration : IEntityTypeConfiguration<Trip>
     entityBuilder.Property(trip => trip.BookmarkCount).HasDefaultValue(0);
     entityBuilder.Property(trip => trip.CloneCount).HasDefaultValue(0);
     entityBuilder.HasIndex(trip => trip.TrackingToken).IsUnique();
+    entityBuilder.HasIndex(trip => trip.Status).HasFilter("\"Status\" = 'active' AND \"DeletedAt\" IS NULL");
+    entityBuilder.HasIndex(trip => trip.OwnerId).IsUnique().HasFilter("\"Status\" = 'active' AND \"DeletedAt\" IS NULL");
     entityBuilder.HasIndex(trip => new { trip.OwnerId, trip.CreatedAt, trip.Id });
     entityBuilder.HasIndex(trip => new { trip.OwnerId, trip.Status, trip.CreatedAt, trip.Id });
     entityBuilder.HasIndex(trip => new { trip.Visibility, trip.Status, trip.PublishedAt, trip.Id });

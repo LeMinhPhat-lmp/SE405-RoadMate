@@ -12,4 +12,5 @@ public class UnconfiguredMediaStorage : IMediaStorage
   public Result<SignedUpload> CreateUploadUrl(string objectPath, string contentType, long maximumBytes) => NotConfigured;
   public Result<SignedUrl> CreateDownloadUrl(string objectPath) => NotConfigured;
   public Task<Result<StoredObject>> GetObjectAsync(string objectPath, CancellationToken cancellationToken) => Task.FromResult<Result<StoredObject>>(NotConfigured);
+  public Task DeleteObjectAsync(string objectPath, CancellationToken cancellationToken = default) => Task.CompletedTask;
 }

@@ -20,6 +20,8 @@ public class AlertService(ITripRepository tripRepository, IAlertRaiser alertRais
     var activeTripResult = await tripRepository.GetOwnedActiveAsync(tripId, userId, false, cancellationToken);
     if (activeTripResult.IsFailure) return activeTripResult.Error;
     EnumWire.TryParse<AlertType>(request.Type, out var alertType);
+    if (alertType is AlertType.LostSignal or AlertType.LateReturn)
+      return Error.Validation("INVALID_TYPE", "Loại cảnh báo này chỉ do hệ thống tự động phát hiện.");
     var raiseAlertCommand = new RaiseAlertCommand(tripId, userId, ClientRequestId.Create(request.ClientId).Value, alertType, GeoPoint.Create(request.Lat, request.Lng).Value, request.Battery, null);
     var raisedAlertResult = await alertRaiser.RaiseAsync(raiseAlertCommand, timeProvider.GetUtcNow(), cancellationToken);
     if (raisedAlertResult.IsFailure) return raisedAlertResult.Error;

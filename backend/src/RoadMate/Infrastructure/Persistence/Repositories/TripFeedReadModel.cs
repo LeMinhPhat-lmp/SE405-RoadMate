@@ -177,13 +177,17 @@ public sealed class TripFeedReadModel(
 
     if (!string.IsNullOrWhiteSpace(query.SearchText))
     {
-      var searchPattern = $"%{query.SearchText}%";
+      var escapedSearch = query.SearchText
+        .Replace("\\", "\\\\", StringComparison.Ordinal)
+        .Replace("%", "\\%", StringComparison.Ordinal)
+        .Replace("_", "\\_", StringComparison.Ordinal);
+      var searchPattern = $"%{escapedSearch}%";
       tripQuery = tripQuery.Where(trip =>
-        EF.Functions.ILike(trip.Title, searchPattern) ||
-        (trip.ShareCaption != null && EF.Functions.ILike(trip.ShareCaption, searchPattern)) ||
-        EF.Functions.ILike(trip.OriginName, searchPattern) ||
-        EF.Functions.ILike(trip.DestName, searchPattern) ||
-        (trip.TagsCsv != null && EF.Functions.ILike(trip.TagsCsv, searchPattern)));
+        EF.Functions.ILike(trip.Title, searchPattern, "\\") ||
+        (trip.ShareCaption != null && EF.Functions.ILike(trip.ShareCaption, searchPattern, "\\")) ||
+        EF.Functions.ILike(trip.OriginName, searchPattern, "\\") ||
+        EF.Functions.ILike(trip.DestName, searchPattern, "\\") ||
+        (trip.TagsCsv != null && EF.Functions.ILike(trip.TagsCsv, searchPattern, "\\")));
     }
 
     if (!string.IsNullOrWhiteSpace(query.Tag))

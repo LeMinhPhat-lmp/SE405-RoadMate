@@ -9,6 +9,7 @@ namespace RoadMate.Application.Groups.Mappers;
 public static class GroupChatMappers
 {
   private const string DeletedReplyPreview = "[Tin nhắn đã bị xoá]";
+  private const string DeletedSenderName = "Người dùng đã xoá";
   private const int MaxReplyPreviewLength = 80;
 
   public static GroupMessageDto ToChatDto(
@@ -29,7 +30,7 @@ public static class GroupChatMappers
         groupMessage.Id,
         groupMessage.GroupId,
         groupMessage.SenderId,
-        sender?.Name ?? string.Empty,
+        sender?.Name ?? DeletedSenderName,
         sender?.AvatarUrl,
         EnumWire.ToWire(groupMessage.Type),
         Text: null,
@@ -58,7 +59,7 @@ public static class GroupChatMappers
       groupMessage.Id,
       groupMessage.GroupId,
       groupMessage.SenderId,
-      sender?.Name ?? string.Empty,
+      sender?.Name ?? DeletedSenderName,
       sender?.AvatarUrl,
       EnumWire.ToWire(groupMessage.Type),
       groupMessage.Text,
@@ -80,7 +81,7 @@ public static class GroupChatMappers
 
     return new GroupMessageReplyDto(
       replyTarget.Id,
-      replyTarget.Sender?.Name ?? string.Empty,
+      replyTarget.Sender?.Name ?? DeletedSenderName,
       EnumWire.ToWire(replyTarget.Type),
       preview);
   }

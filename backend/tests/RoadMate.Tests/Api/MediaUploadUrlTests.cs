@@ -55,7 +55,7 @@ public class MediaUploadUrlTests
   }
 
   [Fact]
-  public void GcsMediaStorage_CreateUploadUrl_defaults_to_signing_content_type_and_host_only()
+  public void GcsMediaStorage_CreateUploadUrl_defaults_to_enforcing_size_limit()
   {
     using var rsa = RSA.Create(2048);
     var credential = new ServiceAccountCredential(
@@ -63,12 +63,44 @@ public class MediaUploadUrlTests
         .FromPrivateKey(rsa.ExportPkcs8PrivateKeyPem()));
 
     var opts = new StorageOptions { Bucket = "se405-roadmate.firebasestorage.app" };
-    Assert.False(opts.EnforceSizeLimit);
+    Assert.True(opts.EnforceSizeLimit);
 
     var storage = new GcsMediaStorage(
       credential,
       null!,
       Options.Create(opts),
+      TimeProvider.System,
+      NullLogger<GcsMediaStorage>.Instance);
+
+    var objectPath = "users/alice/trips/60d10bc7-7e6c-4c83-8f47-658fcc171d3d/0e50e326f31c4477b1cf106188f5f98e.jpg";
+    var result = storage.CreateUploadUrl(objectPath, "image/jpeg", 5242880);
+
+    Assert.True(result.IsSuccess);
+    var signed = result.Value;
+    Assert.Equal("image/jpeg", signed.Headers["Content-Type"]);
+    Assert.Equal("0,5242880", signed.Headers["x-goog-content-length-range"]);
+
+    var uri = new Uri(signed.Url);
+    var rawParams = ParseRawQuery(uri);
+    Assert.Equal("content-type%3Bhost%3Bx-goog-content-length-range", rawParams["X-Goog-SignedHeaders"]);
+
+    VerifyV4Signature(rsa, "PUT", uri, rawParams,
+      [$"content-type:{signed.Headers["Content-Type"]}", "host:storage.googleapis.com", $"x-goog-content-length-range:{signed.Headers["x-goog-content-length-range"]}"],
+      "content-type;host;x-goog-content-length-range");
+  }
+
+  [Fact]
+  public void GcsMediaStorage_CreateUploadUrl_with_enforce_size_limit_disabled_signs_content_type_and_host_only()
+  {
+    using var rsa = RSA.Create(2048);
+    var credential = new ServiceAccountCredential(
+      new ServiceAccountCredential.Initializer("firebase-adminsdk-fbsvc@se405-roadmate.iam.gserviceaccount.com")
+        .FromPrivateKey(rsa.ExportPkcs8PrivateKeyPem()));
+
+    var storage = new GcsMediaStorage(
+      credential,
+      null!,
+      Options.Create(new StorageOptions { Bucket = "se405-roadmate.firebasestorage.app", EnforceSizeLimit = false }),
       TimeProvider.System,
       NullLogger<GcsMediaStorage>.Instance);
 

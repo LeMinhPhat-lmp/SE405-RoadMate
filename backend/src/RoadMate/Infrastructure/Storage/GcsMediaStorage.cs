@@ -12,7 +12,7 @@ namespace RoadMate.Infrastructure.Storage;
 /// quyền kiểm soát bằng IAM của service account – Firebase Storage Security Rules KHÔNG áp dụng cho URL này.
 /// </summary>
 public class GcsMediaStorage(ServiceAccountCredential serviceAccountCredential, StorageClient storageClient, IOptions<StorageOptions> storageOptions,
-  TimeProvider timeProvider, ILogger<GcsMediaStorage> logger) : IMediaStorage
+  TimeProvider timeProvider, ILogger<GcsMediaStorage> logger) : IMediaStorage, IDisposable
 {
   private readonly UrlSigner _urlSigner = UrlSigner.FromCredential(serviceAccountCredential);
   private const string SizeRangeHeader = "x-goog-content-length-range";
@@ -101,5 +101,34 @@ public class GcsMediaStorage(ServiceAccountCredential serviceAccountCredential, 
       logger.LogError(exception, "Đọc metadata {ObjectPath} thất bại (HTTP {Status})", objectPath, (int)exception.HttpStatusCode);
       return Error.External("STORAGE_UNAVAILABLE", "Không kiểm tra được file trên Storage.");
     }
+    catch (HttpRequestException exception)
+    {
+      logger.LogError(exception, "Lỗi kết nối khi đọc metadata {ObjectPath}", objectPath);
+      return Error.External("STORAGE_UNAVAILABLE", "Không kiểm tra được file trên Storage.");
+    }
+    catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+    {
+      logger.LogError(exception, "Quá thời gian chờ khi đọc metadata {ObjectPath}", objectPath);
+      return Error.External("STORAGE_UNAVAILABLE", "Không kiểm tra được file trên Storage.");
+    }
   }
+
+  public async Task DeleteObjectAsync(string objectPath, CancellationToken cancellationToken = default)
+  {
+    if (!IsValidObjectPath(objectPath)) return;
+    try
+    {
+      await storageClient.DeleteObjectAsync(storageOptions.Value.Bucket, objectPath, cancellationToken: cancellationToken);
+    }
+    catch (GoogleApiException exception) when (exception.HttpStatusCode == System.Net.HttpStatusCode.NotFound)
+    {
+      // Object already absent.
+    }
+    catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+    {
+      logger.LogWarning(exception, "Không xoá được object bị từ chối {ObjectPath} trên Storage", objectPath);
+    }
+  }
+
+  public void Dispose() => storageClient?.Dispose();
 }

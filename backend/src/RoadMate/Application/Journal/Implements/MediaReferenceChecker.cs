@@ -10,9 +10,10 @@ namespace RoadMate.Application.Journal.Implements;
 
 public class MediaReferenceChecker(IUserRepository userRepository, IMediaStorage mediaStorage, IOptions<StorageOptions> storageOptions, ILogger<MediaReferenceChecker> logger) : IMediaReferenceChecker
 {
-  public async Task<Result> CheckAsync(Guid userId, Guid tripId, MemoryType memoryType, string? mediaPath, string? currentMediaPath, CancellationToken cancellationToken)
+  public async Task<Result> CheckAsync(Guid userId, Guid tripId, MemoryType memoryType, string? mediaPath, string? currentMediaPath, CancellationToken cancellationToken, MemoryType? currentMemoryType = null)
   {
-    if (memoryType == MemoryType.Note || string.IsNullOrEmpty(mediaPath) || mediaPath == currentMediaPath) return Result.Success();
+    if (memoryType == MemoryType.Note || string.IsNullOrEmpty(mediaPath)) return Result.Success();
+    if (mediaPath == currentMediaPath && currentMemoryType == memoryType) return Result.Success();
     var user = await userRepository.GetByIdAsync(userId, cancellationToken: cancellationToken);
     if (user is null) return Errors.UserNotSynced;
     if (!MediaPaths.IsOwnedBy(mediaPath, user.FirebaseUid, tripId))
@@ -47,9 +48,15 @@ public class MediaReferenceChecker(IUserRepository userRepository, IMediaStorage
     var storedObjectResult = await mediaStorage.GetObjectAsync(mediaPath, cancellationToken);
     if (storedObjectResult.IsFailure) return storedObjectResult.Error;
     if (storedObjectResult.Value.SizeBytes > MediaPolicy.MaxBytes(mediaKind, settings))
+    {
+      await mediaStorage.DeleteObjectAsync(mediaPath, cancellationToken);
       return Error.Validation("FILE_TOO_LARGE", "File đã upload vượt dung lượng cho phép.");
+    }
     if (!MediaPolicy.TryGetExtension(mediaKind, (storedObjectResult.Value.ContentType ?? "").ToLowerInvariant(), out _))
+    {
+      await mediaStorage.DeleteObjectAsync(mediaPath, cancellationToken);
       return Error.Validation("UNSUPPORTED_CONTENT_TYPE", "File đã upload không đúng loại ảnh/video cho phép.");
+    }
     return Result.Success();
   }
 }

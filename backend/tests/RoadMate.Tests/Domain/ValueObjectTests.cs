@@ -83,9 +83,42 @@ public class EnumWireTests
   [Fact, Trait("Scenario", "D-WIRE-01")]
   public void Roundtrip_all_enums()
   {
-    foreach (var v in EnumWire.Values<AlertType>()) { Assert.True(EnumWire.TryParse<AlertType>(EnumWire.ToWire(v), out var back)); Assert.Equal(v, back); }
-    foreach (var v in EnumWire.Values<DeliveryStatus>()) { Assert.True(EnumWire.TryParse<DeliveryStatus>(EnumWire.ToWire(v), out var back)); Assert.Equal(v, back); }
-    foreach (var v in EnumWire.Values<AlertStatus>()) { Assert.True(EnumWire.TryParse<AlertStatus>(EnumWire.ToWire(v), out var back)); Assert.Equal(v, back); }
+    AssertRoundtrip<AlertType>();
+    AssertRoundtrip<AlertStatus>();
+    AssertRoundtrip<AlertResolver>();
+    AssertRoundtrip<SimulationMode>();
+    AssertRoundtrip<NotificationKind>();
+    AssertRoundtrip<DeliveryChannel>();
+    AssertRoundtrip<DeliveryStatus>();
+    AssertRoundtrip<RoadMate.Domain.Trips.TripStatus>();
+    AssertRoundtrip<RoadMate.Domain.Trips.MemoryType>();
+    AssertRoundtrip<RoadMate.Domain.Users.CrashSensitivity>();
+    AssertRoundtrip<RoadMate.Domain.Groups.GroupStatus>();
+    AssertRoundtrip<RoadMate.Domain.Groups.GroupRole>();
+    AssertRoundtrip<RoadMate.Domain.Groups.GroupMessageType>();
+    AssertRoundtrip<RoadMate.Domain.Groups.GroupVisibility>();
+    AssertRoundtrip<RoadMate.Domain.Groups.RidePace>();
+    AssertRoundtrip<RoadMate.Domain.Groups.JoinRequestStatus>();
+    AssertRoundtrip<RoadMate.Domain.Trips.TripVisibility>();
+    AssertRoundtrip<RoadMate.Domain.Inventory.InventoryScope>();
+    AssertRoundtrip<RoadMate.Domain.Inventory.InventoryCategory>();
+    AssertRoundtrip<RoadMate.Domain.Inventory.InventoryItemStatus>();
+    AssertRoundtrip<RoadMate.Domain.Chatbot.ChatbotMessageRole>();
+  }
+
+  private static void AssertRoundtrip<TEnum>() where TEnum : struct, Enum
+  {
+    var converter = new RoadMate.Infrastructure.Persistence.WireConverter<TEnum>();
+    var toProvider = converter.ConvertToProviderExpression.Compile();
+    var fromProvider = converter.ConvertFromProviderExpression.Compile();
+    foreach (var v in EnumWire.Values<TEnum>())
+    {
+      var wire = EnumWire.ToWire(v);
+      Assert.True(EnumWire.TryParse<TEnum>(wire, out var back));
+      Assert.Equal(v, back);
+      Assert.Equal(wire, toProvider(v));
+      Assert.Equal(v, fromProvider(wire));
+    }
   }
 
   [Fact, Trait("Scenario", "D-WIRE-02")]

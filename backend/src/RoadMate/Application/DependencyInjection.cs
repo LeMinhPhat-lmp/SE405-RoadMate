@@ -76,6 +76,7 @@ public static class DependencyInjection
     services.AddScoped<IAlertSimulationService, AlertSimulationService>();
     services.AddScoped<IAlertAckService, AlertAckService>();
     services.AddScoped<IDeliveryMessageBuilder, DeliveryMessageBuilder>();
+    services.AddScoped<IAlertDeliveryReconciler, AlertDeliveryReconciler>();
     services.AddScoped<IOutboxDeliveryService, OutboxDeliveryService>();
     services.AddScoped<IOutboxProcessor, OutboxProcessor>();
     services.AddScoped<IAlertRepeatProcessor, AlertRepeatProcessor>();
@@ -108,7 +109,9 @@ public static class DependencyInjection
     services.AddScoped<IPushNotifier, PushNotifier>();
 
     // Domain-event handlers (in-transaction EF state mutations, pre-commit)
+    services.AddScoped<IDomainEventHandler<AlertRaised>, AlertRaisedMarksTripLostSignal>();
     services.AddScoped<IDomainEventHandler<AlertClosed>, AlertClosedPlansSafeNotice>();
+    services.AddScoped<IDomainEventHandler<AlertClosed>, AlertClosedClearsLostSignal>();
     services.AddScoped<IDomainEventHandler<TripFinished>, TripFinishedClosesAlerts>();
     services.AddScoped<IDomainEventHandler<ExpectedReturnExtended>, ExpectedReturnExtendedClosesLateReturn>();
     services.AddScoped<IDomainEventHandler<LocationReported>, LocationReportedClosesLostSignal>();

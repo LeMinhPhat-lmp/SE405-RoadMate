@@ -19,15 +19,13 @@ public sealed class SignalRGroupChatBroadcaster(
   public async Task RemoveUserFromGroupChannelAsync(Guid groupId, Guid userId, CancellationToken cancellationToken = default)
   {
     var connectionIds = groupChatConnectionRegistry.DetachUserFromGroup(groupId, userId);
-    if (connectionIds.Count == 0)
-    {
-      return;
-    }
-
     var channelName = GroupChatHub.ChannelName(groupId);
     foreach (var connectionId in connectionIds)
     {
       await hubContext.Groups.RemoveFromGroupAsync(connectionId, channelName, cancellationToken);
     }
+
+    await hubContext.Clients.User(userId.ToString())
+      .SendAsync("RemovedFromGroup", new { groupId }, cancellationToken);
   }
 }

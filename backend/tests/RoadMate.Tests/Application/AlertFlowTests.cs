@@ -93,11 +93,20 @@ public class AlertRaiseTests
   [Fact, Trait("Scenario", "A-RAISE-08")]
   public async Task Unique_violation_race_returns_the_winner()
   {
-    var (w, owner, trip) = Setup(); var svc = w.Get<IAlertService>();
-    var winner = (await svc.CreateAsync(owner.Id, trip.Id, Req("race"), default)).Value;
-    w.ThrowUniqueOnNextSave = true;                              // a parallel request with the same clientId won the index
-    var loser = await w.Get<IAlertRaiser>().RaiseAsync(new RaiseAlertCommand(trip.Id, owner.Id, Make.ClientId("race2"), AlertType.Sos, Make.Point(), 50, null), w.Clock.Now, default);
-    Assert.True(loser.IsFailure || loser.Value.Alert.ClientId == "race2" || loser.Value.Alert.Id == winner.Id);
+    var (w, owner, trip) = Setup();
+    var policies = AlertPolicyResolver.CreateDefault();
+    var winner = Alert.Raise(trip.Id, owner.Id, Make.ClientId("race"), AlertType.Sos, Make.Point(), 50, null, policies.For(AlertType.Sos), TimeSpan.FromMinutes(2), w.Clock.Now);
+
+    // Simulate a parallel request inserting `winner` with the exact same clientId "race" while our uncommitted insert rolls back on unique violation.
+    w.OnBeforeSave = () => { w.Alerts.Clear(); w.Alerts.Add(winner); };
+    w.ThrowUniqueOnNextSave = true;
+
+    var loser = await w.Get<IAlertRaiser>().RaiseAsync(new RaiseAlertCommand(trip.Id, owner.Id, Make.ClientId("race"), AlertType.Sos, Make.Point(), 50, null), w.Clock.Now, default);
+
+    Assert.True(loser.IsSuccess);
+    Assert.False(loser.Value.Created);
+    Assert.Equal(winner.Id, loser.Value.Alert.Id);
+    Assert.Equal("race", loser.Value.Alert.ClientId);
   }
 
   [Fact, Trait("Scenario", "A-RAISE-09"), Trait("Scenario", "A-SIM-01")]
@@ -227,7 +236,10 @@ public class RepeatTests
   private static async Task<(World w, User o, Trip t)> Raised(AlertType type = AlertType.Crash)
   {
     var w = new World(); var o = w.AddUser(); var c = w.AddContact(o); var t = w.AddActiveTrip(o, c);
-    await w.Get<IAlertService>().CreateAsync(o.Id, t.Id, new CreateAlertRequest("c", EnumWire.ToWire(type), 1, 1, 50), default);
+    if (type is AlertType.LostSignal or AlertType.LateReturn)
+      await w.Get<IAlertRaiser>().RaiseAsync(new RaiseAlertCommand(t.Id, o.Id, Make.ClientId("c"), type, Make.Point(1, 1), 50, null), w.Clock.Now, default);
+    else
+      await w.Get<IAlertService>().CreateAsync(o.Id, t.Id, new CreateAlertRequest("c", EnumWire.ToWire(type), 1, 1, 50), default);
     return (w, o, t);
   }
 

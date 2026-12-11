@@ -2,12 +2,14 @@ using Microsoft.Extensions.Options;
 using RoadMate.Application.Abstractions.Messaging;
 using RoadMate.Application.Abstractions.Persistence;
 using RoadMate.Application.Alerts.Interfaces;
+using RoadMate.Application.Common;
 using RoadMate.Domain.Alerts;
 
 namespace RoadMate.Application.Alerts.Implements;
 
 public sealed class OutboxDeliveryService(
   INotificationDeliveryRepository notificationDeliveryRepository,
+  IAlertDeliveryReconciler alertDeliveryReconciler,
   IEnumerable<INotificationChannel> notificationChannels,
   IDeliveryMessageBuilder deliveryMessageBuilder,
   IUnitOfWork unitOfWork,
@@ -38,17 +40,40 @@ public sealed class OutboxDeliveryService(
     }
 
     var sendResult = await notificationChannel.SendAsync(notificationMessage, cancellationToken);
+    var completedAt = timeProvider.GetUtcNow();
     if (sendResult.IsSuccess)
     {
-      delivery.MarkSent(sendResult.Value, timeProvider.GetUtcNow());
-      if (delivery.Kind != NotificationKind.Closed) deliveryContext.Alert.MarkDelivered(timeProvider.GetUtcNow());
-    }
-    else
-    {
-      delivery.MarkFailed(sendResult.Error.Message, timeProvider.GetUtcNow(), alertOptions.Value.Retry);
+      await PersistSentAsync(deliveryId, delivery, sendResult.Value, completedAt, cancellationToken);
+      return;
     }
 
+    delivery.MarkFailed(sendResult.Error.Message, completedAt, alertOptions.Value.Retry);
     await unitOfWork.SaveChangesAsync(cancellationToken);
+  }
+
+  private async Task PersistSentAsync(Guid deliveryId, NotificationDelivery initialDelivery, string providerMessageId, DateTimeOffset completedAt, CancellationToken cancellationToken)
+  {
+    var currentDelivery = initialDelivery;
+    for (var attempt = 1; ; attempt++)
+    {
+      try
+      {
+        currentDelivery.MarkSent(providerMessageId, completedAt);
+        if (currentDelivery.Kind != NotificationKind.Closed)
+        {
+          await alertDeliveryReconciler.ReconcileDeliveredAsync(currentDelivery.AlertId, completedAt, cancellationToken);
+        }
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return;
+      }
+      catch (ConcurrencyConflictException) when (attempt < 3)
+      {
+        unitOfWork.DiscardChanges();
+        var reloaded = await notificationDeliveryRepository.GetByIdAsync(deliveryId, shouldTrackChanges: true, cancellationToken);
+        if (reloaded is null || reloaded.Status != DeliveryStatus.Processing) return;
+        currentDelivery = reloaded;
+      }
+    }
   }
 
   public async Task MarkFailedAfterErrorAsync(Guid deliveryId, string errorMessage, CancellationToken cancellationToken)

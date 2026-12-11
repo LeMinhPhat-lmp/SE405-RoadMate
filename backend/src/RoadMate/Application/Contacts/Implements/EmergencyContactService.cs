@@ -23,7 +23,7 @@ public class EmergencyContactService(IUserRepository userRepository, IEmergencyC
       var phoneNumberResult = PhoneNumber.ParseVietnam(request.Phone);
       if (phoneNumberResult.IsFailure) return phoneNumberResult.Error;
       var linkedUserId = await LinkedUserAsync(phoneNumberResult.Value, userId, retryCancellationToken);
-      var addContactResult = user.AddContact(request.Name, phoneNumberResult.Value, request.Relation, request.Priority, linkedUserId);
+      var addContactResult = user.AddContact(request.Name, phoneNumberResult.Value, request.Relation, request.Priority, linkedUserId, timeProvider.GetUtcNow());
       if (addContactResult.IsFailure) return addContactResult.Error;
       await unitOfWork.SaveChangesAsync(retryCancellationToken);
       return addContactResult.Value.ToDto();

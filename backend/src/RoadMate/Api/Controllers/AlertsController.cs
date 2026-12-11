@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using RoadMate.Application.Alerts.Interfaces;
 using RoadMate.Application.Alerts.DTOs.Requests;
 
@@ -11,6 +12,7 @@ public class AlertsController(IAlertService alertService, IAlertLifecycleService
   /// Nếu chưa cấu hình, cảnh báo vẫn được tạo nhưng "gửi" chỉ là ghi log.
   /// </remarks>
   [HttpPost("trips/{tripId:guid}/alerts")]
+  [EnableRateLimiting("alerts")]
   public async Task<IActionResult> Create(Guid tripId, CreateAlertRequest request, CancellationToken cancellationToken) => HandleCreated(await alertService.CreateAsync(UserId, tripId, request, cancellationToken));
 
   [HttpGet("trips/{tripId:guid}/alerts")]

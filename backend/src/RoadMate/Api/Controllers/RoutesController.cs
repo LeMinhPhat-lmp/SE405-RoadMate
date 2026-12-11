@@ -15,6 +15,7 @@ public class RoutesController(IRoutingService routingService) : ApiControllerBas
   /// nếu không có sẽ trả cảnh báo trong <c>warnings</c> (ROUTE_HAS_HIGHWAY / ROUTE_HAS_TOLL).
   /// </remarks>
   [HttpPost("routes/directions")]
+  [EnableRateLimiting("maps-heavy")]
   public async Task<IActionResult> Directions(DirectionsRequest request, CancellationToken cancellationToken) => Handle(await routingService.DirectionsAsync(request, cancellationToken));
 
   /// <remarks>⚠ CẦN CẤU HÌNH Goong:ApiKey. Distance Matrix V2: tối đa 10 điểm đi × 25 điểm đến. Dùng cho ETA nhanh, khoảng cách tới thành viên nhóm…</remarks>

@@ -60,6 +60,7 @@ public sealed partial class World
   public readonly List<TripComment> TripComments = [];
   public readonly FakeStorage Storage = new();
   public readonly List<TripPointSample> Points = [];
+  public readonly List<(Guid TripId, TripPointSample Sample)> TripPoints = [];
   public readonly Dictionary<Guid, TripLiveUpdate> Live = [];
   public readonly List<(Guid Group, Guid User, GeoPoint At)> GroupLocations = [];
   public readonly RecordingChannel Sms = new(DeliveryChannel.Sms), PushCh = new(DeliveryChannel.Push);
@@ -116,6 +117,8 @@ public sealed partial class World
     RegisterProfileAndChatbotFakes(s);
     s.AddSingleton<IGeocodingService, NoGeocoder>();
     s.AddSingleton<IIsolatedExecutor, ScopedExecutor>();
+    s.AddSingleton<IDistributedLock, FakeDistributedLock>();
+    s.AddSingleton<ICooldown>(new RoadMate.Infrastructure.Background.MemoryCooldown(Clock));
     Provider = s.BuildServiceProvider();
     Scope = Provider.CreateScope();
   }
@@ -158,10 +161,11 @@ public sealed partial class World
     public async Task<int> SaveChangesAsync(CancellationToken ct = default)
     {
       var dispatched = new List<IDomainEvent>();
+      var reachedLimit = true;
       for (var round = 0; round < 5; round++)
       {
         var pending = w.AllEntities().Where(e => e.DomainEvents.Count > 0).ToList();
-        if (pending.Count == 0) break;
+        if (pending.Count == 0) { reachedLimit = false; break; }
         var events = pending.SelectMany(e => e.DomainEvents).ToList();
         foreach (var e in pending) e.ClearDomainEvents();
         dispatched.AddRange(events);
@@ -172,6 +176,8 @@ public sealed partial class World
             await (Task)handlerType.GetMethod("HandleAsync")!.Invoke(h, [ev, ct])!;
         }
       }
+      if (reachedLimit && w.AllEntities().Any(e => e.DomainEvents.Count > 0))
+        throw new InvalidOperationException("Sự kiện domain chưa xử lý xong sau 5 vòng (có thể đang lặp vô hạn).");
       if (w.OnBeforeSave is { } beforeSave) { w.OnBeforeSave = null; beforeSave(); }
       if (w.ThrowUniqueOnNextSave) { w.ThrowUniqueOnNextSave = false; throw new UniqueViolationException("test"); }
       if (w.PendingMessages.Count > 0)
@@ -205,7 +211,11 @@ public sealed partial class World
       catch
       {
         _transactionDepth = Math.Max(0, _transactionDepth - 1);
-        if (_transactionDepth == 0) _deferredPostCommit.Clear();
+        if (_transactionDepth == 0)
+        {
+          _deferredPostCommit.Clear();
+          w.PendingMessages.Clear();
+        }
         throw;
       }
     }
@@ -314,6 +324,10 @@ public sealed partial class World
       return Task.FromResult(CursorPagination.ToPage(rows, take, t => new CursorPosition(t.CreatedAt, t.Id)));
     }
     public Task<bool> HasActiveAsync(Guid owner, CancellationToken ct = default) => Task.FromResult(Active.Any(t => t.OwnerId == owner && t.Status == TripStatus.Active));
+    public Task<IReadOnlyList<Guid>> ListActiveIdsAsync(CancellationToken ct = default) =>
+      Task.FromResult<IReadOnlyList<Guid>>(Active.Where(t => t.Status == TripStatus.Active).Select(t => t.Id).ToList());
+    public Task<Trip?> GetActiveWithLiveAsync(Guid tripId, CancellationToken ct = default) =>
+      Task.FromResult(Active.FirstOrDefault(t => t.Id == tripId && t.Status == TripStatus.Active));
     public Task<IReadOnlyList<Trip>> ListActiveForMonitoringAsync(CancellationToken ct = default) =>
       Task.FromResult<IReadOnlyList<Trip>>(Active.Where(t => t.Status == TripStatus.Active).ToList());
     public Task<IReadOnlyList<Trip>> ListInGroupAsync(Guid user, Guid group, CancellationToken ct = default) =>
@@ -322,7 +336,15 @@ public sealed partial class World
 
   private sealed class FakeTelemetry(World w) : ITripTelemetryWriter, ITripPointReader
   {
-    public Task<int> AppendPointsAsync(Guid tripId, IReadOnlyList<TripPointSample> s, CancellationToken ct = default) { w.Points.AddRange(s); return Task.FromResult(s.Count); }
+    public Task<int> AppendPointsAsync(Guid tripId, IReadOnlyList<TripPointSample> s, CancellationToken ct = default)
+    {
+      foreach (var sample in s)
+      {
+        w.Points.Add(sample);
+        w.TripPoints.Add((tripId, sample));
+      }
+      return Task.FromResult(s.Count);
+    }
     public Task<bool> UpsertLiveIfNewerAsync(TripLiveUpdate u, CancellationToken ct = default)
     {
       if (w.Live.TryGetValue(u.TripId, out var cur) && u.ReportedAt < cur.ReportedAt) return Task.FromResult(false);
@@ -340,8 +362,16 @@ public sealed partial class World
       typeof(Trip).GetProperty("Live")!.SetValue(trip, live);
     }
 
-    public Task<IReadOnlyList<TripPointSample>> ListAsync(Guid tripId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<TripPointSample>>(w.Points.OrderBy(p => p.RecordedAt).ToList());
-    public Task<IReadOnlyList<TripPointSample>> LastAsync(Guid tripId, int take, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<TripPointSample>>(w.Points.OrderByDescending(p => p.RecordedAt).Take(take).ToList());
+    public Task<IReadOnlyList<TripPointSample>> ListAsync(Guid tripId, CancellationToken ct = default)
+    {
+      var source = w.TripPoints.Count > 0 ? w.TripPoints.Where(p => p.TripId == tripId).Select(p => p.Sample) : w.Points;
+      return Task.FromResult<IReadOnlyList<TripPointSample>>(source.OrderBy(p => p.RecordedAt).ToList());
+    }
+    public Task<IReadOnlyList<TripPointSample>> LastAsync(Guid tripId, int take, CancellationToken ct = default)
+    {
+      var source = w.TripPoints.Count > 0 ? w.TripPoints.Where(p => p.TripId == tripId).Select(p => p.Sample) : w.Points;
+      return Task.FromResult<IReadOnlyList<TripPointSample>>(source.OrderByDescending(p => p.RecordedAt).Take(take).Reverse().ToList());
+    }
   }
 
   private sealed class FakeAlerts(World w) : IAlertRepository
@@ -556,7 +586,7 @@ public sealed partial class World
       if (!string.IsNullOrWhiteSpace(query.Tag))
       {
         var token = $",{query.Tag},";
-        groupQuery = groupQuery.Where(g => g.TagsCsv is not null && ($",{g.TagsCsv},").Contains(token, StringComparison.OrdinalIgnoreCase));
+        groupQuery = groupQuery.Where(g => g.TagsCsv is not null && ($",{g.TagsCsv},").Contains(token, StringComparison.Ordinal));
       }
       if (query.HasSlotsOnly) groupQuery = groupQuery.Where(g => g.Members.Count < g.MaxMembers);
       if (query.NearLatitude is { } nearLat && query.NearLongitude is { } nearLng && query.RadiusKilometers is { } radiusKm)
@@ -634,6 +664,15 @@ public sealed partial class World
       await work(scope.ServiceProvider.GetRequiredService<T>());
     }
   }
+
+  private sealed class FakeDistributedLock : IDistributedLock
+  {
+    public async Task<bool> TryRunWithLockAsync(string lockName, Func<CancellationToken, Task> action, CancellationToken cancellationToken = default)
+    {
+      await action(cancellationToken);
+      return true;
+    }
+  }
 }
 
 public static class OptionsExt
@@ -665,9 +704,15 @@ public sealed class RecordingPush : IPushNotifier
 public sealed class FakeStorage : IMediaStorage
 {
   public StoredObject? Existing = new(1024, "image/jpeg");
+  public readonly List<string> DeletedPaths = [];
   public Result<SignedUpload> CreateUploadUrl(string path, string contentType, long max) =>
     new SignedUpload("https://storage.test/up/" + path, new Dictionary<string, string> { ["Content-Type"] = contentType }, DateTime.UtcNow.AddMinutes(15));
   public Result<SignedUrl> CreateDownloadUrl(string path) => new SignedUrl("https://storage.test/dl/" + path, DateTime.UtcNow.AddHours(1));
   public Task<Result<StoredObject>> GetObjectAsync(string path, CancellationToken ct) =>
-    Task.FromResult<Result<StoredObject>>(Existing is null ? Error.NotFound("MEDIA_OBJECT_NOT_FOUND", "x") : Existing);
+    Task.FromResult<Result<StoredObject>>(Existing is null ? Error.NotFound("MEDIA_NOT_UPLOADED", "File chưa được upload lên Storage.") : Existing);
+  public Task DeleteObjectAsync(string path, CancellationToken ct = default)
+  {
+    DeletedPaths.Add(path);
+    return Task.CompletedTask;
+  }
 }

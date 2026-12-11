@@ -13,11 +13,13 @@ public sealed class TripCommentConfiguration : IEntityTypeConfiguration<TripComm
     entityBuilder.HasOne(comment => comment.Trip)
       .WithMany()
       .HasForeignKey(comment => comment.TripId)
+      .IsRequired(false)
       .OnDelete(DeleteBehavior.Cascade);
 
     entityBuilder.HasOne(comment => comment.Author)
       .WithMany()
       .HasForeignKey(comment => comment.AuthorId)
+      .IsRequired(false)
       .OnDelete(DeleteBehavior.Restrict);
 
     entityBuilder.HasOne(comment => comment.ParentComment)

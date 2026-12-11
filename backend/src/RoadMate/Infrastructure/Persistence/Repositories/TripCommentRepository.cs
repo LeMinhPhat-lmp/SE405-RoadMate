@@ -48,14 +48,14 @@ public sealed class TripCommentRepository(AppDbContext dbContext, ICurrentUser c
     return CursorPagination.ToPage(comments, normalizedLimit, comment => new CursorPosition(comment.CreatedAt, comment.Id));
   }
 
-  public async Task<bool> SoftDeleteIfActiveAsync(
+  public async Task<int> SoftDeleteIfActiveAsync(
     Guid commentId,
     Guid tripId,
     Guid deletedBy,
     DateTimeOffset deletedAt,
     CancellationToken cancellationToken = default)
   {
-    var affectedRows = await Set
+    var affectedParent = await Set
       .IgnoreQueryFilters()
       .Where(comment => comment.Id == commentId && comment.TripId == tripId && comment.DeletedAt == null)
       .ExecuteUpdateAsync(
@@ -65,6 +65,18 @@ public sealed class TripCommentRepository(AppDbContext dbContext, ICurrentUser c
           .SetProperty(comment => comment.UpdatedAt, deletedAt)
           .SetProperty(comment => comment.UpdatedBy, deletedBy),
         cancellationToken);
-    return affectedRows > 0;
+    if (affectedParent == 0) return 0;
+
+    var affectedReplies = await Set
+      .IgnoreQueryFilters()
+      .Where(comment => comment.ParentCommentId == commentId && comment.TripId == tripId && comment.DeletedAt == null)
+      .ExecuteUpdateAsync(
+        setters => setters
+          .SetProperty(comment => comment.DeletedAt, deletedAt)
+          .SetProperty(comment => comment.DeletedBy, deletedBy)
+          .SetProperty(comment => comment.UpdatedAt, deletedAt)
+          .SetProperty(comment => comment.UpdatedBy, deletedBy),
+        cancellationToken);
+    return affectedParent + affectedReplies;
   }
 }

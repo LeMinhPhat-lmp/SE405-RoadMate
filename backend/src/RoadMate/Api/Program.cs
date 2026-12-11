@@ -34,7 +34,7 @@ try
     .AddAppAuthentication(configuration, isDevAuthEnabled)
     .AddApplication()                 // Domain policies, validators, services, event handlers
     .AddInfrastructure(configuration)           // EF/Postgres, repositories, outbox channels, Goong, Open-Meteo, Firebase
-    .AddAppWorkers()
+    .AddAppWorkers(configuration)
     .AddWebApi(configuration, applicationBuilder.Environment)
     .AddAppSwagger(isDevAuthEnabled);
 
@@ -52,9 +52,9 @@ try
   webApplication.UseStatusCodePages();
   if (webApplication.Environment.IsDevelopment()) { webApplication.UseSwagger(); webApplication.UseSwaggerUI(); }
   webApplication.UseCors();
-  webApplication.UseRateLimiter();
   webApplication.UseAuthentication();
   webApplication.UseAuthorization();
+  webApplication.UseRateLimiter();
   webApplication.MapControllers();
   webApplication.MapHub<GroupChatHub>("/hubs/group-chat");
   // live = process is up (no dependencies); ready = database reachable. /health stays as a backward-compatible alias of live.

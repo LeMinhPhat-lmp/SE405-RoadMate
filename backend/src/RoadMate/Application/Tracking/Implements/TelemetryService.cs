@@ -41,8 +41,9 @@ public class TelemetryService(ITripRepository tripRepository, ITripTelemetryWrit
 
   private async Task<Result> ReportAsync(Trip trip, TripLiveUpdate liveUpdate, CancellationToken cancellationToken)
   {
-    if (!await tripTelemetryWriter.UpsertLiveIfNewerAsync(liveUpdate, cancellationToken)) return Result.Success();
-    trip.ReportLocation(liveUpdate.Location, liveUpdate.Battery, liveUpdate.ReceivedAt);
+    var positionAdvanced = await tripTelemetryWriter.UpsertLiveIfNewerAsync(liveUpdate, cancellationToken);
+    if (!positionAdvanced && !trip.LostSignalAlertOpen) return Result.Success();
+    trip.ReportLocation(liveUpdate.Location, liveUpdate.Battery, liveUpdate.ReceivedAt, positionAdvanced);
     await unitOfWork.SaveChangesAsync(cancellationToken);                       // LocationReported → lost-signal closing + group position (same transaction)
     return Result.Success();
   }
