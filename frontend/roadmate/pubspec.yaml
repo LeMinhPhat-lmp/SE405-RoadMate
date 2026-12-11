@@ -27,7 +27,6 @@ dependencies:
   sensors_plus: ^7.1.1
   flutter_tts: ^4.2.5
   vibration: ^3.2.1
-  flutter_ringtone_player: ^4.0.0+4
   wakelock_plus: ^1.5.2
 
 dev_dependencies:

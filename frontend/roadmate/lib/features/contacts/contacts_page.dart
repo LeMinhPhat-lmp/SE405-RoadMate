@@ -3,9 +3,15 @@ part of '../../main.dart';
 /// RM/33 – up to 5 emergency contacts ordered by priority, with a test
 /// message that does not raise a real alert.
 class ContactsPage extends StatefulWidget {
-  const ContactsPage({required this.api, this.showBack = false, super.key});
+  const ContactsPage({
+    required this.api,
+    this.showBack = false,
+    this.refresh,
+    super.key,
+  });
   final RoadMateApi api;
   final bool showBack;
+  final ValueListenable<int>? refresh;
 
   static const maxContacts = 5;
 
@@ -13,7 +19,11 @@ class ContactsPage extends StatefulWidget {
   State<ContactsPage> createState() => _ContactsPageState();
 }
 
-class _ContactsPageState extends State<ContactsPage> {
+class _ContactsPageState extends State<ContactsPage>
+    with RefreshableTab<ContactsPage> {
+  @override
+  ValueListenable<int>? get refreshSignal => widget.refresh;
+
   late Future<List<Map<String, dynamic>>> contacts;
   bool testing = false;
 
@@ -33,7 +43,10 @@ class _ContactsPageState extends State<ContactsPage> {
     return list;
   }
 
-  void reload() => setState(() => contacts = _load());
+  @override
+  void reload() => setState(() {
+    contacts = _load();
+  });
 
   Future<void> _edit(
     List<Map<String, dynamic>> all, [

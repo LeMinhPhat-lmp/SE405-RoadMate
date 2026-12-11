@@ -52,7 +52,9 @@ class _TripSummaryPageState extends State<TripSummaryPage> {
             children: [
               ErrorBanner(snapshot.error.toString()),
               FilledButton(
-                onPressed: () => setState(() => data = _load()),
+                onPressed: () => setState(() {
+                  data = _load();
+                }),
                 child: const Text('Thử lại'),
               ),
             ],
@@ -81,7 +83,12 @@ class _TripSummaryPageState extends State<TripSummaryPage> {
           ('${stats['alertCount'] ?? 0}', 'Cảnh báo'),
         ];
         return ListView(
-          padding: const EdgeInsets.all(20),
+          padding: EdgeInsets.fromLTRB(
+            20,
+            20,
+            20,
+            20 + MediaQuery.paddingOf(context).bottom,
+          ),
           children: [
             if (end != null)
               Align(
@@ -115,13 +122,17 @@ class _TripSummaryPageState extends State<TripSummaryPage> {
               ),
             ),
             const SizedBox(height: 12),
-            GridView.count(
-              crossAxisCount: 2,
+            GridView(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 2.6,
+              // Fixed height instead of an aspect ratio, so tiles never
+              // overflow on narrow screens or with large system fonts.
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                mainAxisExtent: 76,
+              ),
               children: [
                 for (final (value, label) in tiles)
                   MetricTile(value: value, label: label),

@@ -280,7 +280,7 @@ class _TripSafetyPageState extends State<TripSafetyPage> {
     body: loading
         ? const Center(child: CircularProgressIndicator())
         : ListView(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
             children: [
               TextField(
                 controller: title,

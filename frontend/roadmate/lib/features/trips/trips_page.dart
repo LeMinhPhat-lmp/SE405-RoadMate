@@ -1,15 +1,24 @@
 part of '../../main.dart';
 
 class TripsPage extends StatefulWidget {
-  const TripsPage({required this.api, required this.runtime, super.key});
+  const TripsPage({
+    required this.api,
+    required this.runtime,
+    this.refresh,
+    super.key,
+  });
   final RoadMateApi api;
   final TripRuntime runtime;
+  final ValueListenable<int>? refresh;
 
   @override
   State<TripsPage> createState() => _TripsPageState();
 }
 
-class _TripsPageState extends State<TripsPage> {
+class _TripsPageState extends State<TripsPage> with RefreshableTab<TripsPage> {
+  @override
+  ValueListenable<int>? get refreshSignal => widget.refresh;
+
   late Future<List<Map<String, dynamic>>> trips;
 
   @override
@@ -18,7 +27,10 @@ class _TripsPageState extends State<TripsPage> {
     trips = widget.api.getTrips();
   }
 
-  void reload() => setState(() => trips = widget.api.getTrips());
+  @override
+  void reload() => setState(() {
+    trips = widget.api.getTrips();
+  });
 
   @override
   Widget build(BuildContext context) => RefreshIndicator(
