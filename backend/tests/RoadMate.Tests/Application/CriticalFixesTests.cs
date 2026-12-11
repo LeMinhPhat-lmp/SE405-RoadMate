@@ -448,6 +448,7 @@ public class CriticalFixesTests
 
   private sealed class AlwaysAllowCooldown : ICooldown
   {
+    public bool IsActive(string key) => false;
     public bool TryAcquire(string key, TimeSpan duration) => true;
   }
 

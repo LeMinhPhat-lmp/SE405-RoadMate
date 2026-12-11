@@ -119,11 +119,9 @@ public sealed partial class Trip : FullAuditedEntity, IAggregateRoot
   public Result Start(DateTimeOffset startedAt, DateTimeOffset? expectedReturnTime = null, bool? isLiveShareEnabled = null)
   {
     if (Status > TripStatus.Draft) return Errors.TripNotDraft;
-    if (expectedReturnTime.HasValue)
-    {
-      if (expectedReturnTime.Value <= startedAt) return Errors.InvalidReturnTime;
-      ExpectedReturnTime = expectedReturnTime.Value;
-    }
+    var effectiveReturnTime = expectedReturnTime ?? ExpectedReturnTime;
+    if (effectiveReturnTime.HasValue && effectiveReturnTime.Value <= startedAt) return Errors.InvalidReturnTime;
+    if (expectedReturnTime.HasValue) ExpectedReturnTime = expectedReturnTime.Value;
     if (isLiveShareEnabled.HasValue) LiveShare = isLiveShareEnabled.Value;
     Status = TripStatus.Active;
     StartTime = startedAt;

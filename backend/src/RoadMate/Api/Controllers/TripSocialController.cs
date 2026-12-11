@@ -35,7 +35,7 @@ public sealed class TripSocialController(
     Handle(await tripFeedService.ListMemoriesAsync(UserId, tripId, cursor, limit, cancellationToken));
 
   [HttpPost("public/trips/{id:guid}/like")]
-  [EnableRateLimiting("public")]
+  [EnableRateLimiting("social")]
   public async Task<IActionResult> Like(
     [FromRoute(Name = "id")] Guid tripId,
     CancellationToken cancellationToken) =>
@@ -48,7 +48,7 @@ public sealed class TripSocialController(
     Handle(await tripInteractionService.UnlikeAsync(UserId, tripId, cancellationToken));
 
   [HttpPost("public/trips/{id:guid}/bookmark")]
-  [EnableRateLimiting("public")]
+  [EnableRateLimiting("social")]
   public async Task<IActionResult> Bookmark(
     [FromRoute(Name = "id")] Guid tripId,
     CancellationToken cancellationToken) =>
@@ -70,7 +70,7 @@ public sealed class TripSocialController(
     Handle(await tripCommentService.ListCommentsAsync(UserId, tripId, parentId, cursor, limit, cancellationToken));
 
   [HttpPost("public/trips/{id:guid}/comments")]
-  [EnableRateLimiting("public")]
+  [EnableRateLimiting("social")]
   public async Task<IActionResult> AddComment(
     [FromRoute(Name = "id")] Guid tripId,
     CreateTripCommentRequest request,
@@ -85,7 +85,7 @@ public sealed class TripSocialController(
     Handle(await tripCommentService.DeleteCommentAsync(UserId, tripId, commentId, cancellationToken));
 
   [HttpPost("public/trips/{id:guid}/clone")]
-  [EnableRateLimiting("public")]
+  [EnableRateLimiting("social")]
   public async Task<IActionResult> Clone(
     [FromRoute(Name = "id")] Guid tripId,
     [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CloneTripRequest? request,

@@ -104,12 +104,10 @@ namespace RoadMate.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ClientId")
-                        .IsUnique();
-
-                    b.HasIndex("UserId");
-
                     b.HasIndex("Status", "NextRepeatAt");
+
+                    b.HasIndex("UserId", "ClientId")
+                        .IsUnique();
 
                     b.HasIndex("TripId", "CreatedAt", "Id");
 
@@ -450,6 +448,9 @@ namespace RoadMate.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("PlannedTripId");
 
+                    b.HasIndex("Status")
+                        .HasFilter("\"Status\" = 'riding' AND \"DeletedAt\" IS NULL");
+
                     b.HasIndex("Visibility", "Status", "DepartAt");
 
                     b.HasIndex("Visibility", "Status", "CreatedAt", "Id");
@@ -632,6 +633,8 @@ namespace RoadMate.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CreatedAt");
+
                     b.HasIndex("ReplyToMessageId");
 
                     b.HasIndex("SenderId");
@@ -737,8 +740,16 @@ namespace RoadMate.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("OwnerUserId");
 
+                    b.HasIndex("GroupId", "SuggestionRuleKey")
+                        .IsUnique()
+                        .HasFilter("\"GroupId\" IS NOT NULL AND \"SuggestionRuleKey\" IS NOT NULL AND \"DeletedAt\" IS NULL");
+
                     b.HasIndex("TripId", "SortOrder")
                         .HasFilter("\"TripId\" IS NOT NULL");
+
+                    b.HasIndex("TripId", "SuggestionRuleKey")
+                        .IsUnique()
+                        .HasFilter("\"TripId\" IS NOT NULL AND \"SuggestionRuleKey\" IS NOT NULL AND \"DeletedAt\" IS NULL");
 
                     b.HasIndex("GroupId", "Category", "Status")
                         .HasFilter("\"GroupId\" IS NOT NULL");
@@ -820,6 +831,8 @@ namespace RoadMate.Infrastructure.Persistence.Migrations
                     b.HasIndex("ParentCommentId");
 
                     b.HasIndex("TripId", "CreatedAt", "Id");
+
+                    b.HasIndex("TripId", "ParentCommentId", "CreatedAt", "Id");
 
                     b.ToTable("TripComments");
                 });
@@ -1291,7 +1304,8 @@ namespace RoadMate.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer");
 
                     b.Property<string>("Relation")
-                        .HasColumnType("text");
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
 
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -1308,7 +1322,9 @@ namespace RoadMate.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Phone");
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("UserId", "Phone")
+                        .IsUnique()
+                        .HasFilter("\"DeletedAt\" IS NULL");
 
                     b.ToTable("EmergencyContacts");
                 });
@@ -1319,10 +1335,12 @@ namespace RoadMate.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<string>("AvatarUrl")
-                        .HasColumnType("text");
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
 
                     b.Property<string>("BloodType")
-                        .HasColumnType("text");
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<string>("CrashSensitivity")
                         .IsRequired()
@@ -1342,10 +1360,12 @@ namespace RoadMate.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<string>("Email")
-                        .HasColumnType("text");
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
 
                     b.Property<string>("FcmToken")
-                        .HasColumnType("text");
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
 
                     b.Property<string>("FirebaseUid")
                         .IsRequired()
@@ -1357,24 +1377,30 @@ namespace RoadMate.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Language")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
 
                     b.Property<string>("MedicalNotes")
-                        .HasColumnType("text");
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("Phone")
-                        .HasColumnType("text");
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<string>("PlateNumber")
-                        .HasColumnType("text");
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
 
                     b.Property<string>("Theme")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -1383,7 +1409,8 @@ namespace RoadMate.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<string>("VehicleType")
-                        .HasColumnType("text");
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<uint>("xmin")
                         .IsConcurrencyToken()
@@ -1540,6 +1567,11 @@ namespace RoadMate.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("RoadMate.Domain.Groups.GroupMessage", b =>
                 {
+                    b.HasOne("RoadMate.Domain.Groups.Group", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("RoadMate.Domain.Groups.GroupMessage", "ReplyToMessage")
                         .WithMany()
                         .HasForeignKey("ReplyToMessageId")
@@ -1706,6 +1738,14 @@ namespace RoadMate.Infrastructure.Persistence.Migrations
                         .HasForeignKey("RoadMate.Domain.Trips.TripLive", "TripId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("RoadMate.Domain.Trips.TripPoint", b =>
+                {
+                    b.HasOne("RoadMate.Domain.Trips.Trip", null)
+                        .WithMany()
+                        .HasForeignKey("TripId")
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("RoadMate.Domain.Trips.TripStats", b =>

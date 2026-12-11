@@ -38,7 +38,7 @@ public sealed class PublicGroupService(
     double? searchRadiusKilometers = null;
     if (filterRequest.RadiusKm is { } requestedRadius)
     {
-      if (requestedRadius <= 0 || requestedRadius > 500) return GroupErrors.InvalidRadius;
+      if (!double.IsFinite(requestedRadius) || requestedRadius <= 0 || requestedRadius > 500) return GroupErrors.InvalidRadius;
       searchRadiusKilometers = requestedRadius;
     }
     else if (filterRequest.NearLat.HasValue)
@@ -72,8 +72,7 @@ public sealed class PublicGroupService(
   public async Task<Result<PublicGroupDetailDto>> GetPublicDetailAsync(Guid viewerUserId, Guid groupId, CancellationToken cancellationToken)
   {
     var group = await groupRepository.GetByIdAsync(groupId, shouldTrackChanges: false, cancellationToken);
-    if (group is null) return GroupErrors.NotFound;
-    if (group.Visibility != GroupVisibility.Public) return GroupErrors.NotPublic;
+    if (group is null || group.Visibility != GroupVisibility.Public) return GroupErrors.NotFound;
 
     var detail = await publicGroupReadModel.GetPublicDetailAsync(groupId, viewerUserId, cancellationToken);
     return detail is null ? GroupErrors.NotFound : detail;

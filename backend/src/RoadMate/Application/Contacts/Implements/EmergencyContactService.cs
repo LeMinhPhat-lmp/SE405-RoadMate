@@ -11,6 +11,8 @@ namespace RoadMate.Application.Contacts.Implements;
 
 public class EmergencyContactService(IUserRepository userRepository, IEmergencyContactRepository emergencyContactRepository, IUnitOfWork unitOfWork, TimeProvider timeProvider) : IEmergencyContactService
 {
+  public static readonly Error DuplicateContactPhone = Error.Conflict("DUPLICATE_CONTACT_PHONE", "Số điện thoại này đã có trong danh bạ khẩn cấp.");
+
   public async Task<Result<List<ContactResponse>>> ListAsync(Guid userId, CancellationToken cancellationToken) =>
     (await emergencyContactRepository.ListForUserAsync(userId, cancellationToken)).Select(emergencyContact => emergencyContact.ToDto()).ToList();
 
@@ -25,7 +27,8 @@ public class EmergencyContactService(IUserRepository userRepository, IEmergencyC
       var linkedUserId = await LinkedUserAsync(phoneNumberResult.Value, userId, retryCancellationToken);
       var addContactResult = user.AddContact(request.Name, phoneNumberResult.Value, request.Relation, request.Priority, linkedUserId, timeProvider.GetUtcNow());
       if (addContactResult.IsFailure) return addContactResult.Error;
-      await unitOfWork.SaveChangesAsync(retryCancellationToken);
+      try { await unitOfWork.SaveChangesAsync(retryCancellationToken); }
+      catch (UniqueViolationException) { unitOfWork.DiscardChanges(); return DuplicateContactPhone; }
       return addContactResult.Value.ToDto();
     }, cancellationToken: cancellationToken);
 
@@ -36,10 +39,19 @@ public class EmergencyContactService(IUserRepository userRepository, IEmergencyC
     var phoneNumberResult = PhoneNumber.ParseVietnam(request.Phone);
     if (phoneNumberResult.IsFailure) return phoneNumberResult.Error;
     var isPhoneChanged = phoneNumberResult.Value.Value != emergencyContact.Phone;
+    if (isPhoneChanged)
+    {
+      var existingContacts = await emergencyContactRepository.ListForUserAsync(userId, cancellationToken);
+      if (existingContacts.Any(contact => contact.Id != contactId && contact.Phone == phoneNumberResult.Value.Value))
+      {
+        return DuplicateContactPhone;
+      }
+    }
     var linkedUserId = isPhoneChanged ? await LinkedUserAsync(phoneNumberResult.Value, userId, cancellationToken) : emergencyContact.LinkedUserId;
     var updateResult = emergencyContact.Update(request.Name, phoneNumberResult.Value, request.Relation, request.Priority, linkedUserId, shouldRelink: isPhoneChanged);
     if (updateResult.IsFailure) return updateResult.Error;
-    await unitOfWork.SaveChangesAsync(cancellationToken);
+    try { await unitOfWork.SaveChangesAsync(cancellationToken); }
+    catch (UniqueViolationException) { unitOfWork.DiscardChanges(); return DuplicateContactPhone; }
     return emergencyContact.ToDto();
   }
 

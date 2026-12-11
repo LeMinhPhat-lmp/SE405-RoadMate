@@ -111,7 +111,9 @@ public sealed class TripFeedReadModel(
     var currentCursor = cursorPosition;
     var visibleItems = new List<(DateTimeOffset BookmarkedAt, Guid BookmarkId, Trip Trip)>(normalizedLimit + 1);
 
-    while (visibleItems.Count <= normalizedLimit)
+    const int maxScanIterations = 10;
+    var scanIterations = 0;
+    while (visibleItems.Count <= normalizedLimit && scanIterations++ < maxScanIterations)
     {
       var bookmarkQuery = dbContext.TripBookmarks.AsNoTracking()
         .Include(bookmark => bookmark.Trip)
@@ -254,14 +256,20 @@ public sealed class TripFeedReadModel(
     {
       var photoMemories = await dbContext.Memories.AsNoTracking()
         .Where(memory => tripsNeedingFallbackCover.Contains(memory.TripId) && memory.Type == MemoryType.Photo && memory.MediaPath != null)
-        .OrderBy(memory => memory.TakenAt)
-        .ThenBy(memory => memory.Id)
-        .Select(memory => new { memory.TripId, memory.MediaPath })
+        .GroupBy(memory => memory.TripId)
+        .Select(group => new
+        {
+          TripId = group.Key,
+          MediaPath = group.OrderBy(memory => memory.TakenAt).ThenBy(memory => memory.Id).Select(memory => memory.MediaPath).FirstOrDefault()
+        })
         .ToListAsync(cancellationToken);
 
       foreach (var photoMemory in photoMemories)
       {
-        fallbackCoverPaths.TryAdd(photoMemory.TripId, photoMemory.MediaPath!);
+        if (!string.IsNullOrEmpty(photoMemory.MediaPath))
+        {
+          fallbackCoverPaths[photoMemory.TripId] = photoMemory.MediaPath;
+        }
       }
     }
 

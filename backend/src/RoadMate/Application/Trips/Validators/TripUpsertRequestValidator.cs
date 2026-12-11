@@ -42,5 +42,15 @@ public sealed class TripUpsertRequestValidator : AbstractValidator<TripUpsertReq
 
     RuleFor(request => request.CrashSensitivity).ValidCrashSensitivity();
     RuleFor(request => request.IdleMinutes).ValidIdleMinutes();
+
+    RuleFor(request => request.DistanceKm)
+      .Must(distanceKm => !distanceKm.HasValue || (double.IsFinite(distanceKm.Value) && distanceKm.Value >= 0))
+      .WithErrorCode("INVALID_DISTANCE")
+      .WithMessage("Quãng đường không hợp lệ.");
+
+    RuleFor(request => request.EtaMinutes)
+      .Must(etaMinutes => !etaMinutes.HasValue || etaMinutes.Value >= 0)
+      .WithErrorCode("INVALID_ETA")
+      .WithMessage("Thời gian dự kiến không hợp lệ.");
   }
 }

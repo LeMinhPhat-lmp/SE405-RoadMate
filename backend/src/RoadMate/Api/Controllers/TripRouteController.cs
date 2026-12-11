@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using RoadMate.Application.Trips.Interfaces;
 using RoadMate.Application.Maps.DTOs.Requests;
 
@@ -14,6 +15,9 @@ public class TripRouteController(ITripRouteService tripRouteService) : ApiContro
   /// Có body.from = tính lại từ vị trí hiện tại cho chuyến đang chạy (chỉ cập nhật plannedPolyline).
   /// </remarks>
   [HttpPost("trips/{id:guid}/route")]
-  public async Task<IActionResult> Refresh([FromRoute(Name = "id")] Guid tripId, RefreshRouteRequest? request, CancellationToken cancellationToken) =>
+  public async Task<IActionResult> Refresh(
+    [FromRoute(Name = "id")] Guid tripId,
+    [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RefreshRouteRequest? request,
+    CancellationToken cancellationToken) =>
     Handle(await tripRouteService.RefreshAsync(UserId, tripId, request ?? new RefreshRouteRequest(null, null, null), cancellationToken));
 }

@@ -27,6 +27,16 @@ public class GroupJoinRequestRepository(AppDbContext dbContext)
           joinRequest.Status == JoinRequestStatus.Pending,
         cancellationToken);
 
+  public Task<GroupJoinRequest?> GetPendingTrackedAsync(
+    Guid groupId,
+    Guid applicantId,
+    CancellationToken cancellationToken = default) =>
+    Set.FirstOrDefaultAsync(
+      joinRequest => joinRequest.GroupId == groupId &&
+        joinRequest.ApplicantId == applicantId &&
+        joinRequest.Status == JoinRequestStatus.Pending,
+      cancellationToken);
+
   public async Task<IReadOnlyList<GroupJoinRequest>> ListByGroupAsync(
     Guid groupId,
     JoinRequestStatus? status,

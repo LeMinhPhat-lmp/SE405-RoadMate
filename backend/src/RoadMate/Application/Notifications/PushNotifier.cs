@@ -14,7 +14,17 @@ public class PushNotifier(IUserRepository userRepository, IEnumerable<INotificat
     var fcmTokensByUserId = await userRepository.GetFcmTokensAsync(userIds, cancellationToken);
     var sentNotificationCount = 0;
     foreach (var fcmToken in fcmTokensByUserId.Values)
-      if ((await NotifyTokenAsync(fcmToken, pushContent, cancellationToken)).IsSuccess) sentNotificationCount++;
+    {
+      var sendResult = await NotifyTokenAsync(fcmToken, pushContent, cancellationToken);
+      if (sendResult.IsSuccess)
+      {
+        sentNotificationCount++;
+      }
+      else if (sendResult.Error.Code == "PUSH_TOKEN_INVALID")
+      {
+        await userRepository.ClearFcmTokenAsync(fcmToken, cancellationToken);
+      }
+    }
     if (sentNotificationCount < userIds.Count) logger.LogDebug("Push: {Sent}/{Total} người nhận (thiếu FCM token hoặc gửi lỗi)", sentNotificationCount, userIds.Count);
     return sentNotificationCount;
   }

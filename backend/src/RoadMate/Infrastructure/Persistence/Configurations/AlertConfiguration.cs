@@ -20,7 +20,7 @@ public class AlertConfiguration : IEntityTypeConfiguration<Alert>
     entityBuilder.Navigation(alert => alert.Acks).HasField("_acknowledgments").UsePropertyAccessMode(PropertyAccessMode.Field);
     entityBuilder.Property(alert => alert.ClientId).HasMaxLength(100).IsRequired();
     entityBuilder.Property(alert => alert.LockedBy).HasMaxLength(100);
-    entityBuilder.HasIndex(alert => alert.ClientId).IsUnique();
+    entityBuilder.HasIndex(alert => new { alert.UserId, alert.ClientId }).IsUnique();
     entityBuilder.HasIndex(alert => new { alert.TripId, alert.CreatedAt, alert.Id });
     entityBuilder.HasIndex(alert => new { alert.Status, alert.NextRepeatAt });
   }

@@ -72,7 +72,15 @@ public sealed class User : FullAuditedEntity, IAggregateRoot
     {
       Name = profileUpdate.Name.Trim();
     }
-    if (profileUpdate.AvatarUrl != null) AvatarUrl = profileUpdate.AvatarUrl;
+    if (profileUpdate.AvatarUrl != null)
+    {
+      var trimmedAvatarUrl = profileUpdate.AvatarUrl.Trim();
+      if (trimmedAvatarUrl.Length > 0 && (!Uri.TryCreate(trimmedAvatarUrl, UriKind.Absolute, out var avatarUri) || avatarUri.Scheme != Uri.UriSchemeHttps))
+      {
+        return Error.Validation("INVALID_AVATAR_URL", "avatarUrl phải là đường dẫn https:// hợp lệ.");
+      }
+      AvatarUrl = trimmedAvatarUrl.Length == 0 ? null : trimmedAvatarUrl;
+    }
     if (profileUpdate.BloodType != null) BloodType = profileUpdate.BloodType;
     if (profileUpdate.MedicalNotes != null) MedicalNotes = profileUpdate.MedicalNotes;
     if (profileUpdate.VehicleType != null) VehicleType = profileUpdate.VehicleType;
@@ -94,6 +102,10 @@ public sealed class User : FullAuditedEntity, IAggregateRoot
     if (ActiveContactCount >= 5)
     {
       return Errors.ContactLimit;
+    }
+    if (_contacts.Any(contact => !contact.IsDeleted && contact.Phone == phoneNumber.Value))
+    {
+      return Error.Conflict("DUPLICATE_CONTACT_PHONE", "Số điện thoại này đã có trong danh bạ khẩn cấp.");
     }
     int contactPriority = priority.HasValue ? priority.Value : ActiveContactCount + 1;
     var emergencyContact = EmergencyContact.Create(Id, name, phoneNumber, relation, contactPriority, linkedUserId);

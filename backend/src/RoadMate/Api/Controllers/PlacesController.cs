@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
+using RoadMate.Api.Http;
 using RoadMate.Application.Maps.Interfaces;
+using RoadMate.Domain.Common;
 
 namespace RoadMate.Api.Controllers;
 
@@ -20,13 +22,25 @@ public class PlacesController(IPlaceService placeService, IGeocodingService geoc
   /// </remarks>
   [HttpGet("places/nearby")]
   [EnableRateLimiting("maps-heavy")]
-  public async Task<IActionResult> Nearby([FromQuery(Name = "lat")] double latitude, [FromQuery(Name = "lng")] double longitude, [FromQuery(Name = "type")] string placeType,
-    [FromQuery(Name = "radius")] int radiusMeters, [FromQuery] int? limit, CancellationToken cancellationToken) =>
-    Handle(await placeService.NearbyAsync(latitude, longitude, placeType, radiusMeters == 0 ? 5000 : radiusMeters, limit, cancellationToken));
+  public async Task<IActionResult> Nearby([FromQuery(Name = "lat")] double? latitude, [FromQuery(Name = "lng")] double? longitude, [FromQuery(Name = "type")] string placeType,
+    [FromQuery(Name = "radius")] int? radiusMeters, [FromQuery] int? limit, CancellationToken cancellationToken)
+  {
+    if (!latitude.HasValue || !longitude.HasValue)
+    {
+      return Errors.InvalidLocation.ToProblem(HttpContext);
+    }
+    return Handle(await placeService.NearbyAsync(latitude.Value, longitude.Value, placeType, radiusMeters ?? 5000, limit, cancellationToken));
+  }
 
   [HttpGet("places/reverse")]
-  public async Task<IActionResult> Reverse([FromQuery(Name = "lat")] double latitude, [FromQuery(Name = "lng")] double longitude, CancellationToken cancellationToken) =>
-    Handle(await geocodingService.ReverseAsync(latitude, longitude, cancellationToken));
+  public async Task<IActionResult> Reverse([FromQuery(Name = "lat")] double? latitude, [FromQuery(Name = "lng")] double? longitude, CancellationToken cancellationToken)
+  {
+    if (!latitude.HasValue || !longitude.HasValue)
+    {
+      return Errors.InvalidLocation.ToProblem(HttpContext);
+    }
+    return Handle(await geocodingService.ReverseAsync(latitude.Value, longitude.Value, cancellationToken));
+  }
 
   /// <summary>Địa chỉ chữ → toạ độ.</summary>
   [HttpGet("places/geocode")]
@@ -35,8 +49,14 @@ public class PlacesController(IPlaceService placeService, IGeocodingService geoc
 
   /// <summary>Tên đường tại một toạ độ (hiển thị "Đang đi trên …" khi dẫn đường).</summary>
   [HttpGet("places/street")]
-  public async Task<IActionResult> Street([FromQuery(Name = "lat")] double latitude, [FromQuery(Name = "lng")] double longitude, CancellationToken cancellationToken) =>
-    Handle(await geocodingService.StreetAsync(latitude, longitude, cancellationToken));
+  public async Task<IActionResult> Street([FromQuery(Name = "lat")] double? latitude, [FromQuery(Name = "lng")] double? longitude, CancellationToken cancellationToken)
+  {
+    if (!latitude.HasValue || !longitude.HasValue)
+    {
+      return Errors.InvalidLocation.ToProblem(HttpContext);
+    }
+    return Handle(await geocodingService.StreetAsync(latitude.Value, longitude.Value, cancellationToken));
+  }
 
   [HttpGet("places/{placeId}")]
   public async Task<IActionResult> Detail(string placeId, CancellationToken cancellationToken) => Handle(await placeService.DetailAsync(placeId, cancellationToken));

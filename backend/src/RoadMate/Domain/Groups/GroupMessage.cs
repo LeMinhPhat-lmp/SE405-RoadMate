@@ -92,14 +92,21 @@ public sealed class GroupMessage : AuditableEntity
     string? mediaPath,
     string? caption = null,
     Guid? replyToMessageId = null,
-    string? clientId = null)
+    string? clientId = null,
+    string? senderFirebaseUid = null)
   {
     var trimmedMediaPath = string.IsNullOrWhiteSpace(mediaPath) ? null : mediaPath.Trim();
-    var requiredPrefix = $"groups/{groupId}/chat/";
+    var requiredPrefix = string.IsNullOrWhiteSpace(senderFirebaseUid)
+      ? $"groups/{groupId}/chat/"
+      : $"groups/{groupId}/chat/{senderFirebaseUid}/";
     if (trimmedMediaPath is null ||
         trimmedMediaPath.Length > MaxMediaPathLength ||
         !trimmedMediaPath.StartsWith(requiredPrefix, StringComparison.Ordinal) ||
-        trimmedMediaPath.Contains("..", StringComparison.Ordinal))
+        trimmedMediaPath.Length == requiredPrefix.Length ||
+        trimmedMediaPath.Contains("..", StringComparison.Ordinal) ||
+        trimmedMediaPath.Contains('\\', StringComparison.Ordinal) ||
+        trimmedMediaPath.Contains('\n', StringComparison.Ordinal) ||
+        trimmedMediaPath.Contains('\r', StringComparison.Ordinal))
     {
       return GroupErrors.InvalidMessage("mediaPath của ảnh chat không hợp lệ hoặc không thuộc nhóm này.");
     }

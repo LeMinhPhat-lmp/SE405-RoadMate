@@ -12,4 +12,8 @@ public interface IGroupRepository : IGenericRepository<Group>, ISoftDeleteReposi
   Task<IReadOnlyList<Group>> ListRidingAsync(CancellationToken cancellationToken = default);
   /// <summary>IDs of groups in status Riding so each group can be checked in its own isolated scope.</summary>
   Task<IReadOnlyList<Guid>> ListRidingIdsAsync(CancellationToken cancellationToken = default);
+  /// <summary>Lightweight AsNoTracking membership check without loading the aggregate graph.</summary>
+  Task<bool> IsMemberAsync(Guid groupId, Guid userId, CancellationToken cancellationToken = default);
+  /// <summary>Lightweight AsNoTracking lookup for member display name without loading the aggregate graph.</summary>
+  Task<(bool IsMember, string DisplayName)> GetMemberDisplayNameAsync(Guid groupId, Guid userId, CancellationToken cancellationToken = default);
 }

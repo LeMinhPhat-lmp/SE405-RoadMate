@@ -29,6 +29,10 @@ public class FcmPushSender(ILogger<FcmPushSender> logger) : IPushProvider
     catch (FirebaseMessagingException exception)
     {
       logger.LogWarning("FCM từ chối push: {ErrorCode}/{MessagingErrorCode}", exception.ErrorCode, exception.MessagingErrorCode);
+      if (exception.MessagingErrorCode is MessagingErrorCode.Unregistered or MessagingErrorCode.InvalidArgument)
+      {
+        return Error.Validation("PUSH_TOKEN_INVALID", $"FCM token không hợp lệ ({exception.MessagingErrorCode}).");
+      }
       return Error.External("PUSH_FAILED", $"FCM: {exception.MessagingErrorCode?.ToString() ?? exception.ErrorCode.ToString()}");
     }
     catch (HttpRequestException exception)

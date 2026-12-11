@@ -217,7 +217,7 @@ public sealed class TripInventoryItem : FullAuditedEntity, IAggregateRoot
     var normalizedNotes = NormalizeOptional(notes);
     if (normalizedNotes is { Length: > MaxNotesLength }) return InventoryErrors.NotesTooLong;
 
-    var normalizedRuleKey = NormalizeOptional(suggestionRuleKey);
+    var normalizedRuleKey = NormalizeOptional(suggestionRuleKey)?.ToLowerInvariant();
     if (normalizedRuleKey is { Length: > MaxSuggestionRuleKeyLength }) return InventoryErrors.SuggestionRuleKeyTooLong;
 
     return new TripInventoryItem

@@ -38,8 +38,7 @@ public sealed class GroupJoinRequestService(
       groupNameForPush = null;
 
       var group = await groupRepository.GetWithMembersAsync(groupId, retryCancellationToken);
-      if (group is null) return GroupErrors.NotFound;
-      if (group.Visibility != GroupVisibility.Public) return GroupErrors.NotPublic;
+      if (group is null || group.Visibility != GroupVisibility.Public) return GroupErrors.NotFound;
       if (group.Status == GroupStatus.Closed) return GroupErrors.Closed;
       if (group.Status != GroupStatus.Open) return GroupErrors.GroupNotOpen;
       if (group.IsMember(applicantUserId)) return GroupErrors.AlreadyMember;
@@ -154,7 +153,16 @@ public sealed class GroupJoinRequestService(
         var markApprovedResult = joinRequest.Approve(leaderUserId, currentTime);
         if (markApprovedResult.IsFailure) { transactionResult = markApprovedResult.Error; return; }
 
-        await unitOfWork.SaveChangesAsync(transactionCancellationToken);
+        try
+        {
+          await unitOfWork.SaveChangesAsync(transactionCancellationToken);
+        }
+        catch (UniqueViolationException)
+        {
+          unitOfWork.DiscardChanges();
+          transactionResult = GroupErrors.AlreadyMember;
+          return;
+        }
         approvedApplicantId = joinRequest.ApplicantId;
         approvedGroupName = group.Name;
         transactionResult = joinRequest.ToResponse();
@@ -166,26 +174,13 @@ public sealed class GroupJoinRequestService(
     if (approveResult.IsSuccess && approvedApplicantId is { } applicantId && approvedGroupName is not null)
     {
       logger.LogInformation("Yêu cầu tham gia {RequestId} vào nhóm {GroupId} được duyệt bởi {LeaderId}", requestId, groupId, leaderUserId);
-      await pushNotifier.NotifyUsersAsync([applicantId], new PushContent(
-        "Yêu cầu tham gia được duyệt",
-        $"Bạn đã được duyệt vào nhóm {approvedGroupName}.",
-        new Dictionary<string, string>
-        {
-          ["type"] = "group_join_approved",
-          ["groupId"] = groupId.ToString(),
-          ["requestId"] = requestId.ToString()
-        }), cancellationToken);
+      await NotifyJoinDecisionAsync(applicantId, "Yêu cầu tham gia được duyệt", $"Bạn đã được duyệt vào nhóm {approvedGroupName}.", "group_join_approved", groupId, requestId, cancellationToken);
     }
 
     return approveResult;
   }
 
-  public async Task<Result<GroupJoinRequestResponse>> RejectAsync(
-    Guid leaderUserId,
-    Guid groupId,
-    Guid requestId,
-    RejectJoinRequestRequest? request,
-    CancellationToken cancellationToken)
+  public async Task<Result<GroupJoinRequestResponse>> RejectAsync(Guid leaderUserId, Guid groupId, Guid requestId, RejectJoinRequestRequest? request, CancellationToken cancellationToken)
   {
     var group = await groupRepository.GetWithMembersAsync(groupId, cancellationToken);
     if (group is null || !group.IsMember(leaderUserId)) return GroupErrors.NotFound;
@@ -203,26 +198,11 @@ public sealed class GroupJoinRequestService(
     var pushBody = string.IsNullOrWhiteSpace(joinRequest.RejectionReason)
       ? $"Yêu cầu tham gia nhóm {group.Name} đã bị từ chối."
       : $"Yêu cầu tham gia nhóm {group.Name} bị từ chối: {joinRequest.RejectionReason}";
-
-    await pushNotifier.NotifyUsersAsync([joinRequest.ApplicantId], new PushContent(
-      "Yêu cầu tham gia bị từ chối",
-      pushBody,
-      new Dictionary<string, string>
-      {
-        ["type"] = "group_join_rejected",
-        ["groupId"] = groupId.ToString(),
-        ["requestId"] = requestId.ToString()
-      }), cancellationToken);
-
+    await NotifyJoinDecisionAsync(joinRequest.ApplicantId, "Yêu cầu tham gia bị từ chối", pushBody, "group_join_rejected", groupId, requestId, cancellationToken);
     return joinRequest.ToResponse();
   }
 
-  private async Task<Result<GroupJoinRequestResponse>> InstantJoinAsync(
-    Group group,
-    User applicant,
-    CreateJoinRequestRequest request,
-    DateTimeOffset currentTime,
-    CancellationToken cancellationToken)
+  private async Task<Result<GroupJoinRequestResponse>> InstantJoinAsync(Group group, User applicant, CreateJoinRequestRequest request, DateTimeOffset currentTime, CancellationToken cancellationToken)
   {
     var joinGroupResult = group.Join(applicant.Id, currentTime);
     if (joinGroupResult.IsFailure) return joinGroupResult.Error;
@@ -231,27 +211,20 @@ public sealed class GroupJoinRequestService(
     if (autoApprovedResult.IsFailure) return autoApprovedResult.Error;
 
     await joinRequestRepository.AddAsync(autoApprovedResult.Value, cancellationToken);
-    try
-    {
-      await unitOfWork.SaveChangesAsync(cancellationToken);
-    }
-    catch (UniqueViolationException)
-    {
-      unitOfWork.DiscardChanges();
-      return GroupErrors.AlreadyMember;
-    }
+    try { await unitOfWork.SaveChangesAsync(cancellationToken); }
+    catch (UniqueViolationException) { unitOfWork.DiscardChanges(); return GroupErrors.AlreadyMember; }
     logger.LogInformation("User {UserId} tự động vào nhóm công khai {GroupId}", applicant.Id, group.Id);
     return autoApprovedResult.Value.ToResponse(applicant);
   }
 
   private Task NotifyLeaderAsync(Guid leaderId, Guid groupId, string groupName, string applicantName, Guid requestId, CancellationToken cancellationToken) =>
-    pushNotifier.NotifyUsersAsync([leaderId], new PushContent(
-      "Yêu cầu tham gia nhóm mới",
-      $"{applicantName} muốn tham gia nhóm {groupName}.",
-      new Dictionary<string, string>
-      {
-        ["type"] = "group_join_request",
-        ["groupId"] = groupId.ToString(),
-        ["requestId"] = requestId.ToString()
-      }), cancellationToken);
+    NotifyJoinDecisionAsync(leaderId, "Yêu cầu tham gia nhóm mới", $"{applicantName} muốn tham gia nhóm {groupName}.", "group_join_request", groupId, requestId, cancellationToken);
+
+  private Task NotifyJoinDecisionAsync(Guid recipientUserId, string title, string body, string eventType, Guid groupId, Guid requestId, CancellationToken cancellationToken) =>
+    pushNotifier.NotifyUsersAsync([recipientUserId], new PushContent(title, body, new Dictionary<string, string>
+    {
+      ["type"] = eventType,
+      ["groupId"] = groupId.ToString(),
+      ["requestId"] = requestId.ToString()
+    }), cancellationToken);
 }

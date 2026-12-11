@@ -123,6 +123,19 @@ public sealed class NotificationDelivery : Entity
     return Result.Success();
   }
 
+  public Result MarkPermanentlyFailed(string errorMessage)
+  {
+    if (Status != DeliveryStatus.Processing)
+    {
+      return Errors.DeliveryInvalidState;
+    }
+    Error = errorMessage.Length > 500 ? errorMessage.Substring(0, 500) : errorMessage;
+    LockedBy = null;
+    LockedUntil = null;
+    Status = DeliveryStatus.Failed;
+    return Result.Success();
+  }
+
   public Result MarkFailed(string errorMessage, DateTimeOffset failedAt, DeliveryRetryPolicy retryPolicy)
   {
     if (Status != DeliveryStatus.Processing)

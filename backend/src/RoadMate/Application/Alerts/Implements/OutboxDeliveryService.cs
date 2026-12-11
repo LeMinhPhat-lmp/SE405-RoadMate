@@ -47,6 +47,14 @@ public sealed class OutboxDeliveryService(
       return;
     }
 
+    if (sendResult.Error.Code == "PUSH_TOKEN_INVALID")
+    {
+      delivery.MarkPermanentlyFailed(sendResult.Error.Message);
+      await unitOfWork.SaveChangesAsync(cancellationToken);
+      await alertDeliveryReconciler.ClearDeadPushTokenAsync(notificationMessage.Recipient, cancellationToken);
+      return;
+    }
+
     delivery.MarkFailed(sendResult.Error.Message, completedAt, alertOptions.Value.Retry);
     await unitOfWork.SaveChangesAsync(cancellationToken);
   }

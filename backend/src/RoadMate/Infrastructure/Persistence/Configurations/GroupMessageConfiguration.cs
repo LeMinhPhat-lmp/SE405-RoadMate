@@ -8,6 +8,12 @@ public class GroupMessageConfiguration : IEntityTypeConfiguration<GroupMessage>
 {
   public void Configure(EntityTypeBuilder<GroupMessage> entityBuilder)
   {
+    entityBuilder.HasOne<Group>()
+      .WithMany()
+      .HasForeignKey(groupMessage => groupMessage.GroupId)
+      .IsRequired(false)
+      .OnDelete(DeleteBehavior.Cascade);
+
     entityBuilder.HasOne(groupMessage => groupMessage.Sender)
       .WithMany()
       .HasForeignKey(groupMessage => groupMessage.SenderId)
@@ -25,6 +31,7 @@ public class GroupMessageConfiguration : IEntityTypeConfiguration<GroupMessage>
     entityBuilder.Property(groupMessage => groupMessage.PlaceName).HasMaxLength(GroupMessage.MaxPlaceNameLength);
     entityBuilder.Property(groupMessage => groupMessage.ClientId).HasMaxLength(GroupMessage.MaxClientIdLength);
 
+    entityBuilder.HasIndex(groupMessage => groupMessage.CreatedAt);
     entityBuilder.HasIndex(groupMessage => new { groupMessage.GroupId, groupMessage.CreatedAt, groupMessage.Id });
     entityBuilder.HasIndex(groupMessage => new { groupMessage.GroupId, groupMessage.SenderId, groupMessage.ClientId })
       .IsUnique()

@@ -7,7 +7,9 @@ public sealed class ScopedExecutor(IServiceScopeFactory serviceScopeFactory) : I
 {
   public async Task RunAsync<TService>(Func<TService, Task> work, CancellationToken cancellationToken) where TService : notnull
   {
+    cancellationToken.ThrowIfCancellationRequested();
     await using var serviceScope = serviceScopeFactory.CreateAsyncScope();
+    cancellationToken.ThrowIfCancellationRequested();
     await work(serviceScope.ServiceProvider.GetRequiredService<TService>());
   }
 }

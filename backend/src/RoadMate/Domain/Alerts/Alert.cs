@@ -92,19 +92,21 @@ public sealed class Alert : AuditableEntity, IAggregateRoot
   /// <summary>Decides what the repeat scheduler must do and applies the state change (no sending here).</summary>
   public RepeatDecision PlanRepeat(DateTimeOffset currentTime, TimeSpan? repeatInterval, int maximumRepeats, bool areAllContactsAcknowledged, bool tripFinished)
   {
+    LockedBy = null;
+    LockedUntil = null;
     if (!IsOpen) return RepeatDecision.Stop;
     if (tripFinished)
     {
       Close(AlertStatus.Resolved, AlertResolver.System, currentTime);
       return RepeatDecision.Closed;
     }
-    if (RepeatCount >= maximumRepeats)
+    if (areAllContactsAcknowledged || RepeatCount >= maximumRepeats)
     {
       NextRepeatAt = null;
       return RepeatDecision.Stop;
     }
     RepeatCount++;
-    NextRepeatAt = areAllContactsAcknowledged || repeatInterval is null ? null : currentTime + repeatInterval;
+    NextRepeatAt = repeatInterval is null ? null : currentTime + repeatInterval;
     return RepeatDecision.Send;
   }
 
@@ -116,5 +118,10 @@ public sealed class Alert : AuditableEntity, IAggregateRoot
   }
 
   /// <summary>Postpone the next repeat (a failing alert must not be retried in a hot loop).</summary>
-  public void PostponeRepeat(DateTimeOffset nextRepeatAt) { if (IsOpen) NextRepeatAt = nextRepeatAt; }
+  public void PostponeRepeat(DateTimeOffset nextRepeatAt)
+  {
+    LockedBy = null;
+    LockedUntil = null;
+    if (IsOpen) NextRepeatAt = nextRepeatAt;
+  }
 }

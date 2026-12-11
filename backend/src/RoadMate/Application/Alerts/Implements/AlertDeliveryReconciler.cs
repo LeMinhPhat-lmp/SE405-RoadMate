@@ -6,7 +6,8 @@ namespace RoadMate.Application.Alerts.Implements;
 
 public sealed class AlertDeliveryReconciler(
   IAlertRepository alertRepository,
-  INotificationPlanner notificationPlanner) : IAlertDeliveryReconciler
+  INotificationPlanner notificationPlanner,
+  IUserRepository userRepository) : IAlertDeliveryReconciler
 {
   public async Task ReconcileDeliveredAsync(Guid alertId, DateTimeOffset deliveredAt, CancellationToken cancellationToken)
   {
@@ -22,4 +23,7 @@ public sealed class AlertDeliveryReconciler(
       await notificationPlanner.PlanAsync(freshAlert, NotificationKind.Closed, 0, deliveredAt, cancellationToken);
     }
   }
+
+  public Task ClearDeadPushTokenAsync(string fcmToken, CancellationToken cancellationToken) =>
+    userRepository.ClearFcmTokenAsync(fcmToken, cancellationToken);
 }

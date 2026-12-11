@@ -263,6 +263,12 @@ public sealed partial class World
     public Task<Guid?> FindIdByVerifiedPhoneAsync(string phone, CancellationToken ct = default) => Task.FromResult(Active.FirstOrDefault(u => u.Phone == phone)?.Id);
     public Task<IReadOnlyDictionary<Guid, string>> GetFcmTokensAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
       Task.FromResult<IReadOnlyDictionary<Guid, string>>(Active.Where(u => ids.Contains(u.Id) && !string.IsNullOrEmpty(u.FcmToken)).ToDictionary(u => u.Id, u => u.FcmToken!));
+    public Task ClearFcmTokenAsync(string fcmToken, CancellationToken ct = default)
+    {
+      foreach (var u in w.Users.Where(u => u.FcmToken == fcmToken))
+        typeof(User).GetProperty(nameof(User.FcmToken))!.SetValue(u, null);
+      return Task.CompletedTask;
+    }
   }
 
   private sealed class FakeContacts(World w) : IEmergencyContactRepository
@@ -367,6 +373,11 @@ public sealed partial class World
       var source = w.TripPoints.Count > 0 ? w.TripPoints.Where(p => p.TripId == tripId).Select(p => p.Sample) : w.Points;
       return Task.FromResult<IReadOnlyList<TripPointSample>>(source.OrderBy(p => p.RecordedAt).ToList());
     }
+    public async IAsyncEnumerable<TripPointSample> StreamAsync(Guid tripId, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    {
+      var items = await ListAsync(tripId, ct);
+      foreach (var item in items) yield return item;
+    }
     public Task<IReadOnlyList<TripPointSample>> LastAsync(Guid tripId, int take, CancellationToken ct = default)
     {
       var source = w.TripPoints.Count > 0 ? w.TripPoints.Where(p => p.TripId == tripId).Select(p => p.Sample) : w.Points;
@@ -384,7 +395,7 @@ public sealed partial class World
     public void Remove(Alert entity) => w.Alerts.Remove(entity);
     public void RemoveRange(IEnumerable<Alert> entities) { foreach (var e in entities.ToList()) w.Alerts.Remove(e); }
     public Task<Alert?> GetOwnedAsync(Guid id, Guid user, CancellationToken ct = default) => Task.FromResult(w.Alerts.FirstOrDefault(a => a.Id == id && a.UserId == user));
-    public Task<Alert?> GetByClientIdAsync(string c, CancellationToken ct = default) => Task.FromResult(w.Alerts.FirstOrDefault(a => a.ClientId == c));
+    public Task<Alert?> GetByClientIdAsync(Guid userId, string c, CancellationToken ct = default) => Task.FromResult(w.Alerts.FirstOrDefault(a => a.UserId == userId && a.ClientId == c));
     public Task<IReadOnlyList<Alert>> ListOpenByTripAsync(Guid trip, AlertType? type, CancellationToken ct = default) =>
       Task.FromResult<IReadOnlyList<Alert>>(w.Alerts.Where(a => a.TripId == trip && a.IsOpen && (type is null || a.Type == type)).ToList());
     public Task<bool> HasOpenAsync(Guid trip, AlertType type, CancellationToken ct = default) => Task.FromResult(w.Alerts.Any(a => a.TripId == trip && a.Type == type && a.IsOpen));
@@ -454,6 +465,11 @@ public sealed partial class World
 
   private sealed class FakeAlertRead(World w) : IAlertReadModel
   {
+    public Task<AlertResponse?> GetByIdAsync(Guid alertId, CancellationToken ct = default)
+    {
+      var alert = w.Alerts.FirstOrDefault(a => a.Id == alertId);
+      return Task.FromResult(alert?.ToResponse(w.Deliveries.Where(d => d.AlertId == alert.Id), w.Acks.Where(k => k.AlertId == alert.Id)));
+    }
     public Task<IReadOnlyList<AlertResponse>> ListForTripAsync(Guid trip, CancellationToken ct = default) =>
       Task.FromResult<IReadOnlyList<AlertResponse>>(w.Alerts.Where(a => a.TripId == trip).OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id)
         .Select(a => a.ToResponse(w.Deliveries.Where(d => d.AlertId == a.Id), w.Acks.Where(k => k.AlertId == a.Id))).ToList());
@@ -494,6 +510,8 @@ public sealed partial class World
       var rows = q.OrderBy(m => m.TakenAt).ThenBy(m => m.Id).Take(take + 1).ToList();
       return Task.FromResult(CursorPagination.ToPage(rows, take, m => new CursorPosition(m.TakenAt, m.Id)));
     }
+    public Task<bool> HasPhotoWithPathAsync(Guid tripId, string mediaPath, CancellationToken ct = default) =>
+      Task.FromResult(Active.Any(m => m.TripId == tripId && m.Type == MemoryType.Photo && string.Equals(m.MediaPath, mediaPath, StringComparison.Ordinal)));
   }
 
   private sealed class FakeGroups(World w) : IGroupRepository
@@ -508,11 +526,26 @@ public sealed partial class World
     public void RemoveRange(IEnumerable<Group> entities) { foreach (var e in entities.ToList()) w.Groups.Remove(e); }
     public void Delete(Group g) => g.SoftDelete(Guid.Empty, w.Clock.Now);
     public void DeleteRange(IEnumerable<Group> entities) { foreach (var e in entities) e.SoftDelete(Guid.Empty, w.Clock.Now); }
-    public Task<Group?> GetWithMembersAsync(Guid id, CancellationToken ct = default) => GetByIdAsync(id, true, ct);
-    public Task<Group?> GetByCodeAsync(string code, CancellationToken ct = default) => Task.FromResult(Active.FirstOrDefault(g => g.Code == code));
+    public Task<Group?> GetWithMembersAsync(Guid id, CancellationToken ct = default) => Task.FromResult(HydrateMembers(Active.FirstOrDefault(g => g.Id == id)));
+    public Task<Group?> GetByCodeAsync(string code, CancellationToken ct = default) => Task.FromResult(HydrateMembers(Active.FirstOrDefault(g => g.Code == code)));
     public Task<bool> CodeExistsAsync(string code, CancellationToken ct = default) => Task.FromResult(Active.Any(g => g.Code == code));
-    public Task<IReadOnlyList<Group>> ListRidingAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Group>>(Active.Where(g => g.Status == GroupStatus.Riding).ToList());
+    public Task<IReadOnlyList<Group>> ListRidingAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Group>>(Active.Where(g => g.Status == GroupStatus.Riding).Select(g => HydrateMembers(g)!).ToList());
     public Task<IReadOnlyList<Guid>> ListRidingIdsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Guid>>(Active.Where(g => g.Status == GroupStatus.Riding).Select(g => g.Id).ToList());
+    public Task<bool> IsMemberAsync(Guid groupId, Guid userId, CancellationToken ct = default) => Task.FromResult(Active.Any(g => g.Id == groupId && g.IsMember(userId)));
+    public Task<(bool IsMember, string DisplayName)> GetMemberDisplayNameAsync(Guid groupId, Guid userId, CancellationToken ct = default)
+    {
+      var group = Active.FirstOrDefault(g => g.Id == groupId);
+      if (group is null || !group.IsMember(userId)) return Task.FromResult((false, string.Empty));
+      var name = w.Users.FirstOrDefault(u => u.Id == userId)?.Name ?? string.Empty;
+      return Task.FromResult((true, name));
+    }
+    private Group? HydrateMembers(Group? group)
+    {
+      if (group is null) return null;
+      foreach (var member in group.Members)
+        typeof(GroupMember).GetProperty(nameof(GroupMember.User))!.SetValue(member, w.Users.FirstOrDefault(u => u.Id == member.UserId));
+      return group;
+    }
   }
 
   private sealed class FakeGroupLoc(World w) : IGroupMemberLocationWriter
@@ -537,6 +570,9 @@ public sealed partial class World
 
     public Task<GroupJoinRequest?> GetPendingAsync(Guid groupId, Guid applicantId, CancellationToken ct = default) =>
       Task.FromResult(w.JoinRequests.FirstOrDefault(r => r.GroupId == groupId && r.ApplicantId == applicantId && r.Status == JoinRequestStatus.Pending));
+
+    public Task<GroupJoinRequest?> GetPendingTrackedAsync(Guid groupId, Guid applicantId, CancellationToken ct = default) =>
+      GetPendingAsync(groupId, applicantId, ct);
 
     public Task<IReadOnlyList<GroupJoinRequest>> ListByGroupAsync(Guid groupId, JoinRequestStatus? status, CancellationToken ct = default)
     {

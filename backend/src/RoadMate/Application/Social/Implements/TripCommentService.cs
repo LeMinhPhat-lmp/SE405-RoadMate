@@ -8,6 +8,7 @@ using RoadMate.Application.Social.Mappers;
 using RoadMate.Application.Trips.Interfaces;
 using RoadMate.Domain.Common;
 using RoadMate.Domain.Social;
+using RoadMate.Domain.Trips;
 
 namespace RoadMate.Application.Social.Implements;
 
@@ -51,7 +52,7 @@ public sealed class TripCommentService(
     CancellationToken cancellationToken)
   {
     var trip = await tripRepository.GetByIdAsync(tripId, cancellationToken: cancellationToken);
-    if (trip is null || !await tripAccessPolicy.CanViewAsync(userId, trip, cancellationToken))
+    if (trip is null || trip.Status != TripStatus.Finished || trip.Visibility == TripVisibility.Private || !await tripAccessPolicy.CanViewAsync(userId, trip, cancellationToken))
       return TripSocialErrors.TripNotVisible;
 
     TripComment? parentComment = null;

@@ -18,7 +18,11 @@ public static class AuthenticationExtensions
     }
     else
     {
-      var projectId = configuration["Firebase:ProjectId"] ?? throw new InvalidOperationException("Thiếu Firebase:ProjectId");
+      var projectId = configuration["Firebase:ProjectId"]?.Trim();
+      if (string.IsNullOrWhiteSpace(projectId))
+      {
+        throw new InvalidOperationException("Thiếu Firebase:ProjectId");
+      }
       services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(jwtBearerOptions =>
       {
         jwtBearerOptions.Authority = $"https://securetoken.google.com/{projectId}";

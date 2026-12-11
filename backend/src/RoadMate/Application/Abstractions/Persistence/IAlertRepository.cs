@@ -6,7 +6,7 @@ public interface IAlertRepository : IGenericRepository<Alert>
 {
   /// <summary>Tracked alert of this user.</summary>
   Task<Alert?> GetOwnedAsync(Guid alertId, Guid userId, CancellationToken cancellationToken = default);
-  Task<Alert?> GetByClientIdAsync(string clientId, CancellationToken cancellationToken = default);
+  Task<Alert?> GetByClientIdAsync(Guid userId, string clientId, CancellationToken cancellationToken = default);
   /// <summary>Tracked open (pending/sent) alerts of a trip, optionally of one type.</summary>
   Task<IReadOnlyList<Alert>> ListOpenByTripAsync(Guid tripId, AlertType? alertType, CancellationToken cancellationToken = default);
   Task<bool> HasOpenAsync(Guid tripId, AlertType alertType, CancellationToken cancellationToken = default);

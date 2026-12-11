@@ -11,8 +11,10 @@ public class MemoryRepository(AppDbContext dbContext, ICurrentUser currentUser, 
   public Task<Memory?> GetOwnedAsync(Guid memoryId, Guid ownerId, CancellationToken cancellationToken = default) =>
     Set.FirstOrDefaultAsync(memory => memory.Id == memoryId && Db.Trips.Any(trip => trip.Id == memory.TripId && trip.OwnerId == ownerId), cancellationToken);
 
+  public const int MaxListByTripCount = 500;
+
   public async Task<IReadOnlyList<Memory>> ListByTripAsync(Guid tripId, CancellationToken cancellationToken = default) =>
-    await Set.AsNoTracking().Where(memory => memory.TripId == tripId).OrderBy(memory => memory.TakenAt).ThenBy(memory => memory.Id).ToListAsync(cancellationToken);
+    await Set.AsNoTracking().Where(memory => memory.TripId == tripId).OrderBy(memory => memory.TakenAt).ThenBy(memory => memory.Id).Take(MaxListByTripCount).ToListAsync(cancellationToken);
 
   public async Task<CursorPage<Memory>> ListByTripPageAsync(Guid tripId, CursorPosition? cursorPosition, int limit, CancellationToken cancellationToken = default)
   {
@@ -29,4 +31,7 @@ public class MemoryRepository(AppDbContext dbContext, ICurrentUser currentUser, 
     var memories = await memoryQuery.OrderBy(memory => memory.TakenAt).ThenBy(memory => memory.Id).Take(normalizedLimit + 1).ToListAsync(cancellationToken);
     return CursorPagination.ToPage(memories, normalizedLimit, memory => new CursorPosition(memory.TakenAt, memory.Id));
   }
+
+  public Task<bool> HasPhotoWithPathAsync(Guid tripId, string mediaPath, CancellationToken cancellationToken = default) =>
+    Set.AsNoTracking().AnyAsync(memory => memory.TripId == tripId && memory.Type == MemoryType.Photo && memory.MediaPath == mediaPath, cancellationToken);
 }

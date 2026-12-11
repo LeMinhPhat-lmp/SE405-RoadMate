@@ -49,11 +49,21 @@ public class AlertRaiseTests
   }
 
   [Fact, Trait("Scenario", "A-RAISE-03")]
-  public async Task Other_users_clientId_conflicts()
+  public async Task ClientId_is_scoped_per_user_and_rejects_different_trip()
   {
-    var (w, owner, trip) = Setup(); await w.Get<IAlertService>().CreateAsync(owner.Id, trip.Id, Req(), default);
+    var (w, owner, trip) = Setup();
+    var svc = w.Get<IAlertService>();
+    var first = (await svc.CreateAsync(owner.Id, trip.Id, Req("c-shared"), default)).ThrowIfFailed().Value;
+
+    // Different user using the same clientId must succeed (no cross-user collision / oracle).
     var other = w.AddUser("Khác"); var otherTrip = w.AddActiveTrip(other);
-    (await w.Get<IAlertService>().CreateAsync(other.Id, otherTrip.Id, Req(), default)).ShouldFailWith("CLIENT_ID_TAKEN");
+    var otherAlert = (await svc.CreateAsync(other.Id, otherTrip.Id, Req("c-shared"), default)).ThrowIfFailed().Value;
+    Assert.NotEqual(first.Id, otherAlert.Id);
+
+    // Same user reusing the same clientId on a different trip must fail with CLIENT_ID_TRIP_MISMATCH.
+    trip.Finish(w.Clock.Now, TimeSpan.Zero);
+    var secondTrip = w.AddActiveTrip(owner);
+    (await svc.CreateAsync(owner.Id, secondTrip.Id, Req("c-shared"), default)).ShouldFailWith("CLIENT_ID_TRIP_MISMATCH");
   }
 
   [Fact, Trait("Scenario", "A-RAISE-04")]

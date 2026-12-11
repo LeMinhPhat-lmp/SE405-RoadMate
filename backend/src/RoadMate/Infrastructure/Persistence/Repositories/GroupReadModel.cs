@@ -11,17 +11,25 @@ using RoadMate.Domain.Groups;
 
 namespace RoadMate.Infrastructure.Persistence.Repositories;
 
-public class GroupReadModel(AppDbContext dbContext, IMediaStorage mediaStorage, IOptions<GroupOptions> groupOptions) : IGroupReadModel
+public class GroupReadModel(AppDbContext dbContext, IMediaStorage mediaStorage) : IGroupReadModel
 {
-  private int MaxMembers => groupOptions.Value.MaxMembers;
-
   public async Task<IReadOnlyList<GroupListItemResponse>> ListForUserAsync(Guid userId, CancellationToken cancellationToken = default)
   {
-    var groups = await dbContext.Groups.AsNoTracking().Include(group => group.Members).AsSplitQuery()
+    var groups = await dbContext.Groups.AsNoTracking()
       .Where(group => group.Members.Any(groupMember => groupMember.UserId == userId) && group.Status != GroupStatus.Closed)
-      .OrderByDescending(group => group.CreatedAt).ThenByDescending(group => group.Id).ToListAsync(cancellationToken);
-    return groups.Select(group => new GroupListItemResponse(group.Id, group.Name, EnumWire.ToWire(group.Status), EnumWire.ToWire(group.Members.First(groupMember => groupMember.UserId == userId).Role),
-      group.Members.Count, group.DepartAt.ToWire())).ToList();
+      .OrderByDescending(group => group.CreatedAt).ThenByDescending(group => group.Id)
+      .Select(group => new
+      {
+        group.Id,
+        group.Name,
+        group.Status,
+        Role = group.Members.Where(member => member.UserId == userId).Select(member => member.Role).First(),
+        MemberCount = group.Members.Count,
+        group.DepartAt
+      })
+      .ToListAsync(cancellationToken);
+    return groups.Select(group => new GroupListItemResponse(group.Id, group.Name, EnumWire.ToWire(group.Status), EnumWire.ToWire(group.Role),
+      group.MemberCount, group.DepartAt.ToWire())).ToList();
   }
 
   public async Task<GroupResponse?> GetAsync(Guid groupId, Guid userId, CancellationToken cancellationToken = default)

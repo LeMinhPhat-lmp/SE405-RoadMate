@@ -13,6 +13,17 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
   {
     entityBuilder.UseXmin();
     entityBuilder.Property(user => user.FirebaseUid).HasMaxLength(128).IsRequired();
+    entityBuilder.Property(user => user.Name).HasMaxLength(200).IsRequired();
+    entityBuilder.Property(user => user.Email).HasMaxLength(320);
+    entityBuilder.Property(user => user.Phone).HasMaxLength(20);
+    entityBuilder.Property(user => user.AvatarUrl).HasMaxLength(512);
+    entityBuilder.Property(user => user.BloodType).HasMaxLength(20);
+    entityBuilder.Property(user => user.MedicalNotes).HasMaxLength(500);
+    entityBuilder.Property(user => user.VehicleType).HasMaxLength(100);
+    entityBuilder.Property(user => user.PlateNumber).HasMaxLength(30);
+    entityBuilder.Property(user => user.Language).HasMaxLength(16).IsRequired();
+    entityBuilder.Property(user => user.Theme).HasMaxLength(32).IsRequired();
+    entityBuilder.Property(user => user.FcmToken).HasMaxLength(512);
     entityBuilder.HasIndex(user => user.FirebaseUid).IsUnique().HasFilter(SqlFilters.NotDeleted);
     entityBuilder.HasIndex(user => user.Email).IsUnique().HasFilter(SqlFilters.NotDeleted);
     entityBuilder.HasIndex(user => user.Phone);

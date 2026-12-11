@@ -1,6 +1,8 @@
+using System.Net;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using System.Text.Encodings.Web;
 using RoadMate.Api.Auth;
@@ -17,6 +19,9 @@ public static class WebApiExtensions
   public const int MapsPermitPerMinute = 120;
   public const int MapsHeavyPermitPerMinute = 30;
   public const int PublicPermitPerMinute = 60;
+  public const int SocialPermitPerMinute = 60;
+  public const int GroupJoinPermitPerMinute = 10;
+  public const int ChatPermitPerMinute = 30;
   public const int ChatbotPermitPerMinute = 20;
   public const int SmsTestPermitPerMinute = 3;
   public const int AlertCreatePermitPerMinute = 10;
@@ -26,6 +31,24 @@ public static class WebApiExtensions
   {
     services.AddControllers(mvcOptions => { mvcOptions.Filters.Add<SyncedUserFilter>(); mvcOptions.Filters.Add<ValidationFilter>(); })
       .AddJsonOptions(jsonOptions => jsonOptions.JsonSerializerOptions.Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping);
+    services.Configure<ApiBehaviorOptions>(behaviorOptions =>
+    {
+      behaviorOptions.InvalidModelStateResponseFactory = actionContext =>
+      {
+        var errors = actionContext.ModelState
+          .Where(entry => entry.Value?.Errors.Count > 0)
+          .ToDictionary(
+            entry => entry.Key,
+            entry => entry.Value!.Errors
+              .Select(error => string.IsNullOrWhiteSpace(error.ErrorMessage) ? "Dữ liệu không hợp lệ." : error.ErrorMessage)
+              .Distinct()
+              .ToArray());
+        var firstDetail = errors.Values.SelectMany(messages => messages).FirstOrDefault() ?? "Dữ liệu gửi lên không hợp lệ.";
+        var problemDetails = ProblemFactory.Create(actionContext.HttpContext, StatusCodes.Status400BadRequest, "VALIDATION_ERROR", firstDetail);
+        problemDetails.Extensions["errors"] = errors;
+        return new ObjectResult(problemDetails) { StatusCode = problemDetails.Status };
+      };
+    });
     services.AddSignalR();
     services.AddSingleton<IUserIdProvider, InternalIdUserIdProvider>();
     services.AddSingleton<GroupChatConnectionRegistry>();
@@ -47,7 +70,16 @@ public static class WebApiExtensions
   /// <summary>CORS: chỉ các origin trong Cors:AllowedOrigins (vd trang theo dõi của người thân). Dev mà chưa khai báo thì mở hết.</summary>
   private static void AddAppCors(this IServiceCollection services, IConfiguration configuration, IHostEnvironment hostEnvironment)
   {
-    var allowedOrigins = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+    var allowedOrigins = (configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
+      .Select(origin => origin?.Trim())
+      .Where(origin => !string.IsNullOrEmpty(origin))
+      .Select(origin => origin!)
+      .ToArray();
+    if (allowedOrigins.Any(origin => origin == "*"))
+    {
+      throw new InvalidOperationException("Cors:AllowedOrigins không được chứa '*' khi bật AllowCredentials.");
+    }
+
     services.AddCors(corsOptions => corsOptions.AddDefaultPolicy(policyBuilder =>
     {
       if (allowedOrigins.Length > 0) policyBuilder.WithOrigins(allowedOrigins).AllowCredentials();
@@ -71,6 +103,15 @@ public static class WebApiExtensions
       httpContext.Connection.RemoteIpAddress?.ToString() ?? "anon",
       _ => new FixedWindowRateLimiterOptions { PermitLimit = PublicPermitPerMinute, Window = TimeSpan.FromMinutes(1) }));
     // UseRateLimiter chạy SAU UseAuthentication + UseAuthorization nên ctx.User đã được xác thực.
+    rateLimiterOptions.AddPolicy("social", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+      UserPartitionKey(httpContext),
+      _ => new FixedWindowRateLimiterOptions { PermitLimit = SocialPermitPerMinute, Window = TimeSpan.FromMinutes(1) }));
+    rateLimiterOptions.AddPolicy("group-join", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+      UserPartitionKey(httpContext),
+      _ => new FixedWindowRateLimiterOptions { PermitLimit = GroupJoinPermitPerMinute, Window = TimeSpan.FromMinutes(1) }));
+    rateLimiterOptions.AddPolicy("chat", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+      UserPartitionKey(httpContext),
+      _ => new FixedWindowRateLimiterOptions { PermitLimit = ChatPermitPerMinute, Window = TimeSpan.FromMinutes(1) }));
     rateLimiterOptions.AddPolicy("maps", httpContext => RateLimitPartition.GetFixedWindowLimiter(
       UserPartitionKey(httpContext),
       _ => new FixedWindowRateLimiterOptions { PermitLimit = MapsPermitPerMinute, Window = TimeSpan.FromMinutes(1) }));
@@ -92,17 +133,34 @@ public static class WebApiExtensions
   });
 
   /// <summary>
-  /// ForwardedHeaders:Enabled=true khi chạy sau reverse proxy (Caddy/Nginx) để RemoteIpAddress là IP thật của client
-  /// (rate limit theo IP và log đúng). Chỉ bật khi API KHÔNG mở thẳng ra Internet, vì sẽ tin header X-Forwarded-* từ mọi nguồn.
+  /// ForwardedHeaders:Enabled=true khi chạy sau reverse proxy (Caddy/Nginx) để RemoteIpAddress là IP thật của client.
+  /// Chỉ tin loopback mặc định + các IP/CIDR được cấu hình trong ForwardedHeaders:KnownProxies và ForwardedHeaders:KnownNetworks.
   /// </summary>
   private static void AddForwardedHeadersIfEnabled(this IServiceCollection services, IConfiguration configuration)
   {
     if (!configuration.GetValue<bool>("ForwardedHeaders:Enabled")) return;
+    var knownProxies = configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [];
+    var knownNetworks = configuration.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? [];
+    var forwardLimit = configuration.GetValue<int?>("ForwardedHeaders:ForwardLimit") ?? 1;
+
     services.Configure<ForwardedHeadersOptions>(forwardedHeadersOptions =>
     {
       forwardedHeadersOptions.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-      forwardedHeadersOptions.KnownIPNetworks.Clear();
-      forwardedHeadersOptions.KnownProxies.Clear();
+      forwardedHeadersOptions.ForwardLimit = Math.Max(1, forwardLimit);
+      foreach (var proxy in knownProxies)
+      {
+        if (IPAddress.TryParse(proxy?.Trim(), out var ipAddress))
+        {
+          forwardedHeadersOptions.KnownProxies.Add(ipAddress);
+        }
+      }
+      foreach (var network in knownNetworks)
+      {
+        if (System.Net.IPNetwork.TryParse(network?.Trim(), out var ipNetwork))
+        {
+          forwardedHeadersOptions.KnownIPNetworks.Add(ipNetwork);
+        }
+      }
     });
   }
 

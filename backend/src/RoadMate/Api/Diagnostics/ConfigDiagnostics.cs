@@ -10,7 +10,7 @@ public static class ConfigDiagnostics
       logger.LogWarning("[CONFIG] Firebase:ProjectId vẫn là giá trị mẫu: không xác thực được token thật.");
     var goongApiKey = configuration["Goong:ApiKey"];
     if (string.IsNullOrWhiteSpace(goongApiKey))
-      logger.LogWarning("[CONFIG] Thiếu Goong:ApiKey (đặt GOONG_API_KEY trong .env hoặc biến môi trường Goong__ApiKey): /routes/*, /places/* và /trips/{{id}}/route sẽ trả lỗi MAP_NOT_CONFIGURED; SMS cảnh báo không kèm địa chỉ chữ.");
+      logger.LogWarning("[CONFIG] Thiếu Goong:ApiKey (đặt Goong__ApiKey trong .env hoặc biến môi trường): /routes/*, /places/* và /trips/{{id}}/route sẽ trả lỗi MAP_NOT_CONFIGURED; SMS cảnh báo không kèm địa chỉ chữ.");
     else if (goongApiKey.StartsWith("YOUR_", StringComparison.OrdinalIgnoreCase))
       logger.LogWarning("[CONFIG] Goong:ApiKey vẫn là giá trị mẫu.");
     if (!string.Equals(configuration["Sms:Provider"], "esms", StringComparison.OrdinalIgnoreCase))

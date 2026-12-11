@@ -134,8 +134,8 @@ public class AlertTests
   public void PlanRepeat_all_acked_stops_scheduling()
   {
     var a = Make.Alert(); a.MarkInitialDispatched(true, false);
-    Assert.Equal(RepeatDecision.Send, a.PlanRepeat(T0, Fast, 10, true, false));
-    Assert.Equal(2, a.RepeatCount); Assert.Null(a.NextRepeatAt);
+    Assert.Equal(RepeatDecision.Stop, a.PlanRepeat(T0, Fast, 10, true, false));
+    Assert.Equal(1, a.RepeatCount); Assert.Null(a.NextRepeatAt);
   }
 
   [Fact, Trait("Scenario", "D-ALERT-18")]

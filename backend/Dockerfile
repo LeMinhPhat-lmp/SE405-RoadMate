@@ -10,7 +10,6 @@ WORKDIR /src/src/RoadMate
 
 RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages \
   dotnet publish -a ${TARGETARCH/amd64/x64} \
-  --use-current-runtime \
   --self-contained false \
   -o /app
 

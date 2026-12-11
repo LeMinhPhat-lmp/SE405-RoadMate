@@ -9,6 +9,11 @@ public sealed class MemoryCooldown(TimeProvider timeProvider) : ICooldown
   private const int MaxEntries = 10_000;
   private readonly ConcurrentDictionary<string, DateTimeOffset> _expirations = new(StringComparer.Ordinal);
 
+  public bool IsActive(string key) =>
+    !string.IsNullOrEmpty(key) &&
+    _expirations.TryGetValue(key, out var existingExpiry) &&
+    existingExpiry > timeProvider.GetUtcNow();
+
   public bool TryAcquire(string key, TimeSpan duration)
   {
     if (string.IsNullOrEmpty(key)) return false;

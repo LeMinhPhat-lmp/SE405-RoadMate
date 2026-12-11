@@ -42,7 +42,7 @@ public class TripTelemetryStore(AppDbContext dbContext) : ITripTelemetryWriter, 
       VALUES (gen_random_uuid(), @trip, @lat, @lng, @speed, @bat, @net, @reported, @received)
       ON CONFLICT ("TripId") DO UPDATE SET "Lat"=EXCLUDED."Lat","Lng"=EXCLUDED."Lng","Speed"=EXCLUDED."Speed",
         "Battery"=COALESCE(EXCLUDED."Battery","TripLives"."Battery"),"NetworkOk"=EXCLUDED."NetworkOk",
-        "ReportedAt"=EXCLUDED."ReportedAt","UpdatedAt"=EXCLUDED."UpdatedAt"
+        "ReportedAt"=EXCLUDED."ReportedAt","UpdatedAt"=GREATEST("TripLives"."UpdatedAt", EXCLUDED."UpdatedAt")
       WHERE "TripLives"."ReportedAt" <= EXCLUDED."ReportedAt"
       """;
     var affectedRowCount = await dbContext.Database.ExecuteSqlRawAsync(upsertSql,
@@ -52,7 +52,7 @@ public class TripTelemetryStore(AppDbContext dbContext) : ITripTelemetryWriter, 
       new NpgsqlParameter("net", liveUpdate.NetworkOk), new NpgsqlParameter("reported", liveUpdate.ReportedAt.UtcDateTime), new NpgsqlParameter("received", liveUpdate.ReceivedAt.UtcDateTime),
     ], cancellationToken);
     if (affectedRowCount > 0) return true;
-    await dbContext.Database.ExecuteSqlRawAsync("""UPDATE "TripLives" SET "UpdatedAt"=@received WHERE "TripId"=@trip""",
+    await dbContext.Database.ExecuteSqlRawAsync("""UPDATE "TripLives" SET "UpdatedAt"=GREATEST("UpdatedAt", @received) WHERE "TripId"=@trip""",
       [new NpgsqlParameter("received", liveUpdate.ReceivedAt.UtcDateTime), new NpgsqlParameter("trip", liveUpdate.TripId)], cancellationToken);
     return false;
   }
@@ -60,6 +60,10 @@ public class TripTelemetryStore(AppDbContext dbContext) : ITripTelemetryWriter, 
   public async Task<IReadOnlyList<TripPointSample>> ListAsync(Guid tripId, CancellationToken cancellationToken = default) =>
     await dbContext.TripPoints.AsNoTracking().Where(tripPoint => tripPoint.TripId == tripId).OrderBy(tripPoint => tripPoint.RecordedAt)
       .Select(tripPoint => new TripPointSample(tripPoint.Lat, tripPoint.Lng, tripPoint.Speed, tripPoint.Altitude, tripPoint.Battery, tripPoint.RecordedAt)).ToListAsync(cancellationToken);
+
+  public IAsyncEnumerable<TripPointSample> StreamAsync(Guid tripId, CancellationToken cancellationToken = default) =>
+    dbContext.TripPoints.AsNoTracking().Where(tripPoint => tripPoint.TripId == tripId).OrderBy(tripPoint => tripPoint.RecordedAt)
+      .Select(tripPoint => new TripPointSample(tripPoint.Lat, tripPoint.Lng, tripPoint.Speed, tripPoint.Altitude, tripPoint.Battery, tripPoint.RecordedAt)).AsAsyncEnumerable();
 
   public async Task<IReadOnlyList<TripPointSample>> LastAsync(Guid tripId, int count, CancellationToken cancellationToken = default) =>
     (await dbContext.TripPoints.AsNoTracking().Where(tripPoint => tripPoint.TripId == tripId).OrderByDescending(tripPoint => tripPoint.RecordedAt).Take(count)

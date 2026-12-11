@@ -36,7 +36,7 @@ public class NotificationPlanner(IEmergencyContactRepository emergencyContactRep
   public async Task<bool> AllRecipientsAckedAsync(Alert alert, CancellationToken cancellationToken)
   {
     var alertRecipients = await emergencyContactRepository.GetAlertRecipientsAsync(alert.TripId, alert.UserId, cancellationToken);
-    if (alertRecipients.Count == 0) return false;
+    if (alertRecipients.Count == 0) return true;
     var acknowledgedContactIds = (await alertAckRepository.ListByAlertAsync(alert.Id, cancellationToken)).Where(alertAck => alertAck.IsAcked).Select(alertAck => alertAck.ContactId).ToHashSet();
     return alertRecipients.All(recipient => acknowledgedContactIds.Contains(recipient.ContactId));
   }

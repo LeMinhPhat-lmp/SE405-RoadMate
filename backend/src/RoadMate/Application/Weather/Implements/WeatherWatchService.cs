@@ -30,22 +30,20 @@ public class WeatherWatchService(ITripRepository tripRepository, IWeatherService
     if (trip.Live is not { } tripLive) return;
     var settings = weatherOptions.Value;
     var currentUtcTime = timeProvider.GetUtcNow().UtcDateTime;
-    var upcomingStops = trip.Waypoints.Select(waypoint => (waypoint.Name, waypoint.Lat, waypoint.Lng))
-      .Append((Name: trip.DestName, Lat: trip.DestLat, Lng: trip.DestLng))
-      .Select(stop => (stop.Name, stop.Lat, stop.Lng, DistanceMeters: Geo.HaversineMeters(tripLive.Lat, tripLive.Lng, stop.Lat, stop.Lng)))
-      .Where(stop => stop.DistanceMeters > settings.WatchArrivedMeters && stop.DistanceMeters <= settings.WatchLookaheadKm * 1000)
-      .OrderBy(stop => stop.DistanceMeters).Take(settings.WatchMaxPoints).ToList();
+    var upcomingStops = SelectUpcomingStopsAhead(trip, tripLive, settings);
 
     var warningSummaries = new List<string>();
     var warningCodes = new HashSet<string>();
+    var pendingCooldownKeys = new List<string>();
     foreach (var upcomingStop in upcomingStops)
     {
+      var cooldownKey = $"wx-warn:{trip.Id}:{Math.Round(upcomingStop.Lat, 1).ToString("F1", CultureInfo.InvariantCulture)}:{Math.Round(upcomingStop.Lng, 1).ToString("F1", CultureInfo.InvariantCulture)}";
+      if (cooldown.IsActive(cooldownKey)) continue;
       var forecastResult = await weatherService.GetForecastAsync(upcomingStop.Lat, upcomingStop.Lng, cancellationToken);
       if (forecastResult.IsFailure) { logger.LogDebug("Bỏ qua điểm {Point} của chuyến {TripId}: {Code}", upcomingStop.Name, trip.Id, forecastResult.Error.Code); continue; }
       var weatherWarnings = WeatherAssessor.Assess(forecastResult.Value, settings, currentUtcTime);
       if (weatherWarnings.Count == 0) continue;
-      var cooldownKey = $"wx-warn:{trip.Id}:{Math.Round(upcomingStop.Lat, 1).ToString("F1", CultureInfo.InvariantCulture)}:{Math.Round(upcomingStop.Lng, 1).ToString("F1", CultureInfo.InvariantCulture)}";
-      if (!cooldown.TryAcquire(cooldownKey, TimeSpan.FromMinutes(settings.NotifyCooldownMinutes))) continue;
+      pendingCooldownKeys.Add(cooldownKey);
       warningSummaries.Add($"Gần {upcomingStop.Name}: {string.Join("; ", weatherWarnings.Select(warning => $"{warning.Message.ToLowerInvariant()} (khoảng {warning.At.AddHours(7):HH:mm})"))}");
       foreach (var warning in weatherWarnings) warningCodes.Add(warning.Code);
     }
@@ -54,6 +52,53 @@ public class WeatherWatchService(ITripRepository tripRepository, IWeatherService
     var sentNotificationCount = await pushNotifier.NotifyUsersAsync([trip.OwnerId], new PushContent("RoadMate: thời tiết xấu phía trước",
       string.Join(" ", warningSummaries) + " Hãy cân nhắc dừng nghỉ hoặc đổi tuyến.",
       new Dictionary<string, string> { ["type"] = "weather_warning", ["tripId"] = trip.Id.ToString(), ["codes"] = string.Join(",", warningCodes) }), cancellationToken);
+    if (sentNotificationCount > 0)
+    {
+      var cooldownDuration = TimeSpan.FromMinutes(settings.NotifyCooldownMinutes);
+      foreach (var cooldownKey in pendingCooldownKeys)
+      {
+        cooldown.TryAcquire(cooldownKey, cooldownDuration);
+      }
+    }
     logger.LogInformation("Cảnh báo thời tiết cho chuyến {TripId} ({Codes}): đã push {Sent}", trip.Id, string.Join(",", warningCodes), sentNotificationCount);
+  }
+
+  private static List<(string Name, double Lat, double Lng, double DistanceMeters)> SelectUpcomingStopsAhead(
+    Trip trip,
+    TripLive tripLive,
+    WeatherOptions settings)
+  {
+    var orderedRoutePoints = new List<(string Name, double Lat, double Lng)>
+    {
+      (trip.OriginName, trip.OriginLat, trip.OriginLng)
+    };
+    orderedRoutePoints.AddRange(trip.Waypoints
+      .OrderBy(waypoint => waypoint.Seq)
+      .Select(waypoint => (waypoint.Name, waypoint.Lat, waypoint.Lng)));
+    orderedRoutePoints.Add((trip.DestName, trip.DestLat, trip.DestLng));
+
+    var bestLegIndex = 0;
+    var bestDetourMeters = double.PositiveInfinity;
+    for (var legIndex = 0; legIndex < orderedRoutePoints.Count - 1; legIndex++)
+    {
+      var legStart = orderedRoutePoints[legIndex];
+      var legEnd = orderedRoutePoints[legIndex + 1];
+      var legLength = Geo.HaversineMeters(legStart.Lat, legStart.Lng, legEnd.Lat, legEnd.Lng);
+      var detour = Geo.HaversineMeters(legStart.Lat, legStart.Lng, tripLive.Lat, tripLive.Lng)
+        + Geo.HaversineMeters(tripLive.Lat, tripLive.Lng, legEnd.Lat, legEnd.Lng)
+        - legLength;
+      if (detour < bestDetourMeters)
+      {
+        bestDetourMeters = detour;
+        bestLegIndex = legIndex;
+      }
+    }
+
+    return orderedRoutePoints
+      .Skip(bestLegIndex + 1)
+      .Select(stop => (stop.Name, stop.Lat, stop.Lng, DistanceMeters: Geo.HaversineMeters(tripLive.Lat, tripLive.Lng, stop.Lat, stop.Lng)))
+      .Where(stop => stop.DistanceMeters > settings.WatchArrivedMeters && stop.DistanceMeters <= settings.WatchLookaheadKm * 1000)
+      .Take(settings.WatchMaxPoints)
+      .ToList();
   }
 }

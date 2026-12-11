@@ -22,10 +22,26 @@ public sealed class GroupStragglerCheckService(
 
     var settings = groupOptions.Value;
     var leaderMember = group.LeaderMember;
-    if (!IsFresh(leaderMember, currentTime, settings)) return;
-
-    foreach (var groupMember in group.Members.Where(member => member.UserId != group.LeaderId && IsFresh(member, currentTime, settings)))
+    if (!IsFresh(leaderMember, currentTime, settings))
     {
+      var anyCleared = false;
+      foreach (var groupMember in group.Members.Where(member => member.UserId != group.LeaderId && member.StragglingSince.HasValue))
+      {
+        group.UpdateStraggling(groupMember.UserId, isBeyondRange: false, currentTime);
+        anyCleared = true;
+      }
+      if (anyCleared) await unitOfWork.SaveChangesAsync(cancellationToken);
+      return;
+    }
+
+    foreach (var groupMember in group.Members.Where(member => member.UserId != group.LeaderId))
+    {
+      if (!IsFresh(groupMember, currentTime, settings))
+      {
+        group.UpdateStraggling(groupMember.UserId, isBeyondRange: false, currentTime);
+        continue;
+      }
+
       var distanceMeters = Geo.HaversineMeters(leaderMember!.LastLat!.Value, leaderMember.LastLng!.Value, groupMember.LastLat!.Value, groupMember.LastLng!.Value);
       var stragglingSince = group.UpdateStraggling(groupMember.UserId, distanceMeters > settings.StragglerMeters, currentTime);
       if (stragglingSince is null || currentTime - stragglingSince < TimeSpan.FromSeconds(settings.StragglerSeconds)) continue;

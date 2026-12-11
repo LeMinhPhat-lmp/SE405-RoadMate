@@ -72,23 +72,43 @@ public class EnvLoaderTests
   }
 
   [Fact]
-  public void FirebaseContext_loads_real_development_service_account_from_nested_content_root()
+  public void FirebaseContext_loads_synthetic_service_account_from_nested_content_root()
   {
-    var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
-    var contentRoot = Path.Combine(repoRoot, "src", "RoadMate");
-    var envFile = Path.Combine(repoRoot, ".env.Development");
-    if (!File.Exists(envFile)) return;
+    var root = Path.Combine(Path.GetTempPath(), $"roadmate-fb-ctx-{Guid.NewGuid():N}");
+    var contentRoot = Path.Combine(root, "src", "RoadMate");
+    var secretDir = Path.Combine(contentRoot, "secrets");
+    Directory.CreateDirectory(secretDir);
+    var secretFile = Path.Combine(secretDir, "test-service-account.json");
 
-    var resolved = FirebaseContext.ResolveCredentialPath(
-      "./src/RoadMate/secrets/se405-roadmate-firebase-adminsdk-fbsvc-db99da96a8.json",
-      contentRoot);
-    if (resolved is null) return;
+    using var rsa = System.Security.Cryptography.RSA.Create(2048);
+    var privateKeyPem = rsa.ExportPkcs8PrivateKeyPem();
+    var serviceAccountJson = System.Text.Json.JsonSerializer.Serialize(new
+    {
+      type = "service_account",
+      project_id = "roadmate-test",
+      private_key_id = "test-key-id",
+      private_key = privateKeyPem,
+      client_email = "firebase-adminsdk@roadmate-test.iam.gserviceaccount.com",
+      client_id = "1234567890",
+      token_uri = "https://oauth2.googleapis.com/token"
+    });
+    File.WriteAllText(secretFile, serviceAccountJson);
 
-    var fb = new FirebaseContext(
-      Options.Create(new FirebaseOptions { CredentialPath = "./src/RoadMate/secrets/se405-roadmate-firebase-adminsdk-fbsvc-db99da96a8.json" }),
-      NullLogger<FirebaseContext>.Instance);
+    try
+    {
+      var resolved = FirebaseContext.ResolveCredentialPath("./src/RoadMate/secrets/test-service-account.json", contentRoot);
+      Assert.Equal(Path.GetFullPath(secretFile), resolved);
 
-    Assert.True(fb.IsConfigured);
-    Assert.NotNull(fb.ServiceAccount);
+      var fb = new FirebaseContext(
+        Options.Create(new FirebaseOptions { CredentialPath = secretFile }),
+        NullLogger<FirebaseContext>.Instance);
+
+      Assert.True(fb.IsConfigured);
+      Assert.NotNull(fb.ServiceAccount);
+    }
+    finally
+    {
+      if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+    }
   }
 }

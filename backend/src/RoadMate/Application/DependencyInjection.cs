@@ -117,6 +117,7 @@ public static class DependencyInjection
     services.AddScoped<IDomainEventHandler<LocationReported>, LocationReportedClosesLostSignal>();
     services.AddScoped<IDomainEventHandler<MemberRemovedFromGroup>, MemberRemovedDetachesTrips>();
     services.AddScoped<IDomainEventHandler<MemberRemovedFromGroup>, MemberRemovedUnassignsInventory>();
+    services.AddScoped<IDomainEventHandler<MemberJoinedGroup>, MemberJoinedResolvesPendingJoinRequests>();
 
     // Post-commit domain-event handlers (external side effects & raw SQL after commit succeeds)
     services.AddScoped<IPostCommitDomainEventHandler<LocationReported>, LocationReportedUpdatesGroupMember>();

@@ -26,7 +26,7 @@ public sealed class TripCloneService(
     CancellationToken cancellationToken)
   {
     var sourceTrip = await tripRepository.GetByIdWithDetailsAsync(sourceTripId, cancellationToken);
-    if (sourceTrip is null || !await tripAccessPolicy.CanViewAsync(userId, sourceTrip, cancellationToken))
+    if (sourceTrip is null || sourceTrip.Status != TripStatus.Finished || sourceTrip.Visibility == TripVisibility.Private || !await tripAccessPolicy.CanViewAsync(userId, sourceTrip, cancellationToken))
       return TripSocialErrors.TripNotVisible;
 
     if (!string.IsNullOrWhiteSpace(request?.Title) && request.Title.Trim().Length > Trip.MaxTitleLength)

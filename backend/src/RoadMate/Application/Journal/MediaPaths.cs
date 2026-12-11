@@ -12,5 +12,8 @@ public static class MediaPaths
     $"users/{firebaseUid}/trips/{tripId}/{Guid.NewGuid():N}{extension}";
 
   public static bool IsOwnedBy(string path, string firebaseUid, Guid tripId) =>
-    Regex.IsMatch(path, $"^users/{Regex.Escape(firebaseUid)}/trips/{tripId}/[0-9a-f]{{32}}\\.[a-z0-9]{{2,5}}$", RegexOptions.CultureInvariant);
+    Regex.IsMatch(path, $"\\Ausers/{Regex.Escape(firebaseUid)}/trips/{tripId}/[0-9a-f]{{32}}\\.(?:jpg|png|webp|mp4|mov)\\z", RegexOptions.CultureInvariant);
+
+  public static bool IsOwnedPhotoBy(string path, string firebaseUid, Guid tripId) =>
+    Regex.IsMatch(path, $"\\Ausers/{Regex.Escape(firebaseUid)}/trips/{tripId}/[0-9a-f]{{32}}\\.(?:jpg|png|webp)\\z", RegexOptions.CultureInvariant);
 }

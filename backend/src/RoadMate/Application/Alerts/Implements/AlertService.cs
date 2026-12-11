@@ -47,5 +47,5 @@ public class AlertService(ITripRepository tripRepository, IAlertRaiser alertRais
   }
 
   private async Task<AlertResponse> ExistingAsync(Alert alert, CancellationToken cancellationToken) =>
-    (await alertReadModel.ListForTripAsync(alert.TripId, cancellationToken)).FirstOrDefault(alertResponse => alertResponse.Id == alert.Id) ?? alert.ToDto([], []);
+    await alertReadModel.GetByIdAsync(alert.Id, cancellationToken) ?? alert.ToDto([], []);
 }

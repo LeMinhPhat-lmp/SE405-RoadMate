@@ -36,6 +36,8 @@ public sealed class FirebaseContext
     }
   }
 
+  private const int MaxUpwardLevels = 6;
+
   public static string? ResolveCredentialPath(string credentialPath, string? contentRootPath = null)
   {
     if (string.IsNullOrWhiteSpace(credentialPath)) return null;
@@ -48,7 +50,7 @@ public sealed class FirebaseContext
     {
       if (string.IsNullOrWhiteSpace(startDirectoryPath) || !Directory.Exists(startDirectoryPath)) continue;
       var currentDirectory = new DirectoryInfo(Path.GetFullPath(startDirectoryPath));
-      while (currentDirectory is not null)
+      for (var level = 0; level <= MaxUpwardLevels && currentDirectory is not null && currentDirectory.Parent is not null; level++)
       {
         if (checkedDirectories.Add(currentDirectory.FullName))
         {

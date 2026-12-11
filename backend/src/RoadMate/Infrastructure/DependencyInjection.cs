@@ -24,7 +24,7 @@ namespace RoadMate.Infrastructure;
 /// <summary>Registers every port implementation. Called once by the Api composition root.</summary>
 public static class DependencyInjection
 {
-  public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
+  public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration, IHostEnvironment? hostEnvironment = null)
   {
     services.AddDbContext<AppDbContext>(dbContextOptions => dbContextOptions.UseNpgsql(configuration.GetConnectionString("Default")));
 
@@ -79,10 +79,26 @@ public static class DependencyInjection
     services.AddSingleton<INotificationChannel, SmsChannel>();
     services.AddSingleton<INotificationChannel, PushChannel>();
 
-    // SMS provider: Sms:Provider=esms → real gateway, anything else → log only (safe for dev). The body contains keys: HTTP logging removed.
-    if (string.Equals(configuration["Sms:Provider"], "esms", StringComparison.OrdinalIgnoreCase))
+    // SMS provider: Sms:Provider=esms → real gateway, log → dev log only, anything else → fail fast.
+    var isProductionRuntime = hostEnvironment is not null && !hostEnvironment.IsDevelopment() && !EF.IsDesignTime;
+    var smsProvider = (configuration["Sms:Provider"] ?? "log").Trim().ToLowerInvariant();
+    if (smsProvider == "esms")
+    {
+      if (isProductionRuntime &&
+          (string.IsNullOrWhiteSpace(configuration["Sms:ESms:ApiKey"]) || string.IsNullOrWhiteSpace(configuration["Sms:ESms:SecretKey"])))
+      {
+        throw new InvalidOperationException("Sms:Provider=esms yêu cầu cấu hình Sms:ESms:ApiKey và Sms:ESms:SecretKey ở môi trường production.");
+      }
       services.AddHttpClient<ISmsProvider, ESmsSender>(ConfigureSmsHttpClient).RemoveAllLoggers();
-    else services.AddSingleton<ISmsProvider, LogSmsSender>();
+    }
+    else if (smsProvider == "log")
+    {
+      services.AddSingleton<ISmsProvider, LogSmsSender>();
+    }
+    else
+    {
+      throw new InvalidOperationException($"Sms:Provider '{smsProvider}' không hợp lệ. Giá trị được hỗ trợ: 'esms', 'log'.");
+    }
 
     // The URL carries api_key: no HTTP logging for these clients.
     services.AddHttpClient<IMapGateway, GoongClient>(ConfigureGoongHttpClient).RemoveAllLoggers();
@@ -98,9 +114,13 @@ public static class DependencyInjection
     {
       services.AddHttpClient<ILlmClient, OpenAiCompatibleLlmClient>(ConfigureLlmHttpClient).RemoveAllLoggers();
     }
-    else
+    else if (llmProvider == "gemini")
     {
       services.AddHttpClient<ILlmClient, GeminiLlmClient>(ConfigureLlmHttpClient).RemoveAllLoggers();
+    }
+    else
+    {
+      throw new InvalidOperationException($"Llm:Provider '{llmProvider}' không hợp lệ. Giá trị được hỗ trợ: 'gemini', 'openai', 'mock'.");
     }
 
     return services;

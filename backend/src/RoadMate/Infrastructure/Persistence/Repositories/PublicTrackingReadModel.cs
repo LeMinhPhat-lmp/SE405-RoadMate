@@ -26,11 +26,21 @@ public class PublicTrackingReadModel(AppDbContext dbContext) : IPublicTrackingRe
 
   public async Task<PublicRouteResponse?> GetRouteAsync(string trackingToken, DateTimeOffset currentTime, int maximumPoints, CancellationToken cancellationToken = default)
   {
-    var trip = await ActiveByToken(trackingToken, currentTime).FirstOrDefaultAsync(cancellationToken);
-    if (trip is null) return null;
-    var routePoints = (await dbContext.TripPoints.AsNoTracking().Where(tripPoint => tripPoint.TripId == trip.Id).OrderByDescending(tripPoint => tripPoint.RecordedAt).Take(maximumPoints).ToListAsync(cancellationToken))
-      .AsEnumerable().Reverse().Select(tripPoint => new LatLng(tripPoint.Lat, tripPoint.Lng)).ToList();
-    return new PublicRouteResponse(trip.PlannedPolyline, routePoints);
+    var tripHeader = await ActiveByToken(trackingToken, currentTime)
+      .Select(trip => new { trip.Id, trip.PlannedPolyline })
+      .FirstOrDefaultAsync(cancellationToken);
+    if (tripHeader is null) return null;
+    var routePoints = (await dbContext.TripPoints.AsNoTracking()
+        .Where(tripPoint => tripPoint.TripId == tripHeader.Id)
+        .OrderByDescending(tripPoint => tripPoint.RecordedAt)
+        .Take(maximumPoints)
+        .Select(tripPoint => new { tripPoint.Lat, tripPoint.Lng })
+        .ToListAsync(cancellationToken))
+      .AsEnumerable()
+      .Reverse()
+      .Select(tripPoint => new LatLng(tripPoint.Lat, tripPoint.Lng))
+      .ToList();
+    return new PublicRouteResponse(tripHeader.PlannedPolyline, routePoints);
   }
 
   /// <summary>Token must exist and (if the trip ended) not be expired.</summary>

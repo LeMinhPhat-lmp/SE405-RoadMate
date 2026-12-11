@@ -4,6 +4,7 @@ using RoadMate.Application.Social.Interfaces;
 using RoadMate.Application.Trips.Interfaces;
 using RoadMate.Domain.Common;
 using RoadMate.Domain.Social;
+using RoadMate.Domain.Trips;
 
 namespace RoadMate.Application.Social.Implements;
 
@@ -18,7 +19,7 @@ public sealed class TripInteractionService(
   public async Task<Result<TripLikeToggleResponse>> LikeAsync(Guid userId, Guid tripId, CancellationToken cancellationToken)
   {
     var trip = await tripRepository.GetByIdAsync(tripId, cancellationToken: cancellationToken);
-    if (trip is null || !await tripAccessPolicy.CanViewAsync(userId, trip, cancellationToken))
+    if (trip is null || !IsPublished(trip) || !await tripAccessPolicy.CanViewAsync(userId, trip, cancellationToken))
       return TripSocialErrors.TripNotVisible;
 
     await unitOfWork.ExecuteInTransactionAsync(async transactionCancellationToken =>
@@ -61,7 +62,7 @@ public sealed class TripInteractionService(
   public async Task<Result<TripBookmarkToggleResponse>> BookmarkAsync(Guid userId, Guid tripId, CancellationToken cancellationToken)
   {
     var trip = await tripRepository.GetByIdAsync(tripId, cancellationToken: cancellationToken);
-    if (trip is null || !await tripAccessPolicy.CanViewAsync(userId, trip, cancellationToken))
+    if (trip is null || !IsPublished(trip) || !await tripAccessPolicy.CanViewAsync(userId, trip, cancellationToken))
       return TripSocialErrors.TripNotVisible;
 
     await unitOfWork.ExecuteInTransactionAsync(async transactionCancellationToken =>
@@ -100,4 +101,6 @@ public sealed class TripInteractionService(
     var updatedTrip = await tripRepository.GetByIdAsync(tripId, cancellationToken: cancellationToken);
     return new TripBookmarkToggleResponse(false, updatedTrip?.BookmarkCount ?? trip.BookmarkCount);
   }
+
+  private static bool IsPublished(Trip trip) => trip.Status == TripStatus.Finished && trip.Visibility != TripVisibility.Private;
 }

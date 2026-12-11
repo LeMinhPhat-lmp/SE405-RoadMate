@@ -11,10 +11,9 @@ namespace RoadMate.Application.Groups.Implements;
 
 /// <summary>Orchestration only; membership/leadership/limits are rules of the <c>Group</c> aggregate.</summary>
 public class GroupService(IGroupRepository groupRepository, IUserRepository userRepository, ITripRepository tripRepository, IUnitOfWork unitOfWork, IGroupReadModel groupReadModel,
-  IOptions<GroupOptions> groupOptions, TimeProvider timeProvider, ILogger<GroupService> logger) : IGroupService
+  TimeProvider timeProvider, ILogger<GroupService> logger) : IGroupService
 {
   private const int MaxCodeAttempts = 5;
-  private int Max => groupOptions.Value.MaxMembers;
 
   public async Task<Result<GroupResponse>> CreateAsync(Guid userId, CreateGroupRequest request, CancellationToken cancellationToken)
   {
@@ -42,15 +41,22 @@ public class GroupService(IGroupRepository groupRepository, IUserRepository user
   {
     var normalizedCode = GroupCode.Normalize(request.Code);
     if (normalizedCode is null) return GroupErrors.InvalidCode;
-    var group = await groupRepository.GetByCodeAsync(normalizedCode, cancellationToken);
-    if (group is null) return GroupErrors.CodeNotFound;
-    if (!group.IsMember(userId) && await userRepository.GetByIdAsync(userId, cancellationToken: cancellationToken) is null) return Errors.UserNotSynced;
-    var joinResult = group.Join(userId, timeProvider.GetUtcNow());
-    if (joinResult.IsFailure) return joinResult.Error;
-    try { await unitOfWork.SaveChangesAsync(cancellationToken); }
-    catch (UniqueViolationException) { unitOfWork.DiscardChanges(); }      // two concurrent joins: already in
-    logger.LogInformation("User {UserId} vào nhóm {GroupId}", userId, group.Id);
-    return await DtoAsync(group.Id, userId, cancellationToken);
+
+    var joinOutcome = await OptimisticRetry.RunAsync<Guid>(unitOfWork, async retryCancellationToken =>
+    {
+      var group = await groupRepository.GetByCodeAsync(normalizedCode, retryCancellationToken);
+      if (group is null) return GroupErrors.CodeNotFound;
+      if (!group.IsMember(userId) && await userRepository.GetByIdAsync(userId, cancellationToken: retryCancellationToken) is null) return Errors.UserNotSynced;
+      var joinResult = group.Join(userId, timeProvider.GetUtcNow());
+      if (joinResult.IsFailure) return joinResult.Error;
+      try { await unitOfWork.SaveChangesAsync(retryCancellationToken); }
+      catch (UniqueViolationException) { unitOfWork.DiscardChanges(); } // two concurrent joins by same user: already in
+      return group.Id;
+    }, cancellationToken: cancellationToken);
+
+    if (joinOutcome.IsFailure) return joinOutcome.Error;
+    logger.LogInformation("User {UserId} vào nhóm {GroupId}", userId, joinOutcome.Value);
+    return await DtoAsync(joinOutcome.Value, userId, cancellationToken);
   }
 
   public Task<Result> LeaveAsync(Guid userId, Guid groupId, CancellationToken cancellationToken) =>

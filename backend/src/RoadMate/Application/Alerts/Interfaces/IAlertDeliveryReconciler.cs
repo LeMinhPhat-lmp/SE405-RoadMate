@@ -4,4 +4,5 @@ namespace RoadMate.Application.Alerts.Interfaces;
 public interface IAlertDeliveryReconciler
 {
   Task ReconcileDeliveredAsync(Guid alertId, DateTimeOffset deliveredAt, CancellationToken cancellationToken);
+  Task ClearDeadPushTokenAsync(string fcmToken, CancellationToken cancellationToken);
 }

@@ -18,6 +18,7 @@ public sealed class OpenAiCompatibleLlmClient(
   public const string DefaultBaseUrl = "https://api.openai.com/v1";
   public const string DefaultModel = "gpt-4o-mini";
   private const int MaxAttempts = 2;
+  private const int MaxResponseBytes = 1024 * 1024;
 
   public async Task<Result<LlmCompletionResponse>> CompleteAsync(
     LlmCompletionRequest request,
@@ -114,8 +115,9 @@ public sealed class OpenAiCompatibleLlmClient(
     JsonElement root;
     try
     {
-      await using var stream = await httpResponse.Content.ReadAsStreamAsync(cancellationToken);
-      using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+      var boundedJson = await ReadBoundedBytesAsync(httpResponse.Content, MaxResponseBytes, cancellationToken);
+      if (boundedJson is null) return LlmHttpErrors.InvalidJson;
+      using var document = JsonDocument.Parse(boundedJson);
       root = document.RootElement.Clone();
     }
     catch (JsonException)
@@ -175,6 +177,21 @@ public sealed class OpenAiCompatibleLlmClient(
     }
 
     return string.Empty;
+  }
+
+  private static async Task<byte[]?> ReadBoundedBytesAsync(HttpContent content, int maxBytes, CancellationToken cancellationToken)
+  {
+    if (content.Headers.ContentLength is { } contentLength && contentLength > maxBytes) return null;
+    await using var sourceStream = await content.ReadAsStreamAsync(cancellationToken);
+    using var buffer = new MemoryStream();
+    var chunk = new byte[8192];
+    int bytesRead;
+    while ((bytesRead = await sourceStream.ReadAsync(chunk, cancellationToken)) > 0)
+    {
+      if (buffer.Length + bytesRead > maxBytes) return null;
+      buffer.Write(chunk, 0, bytesRead);
+    }
+    return buffer.ToArray();
   }
 
   private static string FirstNonEmpty(params string?[] candidates) =>

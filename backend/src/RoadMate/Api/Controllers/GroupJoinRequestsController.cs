@@ -9,7 +9,7 @@ namespace RoadMate.Api.Controllers;
 public sealed class GroupJoinRequestsController(IGroupJoinRequestService groupJoinRequestService) : ApiControllerBase
 {
   [HttpPost("groups/{id:guid}/join-requests")]
-  [EnableRateLimiting("public")]
+  [EnableRateLimiting("group-join")]
   public async Task<IActionResult> Submit(
     [FromRoute(Name = "id")] Guid groupId,
     [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CreateJoinRequestRequest? request,

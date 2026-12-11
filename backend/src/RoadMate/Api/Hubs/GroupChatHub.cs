@@ -18,12 +18,15 @@ public sealed class GroupChatHub(
   ILogger<GroupChatHub> logger) : Hub
 {
   private static readonly TimeSpan TypingThrottleInterval = TimeSpan.FromSeconds(1);
+  private static readonly TimeSpan ChatMessageWindow = TimeSpan.FromMinutes(1);
+  private const int ChatMessagesPerMinute = 30;
 
   public static string ChannelName(Guid groupId) => $"group:{groupId}";
 
   public override async Task OnConnectedAsync()
   {
-    ResolveUserId();
+    var userId = ResolveUserId();
+    groupChatConnectionRegistry.RegisterConnected(Context.ConnectionId, userId);
     await base.OnConnectedAsync();
   }
 
@@ -38,24 +41,46 @@ public sealed class GroupChatHub(
 
     var channelName = ChannelName(groupId);
     await Groups.AddToGroupAsync(Context.ConnectionId, channelName, Context.ConnectionAborted);
-    groupChatConnectionRegistry.RegisterJoin(Context.ConnectionId, userId, groupId);
+    if (!groupChatConnectionRegistry.TryRegisterJoin(Context.ConnectionId, userId, groupId, out var becameOnline))
+    {
+      await Groups.RemoveFromGroupAsync(Context.ConnectionId, channelName, CancellationToken.None);
+      return;
+    }
 
-    await Clients.Group(channelName).SendAsync(
-      "MemberPresenceChanged",
-      new
+    // Re-verify membership & connection state to close the kick-vs-join and disconnect-vs-join windows.
+    var reverifyResult = await groupAccessService.GetMemberDisplayNameAsync(userId, groupId, Context.ConnectionAborted);
+    if (reverifyResult.IsFailure ||
+        Context.ConnectionAborted.IsCancellationRequested ||
+        !groupChatConnectionRegistry.IsConnectionInGroup(Context.ConnectionId, groupId))
+    {
+      groupChatConnectionRegistry.TryUnregisterLeave(Context.ConnectionId, groupId, out _);
+      await Groups.RemoveFromGroupAsync(Context.ConnectionId, channelName, CancellationToken.None);
+      if (reverifyResult.IsFailure)
       {
-        groupId,
-        userId,
-        isOnline = true,
-        timestamp = timeProvider.GetUtcNow()
-      },
-      Context.ConnectionAborted);
+        throw new HubException(reverifyResult.Error.Code);
+      }
+      return;
+    }
+
+    if (becameOnline)
+    {
+      await Clients.Group(channelName).SendAsync(
+        "MemberPresenceChanged",
+        new
+        {
+          groupId,
+          userId,
+          isOnline = true,
+          timestamp = timeProvider.GetUtcNow()
+        },
+        Context.ConnectionAborted);
+    }
   }
 
   public async Task LeaveGroupChannel(Guid groupId)
   {
     var userId = ResolveUserId();
-    if (!groupChatConnectionRegistry.TryUnregisterLeave(Context.ConnectionId, groupId))
+    if (!groupChatConnectionRegistry.TryUnregisterLeave(Context.ConnectionId, groupId, out var wentOffline))
     {
       return;
     }
@@ -63,16 +88,19 @@ public sealed class GroupChatHub(
     var channelName = ChannelName(groupId);
     await Groups.RemoveFromGroupAsync(Context.ConnectionId, channelName, Context.ConnectionAborted);
 
-    await Clients.Group(channelName).SendAsync(
-      "MemberPresenceChanged",
-      new
-      {
-        groupId,
-        userId,
-        isOnline = false,
-        timestamp = timeProvider.GetUtcNow()
-      },
-      Context.ConnectionAborted);
+    if (wentOffline)
+    {
+      await Clients.Group(channelName).SendAsync(
+        "MemberPresenceChanged",
+        new
+        {
+          groupId,
+          userId,
+          isOnline = false,
+          timestamp = timeProvider.GetUtcNow()
+        },
+        Context.ConnectionAborted);
+    }
   }
 
   public async Task SendTyping(Guid groupId, bool isTyping)
@@ -84,10 +112,11 @@ public sealed class GroupChatHub(
       throw new HubException(accessResult.Error.Code);
     }
 
-    if (isTyping && !groupChatConnectionRegistry.TryAcquireTypingSlot(
+    if (!groupChatConnectionRegistry.TryAcquireTypingSlot(
           Context.ConnectionId,
           userId,
           groupId,
+          isTyping,
           timeProvider.GetUtcNow(),
           TypingThrottleInterval))
     {
@@ -114,6 +143,11 @@ public sealed class GroupChatHub(
     }
 
     var userId = ResolveUserId();
+    if (!groupChatConnectionRegistry.TryAcquireMessageSlot(userId, timeProvider.GetUtcNow(), ChatMessagesPerMinute, ChatMessageWindow))
+    {
+      throw new HubException("TOO_MANY_REQUESTS");
+    }
+
     var sendResult = await groupMessageService.SendMessageAsync(userId, groupId, request, Context.ConnectionAborted);
     if (sendResult.IsFailure)
     {
@@ -124,15 +158,15 @@ public sealed class GroupChatHub(
 
   public override async Task OnDisconnectedAsync(Exception? exception)
   {
-    var (registeredUserId, joinedGroupIds) = groupChatConnectionRegistry.RemoveConnection(Context.ConnectionId);
-    if (joinedGroupIds.Count > 0)
+    var (registeredUserId, offlineGroupIds) = groupChatConnectionRegistry.RemoveConnection(Context.ConnectionId);
+    if (offlineGroupIds.Count > 0)
     {
       var resolvedUserId = registeredUserId ??
         (Guid.TryParse(Context.User?.FindFirstValue(UserClaims.InternalId), out var parsedUserId) ? parsedUserId : (Guid?)null);
       if (resolvedUserId is { } userId)
       {
         var disconnectedAt = timeProvider.GetUtcNow();
-        foreach (var groupId in joinedGroupIds)
+        foreach (var groupId in offlineGroupIds)
         {
           try
           {

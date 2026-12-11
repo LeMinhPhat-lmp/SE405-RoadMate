@@ -38,14 +38,34 @@ public class NotificationDeliveryRepository(AppDbContext dbContext) : Repository
 
   public async Task<DeliveryContext?> LoadContextAsync(NotificationDelivery delivery, CancellationToken cancellationToken = default)
   {
-    var alert = await Db.Alerts.AsNoTracking().FirstOrDefaultAsync(existingAlert => existingAlert.Id == delivery.AlertId, cancellationToken);
-    if (alert is null) return null;
-    var owner = await Db.Users.AsNoTracking().FirstOrDefaultAsync(user => user.Id == alert.UserId, cancellationToken);
-    if (owner is null) return null;
-    var emergencyContact = delivery.ContactId is { } contactId ? await Db.EmergencyContacts.AsNoTracking().FirstOrDefaultAsync(contact => contact.Id == contactId, cancellationToken) : null;
-    var ackToken = delivery.ContactId is { } ackContactId ? await Db.AlertAcks.AsNoTracking().Where(alertAck => alertAck.AlertId == alert.Id && alertAck.ContactId == ackContactId).Select(alertAck => alertAck.Token).FirstOrDefaultAsync(cancellationToken) : null;
-    var pushToken = emergencyContact?.LinkedUserId is { } linkedUserId ? await Db.Users.AsNoTracking().Where(user => user.Id == linkedUserId).Select(user => user.FcmToken).FirstOrDefaultAsync(cancellationToken) : null;
-    return new DeliveryContext(alert, owner, delivery.ContactId, emergencyContact?.Phone, ackToken, pushToken);
+    var contactId = delivery.ContactId;
+    var row = await Db.Alerts.AsNoTracking()
+      .Where(existingAlert => existingAlert.Id == delivery.AlertId)
+      .Select(existingAlert => new
+      {
+        Alert = existingAlert,
+        Owner = existingAlert.User,
+        Contact = contactId != null
+          ? Db.EmergencyContacts.AsNoTracking()
+              .Where(contact => contact.Id == contactId.Value)
+              .Select(contact => new
+              {
+                contact.Phone,
+                PushToken = contact.LinkedUser != null ? contact.LinkedUser.FcmToken : null
+              })
+              .FirstOrDefault()
+          : null,
+        AckToken = contactId != null
+          ? Db.AlertAcks.AsNoTracking()
+              .Where(alertAck => alertAck.AlertId == existingAlert.Id && alertAck.ContactId == contactId.Value)
+              .Select(alertAck => alertAck.Token)
+              .FirstOrDefault()
+          : null
+      })
+      .FirstOrDefaultAsync(cancellationToken);
+
+    if (row is null || row.Owner is null) return null;
+    return new DeliveryContext(row.Alert, row.Owner, delivery.ContactId, row.Contact?.Phone, row.AckToken, row.Contact?.PushToken);
   }
 
   public async Task<IReadOnlyList<NotificationDelivery>> ListByAlertAsync(Guid alertId, CancellationToken cancellationToken = default) =>

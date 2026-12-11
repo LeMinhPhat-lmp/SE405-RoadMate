@@ -55,8 +55,12 @@ public class TripLifecycleService(ITripRepository tripRepository, IEmergencyCont
     var activeTripResult = await tripRepository.GetOwnedActiveAsync(tripId, userId, true, cancellationToken);
     if (activeTripResult.IsFailure) return activeTripResult.Error;
     var trip = activeTripResult.Value;
-    var pointSamples = await tripPointReader.ListAsync(tripId, cancellationToken);
-    var tripStatistics = TripStatistics.Compute(pointSamples, await alertRepository.CountForTripAsync(tripId, cancellationToken));
+    var statisticsAccumulator = new TripStatisticsAccumulator();
+    await foreach (var pointSample in tripPointReader.StreamAsync(tripId, cancellationToken).WithCancellation(cancellationToken))
+    {
+      statisticsAccumulator.Add(pointSample);
+    }
+    var tripStatistics = statisticsAccumulator.Build(await alertRepository.CountForTripAsync(tripId, cancellationToken));
     var finishResult = trip.Finish(timeProvider.GetUtcNow(), TimeSpan.FromMinutes(trackingOptions.Value.ExpireAfterFinishMinutes), tripStatistics);
     if (finishResult.IsFailure) return finishResult.Error;
     await unitOfWork.SaveChangesAsync(cancellationToken);   // TripFinished handler closes open alerts in this same transaction

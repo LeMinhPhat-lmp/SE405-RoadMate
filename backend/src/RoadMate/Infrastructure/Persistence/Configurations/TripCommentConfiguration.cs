@@ -32,5 +32,6 @@ public sealed class TripCommentConfiguration : IEntityTypeConfiguration<TripComm
       .IsRequired();
 
     entityBuilder.HasIndex(comment => new { comment.TripId, comment.CreatedAt, comment.Id });
+    entityBuilder.HasIndex(comment => new { comment.TripId, comment.ParentCommentId, comment.CreatedAt, comment.Id });
   }
 }

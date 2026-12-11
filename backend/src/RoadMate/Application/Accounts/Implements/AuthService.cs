@@ -11,6 +11,8 @@ namespace RoadMate.Application.Accounts.Implements;
 
 public class AuthService(IUserRepository userRepository, IEmergencyContactRepository emergencyContactRepository, IUnitOfWork unitOfWork) : IAuthService
 {
+  public static readonly Error EmailAlreadyInUse = Error.Conflict("EMAIL_ALREADY_IN_USE", "Email này đã được liên kết với một tài khoản khác.");
+
   public async Task<Result<UserResponse>> SyncAsync(TokenIdentity tokenIdentity, SyncRequest request, CancellationToken cancellationToken)
   {
     var user = await userRepository.GetByFirebaseUidAsync(tokenIdentity.FirebaseUid, cancellationToken);
@@ -27,10 +29,10 @@ public class AuthService(IUserRepository userRepository, IEmergencyContactReposi
     }
     catch (UniqueViolationException)
     {
-      // Two first-time syncs raced: the other request created the user; return that one.
+      // Either two first-time syncs raced on FirebaseUid, or the email belongs to another account.
       unitOfWork.DiscardChanges();
       var existingUser = await userRepository.GetByFirebaseUidAsync(tokenIdentity.FirebaseUid, cancellationToken);
-      return existingUser is null ? Errors.UserNotSynced : existingUser.ToResponse();
+      return existingUser is null ? EmailAlreadyInUse : existingUser.ToResponse();
     }
     return user.ToResponse();
   }
