@@ -11,13 +11,13 @@ const _utilityCategories = [
     type: 'repair',
     label: 'Sửa xe',
     icon: Icons.build_circle_outlined,
-    color: RoadMateColors.coral,
+    color: RoadMateColors.primaryDeep,
   ),
   _UtilityCategory(
     type: 'hospital',
     label: 'Bệnh viện',
     icon: Icons.local_hospital_outlined,
-    color: RoadMateColors.coral,
+    color: RoadMateColors.danger,
   ),
   _UtilityCategory(
     type: 'atm',
