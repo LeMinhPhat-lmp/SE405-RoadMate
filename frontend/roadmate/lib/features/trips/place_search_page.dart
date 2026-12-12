@@ -60,13 +60,15 @@ class _PlaceSearchPageState extends State<PlaceSearchPage> {
   void initState() {
     super.initState();
     unawaited(_loadRecent());
-    unawaited(
-      Geolocator.getLastKnownPosition()
-          .then((value) {
-            if (mounted) setState(() => here = value);
-          })
-          .catchError((Object _) {}),
-    );
+    if (!kIsWeb) {
+      unawaited(
+        Geolocator.getLastKnownPosition()
+            .then((value) {
+              if (mounted) setState(() => here = value);
+            })
+            .catchError((Object _) {}),
+      );
+    }
   }
 
   Future<void> _loadRecent() async {
