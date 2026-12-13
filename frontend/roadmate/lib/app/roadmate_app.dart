@@ -299,7 +299,8 @@ class _ShellState extends State<Shell> {
         tripId: runtime.activeTripId ?? activeTripId,
         refresh: _refresh[2],
       ),
-      ContactsPage(api: widget.api, refresh: _refresh[3]),
+      // Emergency contacts moved to the profile tab (Figma RM/31).
+      GroupsPage(api: widget.api, runtime: runtime, refresh: _refresh[3]),
       ProfilePage(api: widget.api, runtime: runtime, refresh: _refresh[4]),
     ];
     return Scaffold(
@@ -368,9 +369,9 @@ class _ShellState extends State<Shell> {
             label: 'Nhật ký',
           ),
           NavigationDestination(
-            icon: Icon(Icons.people_outline),
-            selectedIcon: Icon(Icons.people),
-            label: 'Liên hệ',
+            icon: Icon(Icons.groups_outlined),
+            selectedIcon: Icon(Icons.groups),
+            label: 'Nhóm',
           ),
           NavigationDestination(
             icon: Icon(Icons.person_outline),
