@@ -68,6 +68,18 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
   int _spokenStep = -1;
   bool _spokenNear = false;
 
+  /// Group the active trip shares its live position with, if any.
+  String? get tripGroupId => trip?['groupId'] as String?;
+
+  /// Records that the active trip was attached to (or detached from) a
+  /// group, so the group screens show the right state without a reload.
+  void setTripGroup(String? groupId) {
+    final current = trip;
+    if (current == null) return;
+    trip = {...current, 'groupId': groupId};
+    notifyListeners();
+  }
+
   /// Bumped after a trip starts or finishes so screens reload their data.
   int dataVersion = 0;
 

@@ -1,0 +1,715 @@
+part of '../../main.dart';
+
+/// RM/25 – group room: live member map, straggler warning, member list,
+/// meeting point and the leader's controls. The room is polled every few
+/// seconds; members' positions come from their trips' heartbeats once each
+/// rider attaches the trip to the group.
+class GroupRoomPage extends StatefulWidget {
+  const GroupRoomPage({
+    required this.api,
+    required this.groupId,
+    this.runtime,
+    this.myUserId,
+    this.pollInterval = const Duration(seconds: 10),
+    super.key,
+  });
+  final RoadMateApi api;
+  final String groupId;
+  final TripRuntime? runtime;
+  final String? myUserId;
+  final Duration pollInterval;
+
+  @override
+  State<GroupRoomPage> createState() => _GroupRoomPageState();
+}
+
+class _GroupRoomPageState extends State<GroupRoomPage> {
+  Map<String, dynamic>? group;
+  String? myUserId;
+  String? error;
+  bool busy = false;
+  Timer? _poll;
+  Timer? _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    myUserId = widget.myUserId;
+    unawaited(_load());
+    _poll = Timer.periodic(widget.pollInterval, (_) => unawaited(_load()));
+    // Refreshes the departure countdown and "x phút trước" labels.
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    _clock?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      myUserId ??= (await widget.api.getMe())['id'] as String?;
+      final value = await widget.api.getGroup(widget.groupId);
+      if (mounted) {
+        setState(() {
+          group = value;
+          error = null;
+        });
+      }
+    } on Object catch (exception) {
+      if (mounted) setState(() => error = '$exception');
+    }
+  }
+
+  bool get isLeader => group != null && group!['leaderId'] == myUserId;
+
+  Future<void> _run(Future<void> Function() action, {String? done}) async {
+    setState(() => busy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await action();
+      if (done != null) {
+        messenger.showSnackBar(SnackBar(content: Text(done)));
+      }
+      await _load();
+    } on Object catch (exception) {
+      messenger.showSnackBar(SnackBar(content: Text('$exception')));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<bool> _confirm(String title, String body) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(title),
+          content: Text(body),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Huỷ'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Đồng ý'),
+            ),
+          ],
+        ),
+      ) ==
+      true;
+
+  Future<void> _setMeetingPoint() async {
+    final place = await PlaceSearchPage.pick(
+      context,
+      widget.api,
+      'Điểm tập trung',
+    );
+    if (place == null || place['lat'] == null || !mounted) return;
+    final departAt = await pickDepartTime(
+      context,
+      parseTime(group?['departAt'])?.toLocal(),
+    );
+    await _run(
+      () => widget.api.setMeetingPoint(
+        widget.groupId,
+        name: place['name'] as String?,
+        lat: asDouble(place['lat'])!,
+        lng: asDouble(place['lng'])!,
+        departAt: departAt,
+      ),
+      done: 'Đã cập nhật điểm tập trung',
+    );
+  }
+
+  Future<void> _start() async {
+    if (!await _confirm(
+      'Cả đoàn xuất phát?',
+      'RoadMate sẽ bật cảnh báo tụt đoàn cho trưởng đoàn.',
+    )) {
+      return;
+    }
+    await _run(
+      () => widget.api.startGroup(widget.groupId),
+      done: 'Đã xuất phát',
+    );
+  }
+
+  Future<void> _close() async {
+    if (!await _confirm(
+      'Kết thúc nhóm?',
+      'Mọi người sẽ không gửi tin nhắn hay chia sẻ vị trí trong nhóm này nữa.',
+    )) {
+      return;
+    }
+    await _run(
+      () => widget.api.closeGroup(widget.groupId),
+      done: 'Đã kết thúc nhóm',
+    );
+  }
+
+  Future<void> _leave() async {
+    if (!await _confirm('Rời nhóm?', 'Bạn có thể vào lại bằng mã mời.')) return;
+    if (!mounted) return;
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => busy = true);
+    try {
+      // Stop sharing the trip's position with a group we no longer belong to.
+      final runtime = widget.runtime;
+      final tripId = runtime?.activeTripId;
+      if (tripId != null && runtime?.tripGroupId == widget.groupId) {
+        await widget.api.attachTripToGroup(tripId, null);
+        runtime!.setTripGroup(null);
+      }
+      await widget.api.leaveGroup(widget.groupId);
+      _poll?.cancel();
+      navigator.pop(true);
+    } on Object catch (exception) {
+      messenger.showSnackBar(SnackBar(content: Text('$exception')));
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _regenerateCode() async {
+    if (!await _confirm(
+      'Đổi mã mời?',
+      'Mã cũ sẽ không dùng được nữa. Thành viên hiện tại vẫn ở trong nhóm.',
+    )) {
+      return;
+    }
+    await _run(
+      () => widget.api.regenerateGroupCode(widget.groupId),
+      done: 'Đã tạo mã mời mới',
+    );
+  }
+
+  Future<void> _remove(Map<String, dynamic> member) async {
+    if (!await _confirm(
+      'Xoá ${member['name']} khỏi nhóm?',
+      'Người này sẽ không còn thấy vị trí và tin nhắn của nhóm.',
+    )) {
+      return;
+    }
+    await _run(
+      () => widget.api.removeGroupMember(
+        widget.groupId,
+        member['userId'] as String,
+      ),
+      done: 'Đã xoá thành viên',
+    );
+  }
+
+  Future<void> _toggleShareLocation(bool attached) async {
+    final runtime = widget.runtime;
+    final tripId = runtime?.activeTripId;
+    if (runtime == null || tripId == null) return;
+    await _run(
+      () async {
+        await widget.api.attachTripToGroup(
+          tripId,
+          attached ? null : widget.groupId,
+        );
+        runtime.setTripGroup(attached ? null : widget.groupId);
+      },
+      done: attached
+          ? 'Đã ngừng chia sẻ vị trí'
+          : 'Cả đoàn đã thấy vị trí của bạn',
+    );
+  }
+
+  void _openChat() {
+    final value = group;
+    if (value == null) return;
+    unawaited(
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => GroupChatPage(
+            api: widget.api,
+            group: value,
+            myUserId: myUserId,
+            runtime: widget.runtime,
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final value = group;
+    if (value == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Nhóm')),
+        body: error == null
+            ? const Center(child: CircularProgressIndicator())
+            : ListView(
+                padding: const EdgeInsets.all(20),
+                children: [
+                  ErrorBanner(error!),
+                  FilledButton(onPressed: _load, child: const Text('Thử lại')),
+                ],
+              ),
+      );
+    }
+    final now = DateTime.now();
+    final members = groupMembers(value);
+    final stragglers = GroupRules.stragglers(members, now);
+    final meeting = value['meeting'] as Map?;
+    final departAt = parseTime(value['departAt']);
+    final countdown = departCountdown(departAt, now);
+    final status = value['status'] as String?;
+    final closed = status == 'closed';
+    final runtime = widget.runtime;
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(value['name'] as String? ?? 'Nhóm'),
+            Text(
+              '${members.length} thành viên · ${groupStatusLabel(status)}',
+              style: const TextStyle(fontSize: 13, color: RoadMateColors.muted),
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Chat nhóm',
+            onPressed: closed ? null : _openChat,
+            icon: const Icon(Icons.chat_bubble_outline),
+          ),
+          PopupMenuButton<String>(
+            onSelected: (action) => switch (action) {
+              'meeting' => _setMeetingPoint(),
+              'code' => _regenerateCode(),
+              'close' => _close(),
+              _ => _leave(),
+            },
+            itemBuilder: (context) => [
+              if (isLeader && !closed) ...[
+                const PopupMenuItem(
+                  value: 'meeting',
+                  child: Text('Đặt điểm tập trung'),
+                ),
+                const PopupMenuItem(value: 'code', child: Text('Đổi mã mời')),
+                const PopupMenuItem(
+                  value: 'close',
+                  child: Text('Kết thúc nhóm'),
+                ),
+              ],
+              if (!isLeader)
+                const PopupMenuItem(value: 'leave', child: Text('Rời nhóm')),
+            ],
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (busy) const LinearProgressIndicator(),
+          for (final member in stragglers)
+            _StragglerBanner(member: member, now: now),
+          Expanded(
+            flex: 5,
+            child: _GroupMap(
+              members: members,
+              meeting: meeting == null
+                  ? null
+                  : LatLng(
+                      asDouble(meeting['lat'])!,
+                      asDouble(meeting['lng'])!,
+                    ),
+              me: runtime?.latestPoint,
+              myUserId: myUserId,
+              now: now,
+            ),
+          ),
+          Expanded(
+            flex: 6,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Chip(
+                        avatar: const Icon(Icons.key, size: 16),
+                        label: Text('Mã ${value['code'] ?? '------'}'),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => SharePlus.instance.share(
+                        ShareParams(text: groupInviteText(value)),
+                      ),
+                      icon: const Icon(Icons.share),
+                      label: const Text('Mời bạn bè'),
+                    ),
+                  ],
+                ),
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.flag_outlined),
+                    title: Text(
+                      meeting == null
+                          ? 'Chưa có điểm tập trung'
+                          : 'Điểm hẹn: ${meeting['name'] ?? 'đã chọn trên bản đồ'}',
+                    ),
+                    subtitle: Text(
+                      countdown != null
+                          ? 'Xuất phát sau $countdown'
+                          : departAt != null
+                          ? 'Giờ hẹn ${formatClock(departAt)} ${formatDate(departAt)}'
+                          : 'Chưa hẹn giờ xuất phát',
+                    ),
+                    trailing: isLeader && !closed
+                        ? IconButton(
+                            tooltip: 'Đặt điểm tập trung',
+                            onPressed: busy ? null : _setMeetingPoint,
+                            icon: const Icon(Icons.edit_location_alt_outlined),
+                          )
+                        : null,
+                  ),
+                ),
+                if (!closed) _shareLocationCard(runtime),
+                if (isLeader && status == 'open')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: FilledButton.icon(
+                      onPressed: busy ? null : _start,
+                      icon: const Icon(Icons.two_wheeler),
+                      label: const Text('Cả đoàn xuất phát'),
+                    ),
+                  ),
+                const SectionLabel('Thành viên'),
+                for (final member in members)
+                  _MemberTile(
+                    member: member,
+                    now: now,
+                    isMe: member['userId'] == myUserId,
+                    onRemove:
+                        isLeader && !closed && !GroupRules.isLeader(member)
+                        ? () => _remove(member)
+                        : null,
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _shareLocationCard(TripRuntime? runtime) {
+    if (runtime == null || !runtime.isTracking) {
+      return const Card(
+        child: ListTile(
+          leading: Icon(Icons.location_off_outlined),
+          title: Text('Bạn chưa chia sẻ vị trí'),
+          subtitle: Text(
+            'Bắt đầu một chuyến đi rồi quay lại đây để cả đoàn thấy vị trí của bạn.',
+          ),
+        ),
+      );
+    }
+    final attached = runtime.tripGroupId == widget.groupId;
+    return Card(
+      color: attached ? RoadMateColors.primarySoft : null,
+      child: SwitchListTile(
+        value: attached,
+        onChanged: busy ? null : (_) => _toggleShareLocation(attached),
+        secondary: Icon(
+          attached ? Icons.share_location : Icons.location_searching,
+          color: attached ? RoadMateColors.primaryDeep : null,
+        ),
+        title: Text(
+          'Chia sẻ vị trí chuyến đang đi',
+          style: TextStyle(color: attached ? RoadMateColors.ink : null),
+        ),
+        subtitle: Text(
+          attached
+              ? 'Cả đoàn đang thấy vị trí và pin của bạn'
+              : 'Bật để cả đoàn thấy vị trí của bạn trên bản đồ',
+          style: TextStyle(color: attached ? RoadMateColors.muted : null),
+        ),
+      ),
+    );
+  }
+}
+
+/// Lets the leader pick the departure time (null keeps it unset).
+Future<DateTime?> pickDepartTime(
+  BuildContext context,
+  DateTime? current,
+) async {
+  final now = DateTime.now();
+  final initial = current != null && current.isAfter(now)
+      ? current
+      : now.add(const Duration(hours: 1));
+  final date = await showDatePicker(
+    context: context,
+    initialDate: initial,
+    firstDate: DateTime(now.year, now.month, now.day),
+    lastDate: now.add(const Duration(days: 60)),
+    helpText: 'Ngày xuất phát',
+  );
+  if (date == null || !context.mounted) return current;
+  final time = await showTimePicker(
+    context: context,
+    initialTime: TimeOfDay.fromDateTime(initial),
+    helpText: 'Giờ xuất phát',
+  );
+  if (time == null) return current;
+  return DateTime(date.year, date.month, date.day, time.hour, time.minute);
+}
+
+class _StragglerBanner extends StatelessWidget {
+  const _StragglerBanner({required this.member, required this.now});
+  final Map<String, dynamic> member;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final distance = (member['distanceToLeaderMeters'] as num?)?.toInt();
+    return Material(
+      color: RoadMateColors.amber,
+      child: ListTile(
+        dense: true,
+        leading: const Icon(
+          Icons.warning_amber_rounded,
+          color: RoadMateColors.ink,
+        ),
+        title: Text(
+          '${member['name']} đang tụt đoàn',
+          style: const TextStyle(
+            fontWeight: FontWeight.w800,
+            color: RoadMateColors.ink,
+          ),
+        ),
+        subtitle: Text(
+          'Cách trưởng đoàn ${formatDistance(distance)} · cập nhật '
+          '${formatAgo(GroupRules.locationTime(member), now)}',
+          style: const TextStyle(color: RoadMateColors.ink),
+        ),
+      ),
+    );
+  }
+}
+
+class _MemberTile extends StatelessWidget {
+  const _MemberTile({
+    required this.member,
+    required this.now,
+    required this.isMe,
+    this.onRemove,
+  });
+  final Map<String, dynamic> member;
+  final DateTime now;
+  final bool isMe;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final leader = GroupRules.isLeader(member);
+    final straggler = GroupRules.isStraggler(member, now);
+    final distance = (member['distanceToLeaderMeters'] as num?)?.toInt();
+    final battery = (member['battery'] as num?)?.toInt();
+    final updated = GroupRules.locationTime(member);
+    final name = '${member['name']}${isMe ? ' (bạn)' : ''}';
+    final detail = !GroupRules.hasLocation(member)
+        ? 'Chưa chia sẻ vị trí'
+        : leader
+        ? 'Dẫn đầu · cập nhật ${formatAgo(updated, now)}'
+        : 'Cách trưởng đoàn ${formatDistance(distance)} · ${formatAgo(updated, now)}';
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          InitialAvatar(
+            member['name'] as String?,
+            color: straggler ? RoadMateColors.amber : null,
+          ),
+          if (leader)
+            const Positioned(
+              right: -4,
+              top: -6,
+              child: Text('👑', style: TextStyle(fontSize: 14)),
+            ),
+        ],
+      ),
+      title: Text(
+        leader ? '$name · trưởng đoàn' : name,
+        style: const TextStyle(fontWeight: FontWeight.w700),
+      ),
+      subtitle: Text(
+        detail,
+        style: TextStyle(color: straggler ? RoadMateColors.amber : null),
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (battery != null)
+            Chip(
+              visualDensity: VisualDensity.compact,
+              label: Text('$battery%'),
+              avatar: Icon(
+                battery <= 20 ? Icons.battery_alert : Icons.battery_std,
+                size: 16,
+                color: battery <= 20 ? RoadMateColors.danger : null,
+              ),
+            ),
+          if (onRemove != null)
+            IconButton(
+              tooltip: 'Xoá khỏi nhóm',
+              onPressed: onRemove,
+              icon: const Icon(Icons.person_remove_outlined),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GroupMap extends StatelessWidget {
+  const _GroupMap({
+    required this.members,
+    required this.meeting,
+    required this.me,
+    required this.myUserId,
+    required this.now,
+  });
+  final List<Map<String, dynamic>> members;
+  final LatLng? meeting;
+  final LatLng? me;
+  final String? myUserId;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final located = members.where(GroupRules.hasLocation).toList();
+    final points = [
+      for (final member in located)
+        LatLng(asDouble(member['lat'])!, asDouble(member['lng'])!),
+      ?meeting,
+      if (located.isEmpty) ?me,
+    ];
+    return FlutterMap(
+      // Refit the camera when the set of visible riders changes.
+      key: ValueKey('group-map-${points.length}'),
+      options: MapOptions(
+        initialCenter: points.isEmpty ? defaultMapCenter : points.first,
+        initialZoom: 14,
+        initialCameraFit: points.length >= 2
+            ? CameraFit.coordinates(
+                coordinates: points,
+                padding: const EdgeInsets.all(56),
+                maxZoom: 16,
+              )
+            : null,
+      ),
+      children: [
+        TileLayer(
+          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          userAgentPackageName: 'com.example.roadmate',
+        ),
+        MarkerLayer(
+          markers: [
+            if (meeting != null)
+              Marker(
+                point: meeting!,
+                width: 36,
+                height: 36,
+                child: const Icon(
+                  Icons.flag_circle,
+                  color: RoadMateColors.violet,
+                  size: 36,
+                ),
+              ),
+            for (final member in located)
+              Marker(
+                point: LatLng(
+                  asDouble(member['lat'])!,
+                  asDouble(member['lng'])!,
+                ),
+                width: 44,
+                height: 44,
+                child: _RiderMarker(
+                  name: member['name'] as String?,
+                  leader: GroupRules.isLeader(member),
+                  straggler: GroupRules.isStraggler(member, now),
+                  stale: !GroupRules.isFresh(member, now),
+                  isMe: member['userId'] == myUserId,
+                ),
+              ),
+          ],
+        ),
+        const RichAttributionWidget(
+          attributions: [TextSourceAttribution('OpenStreetMap contributors')],
+        ),
+      ],
+    );
+  }
+}
+
+class _RiderMarker extends StatelessWidget {
+  const _RiderMarker({
+    required this.name,
+    required this.leader,
+    required this.straggler,
+    required this.stale,
+    required this.isMe,
+  });
+  final String? name;
+  final bool leader;
+  final bool straggler;
+  final bool stale;
+  final bool isMe;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = straggler
+        ? RoadMateColors.amber
+        : isMe
+        ? RoadMateColors.sky
+        : leader
+        ? RoadMateColors.primaryDeep
+        : RoadMateColors.violet;
+    return Opacity(
+      opacity: stale ? 0.5 : 1,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white, width: 3),
+              boxShadow: const [
+                BoxShadow(blurRadius: 6, color: Colors.black26),
+              ],
+            ),
+            child: Text(
+              InitialAvatar.initials(name),
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          if (leader)
+            const Positioned(
+              right: -2,
+              top: -10,
+              child: Text('👑', style: TextStyle(fontSize: 16)),
+            ),
+        ],
+      ),
+    );
+  }
+}
