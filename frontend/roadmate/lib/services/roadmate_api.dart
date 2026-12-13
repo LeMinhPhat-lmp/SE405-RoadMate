@@ -363,6 +363,10 @@ class RoadMateApi {
   Future<Map<String, dynamic>> getTripSummary(String id) async =>
       _map(await _request('GET', '/trips/$id/summary'));
 
+  /// Returns weather for the origin, waypoints and destination of a trip.
+  Future<Map<String, dynamic>> getTripWeather(String id) async =>
+      _map(await _request('GET', '/trips/$id/weather'));
+
   Future<void> setRest(String tripId, int minutes) =>
       _request('POST', '/trips/$tripId/rest', body: {'minutes': minutes});
 
