@@ -53,6 +53,7 @@ part 'features/journal/journal_page.dart';
 part 'features/journal/journal_detail_page.dart';
 part 'features/journal/trip_summary_page.dart';
 part 'features/journal/memory_capture.dart';
+part 'features/group/group_logic.dart';
 part 'features/contacts/contacts_page.dart';
 part 'features/contacts/contact_form_page.dart';
 part 'features/profile/profile_page.dart';

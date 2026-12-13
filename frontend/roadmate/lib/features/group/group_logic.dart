@@ -1,0 +1,103 @@
+part of '../../main.dart';
+
+/// Preset group messages. Keys are the backend `quickType` values.
+class QuickMessage {
+  const QuickMessage(this.type, this.label, this.emoji);
+  final String type;
+  final String label;
+  final String emoji;
+
+  static const all = [
+    QuickMessage('rest', 'Dừng nghỉ', '☕'),
+    QuickMessage('out_of_fuel', 'Hết xăng', '⛽'),
+    QuickMessage('need_help', 'Cần hỗ trợ', '🆘'),
+    QuickMessage('police', 'Có CSGT', '🚓'),
+  ];
+
+  static QuickMessage? of(String? type) {
+    for (final message in all) {
+      if (message.type == type) return message;
+    }
+    return null;
+  }
+}
+
+/// Same thresholds as the backend group monitor (section "Groups").
+class GroupRules {
+  static const stragglerMeters = 2000;
+  static const locationFresh = Duration(minutes: 2);
+
+  static bool isLeader(Map<String, dynamic> member) =>
+      member['role'] == 'leader';
+
+  static DateTime? locationTime(Map<String, dynamic> member) =>
+      parseTime(member['locationUpdatedAt']);
+
+  static bool hasLocation(Map<String, dynamic> member) =>
+      member['lat'] != null && member['lng'] != null;
+
+  /// Position known and recent enough to trust.
+  static bool isFresh(Map<String, dynamic> member, DateTime now) {
+    final updated = locationTime(member);
+    return hasLocation(member) &&
+        updated != null &&
+        now.difference(updated) <= locationFresh;
+  }
+
+  /// "Tụt đoàn": a rider other than the leader, with a fresh position,
+  /// farther than [stragglerMeters] from the leader.
+  static bool isStraggler(Map<String, dynamic> member, DateTime now) {
+    if (isLeader(member) || !isFresh(member, now)) return false;
+    final distance = (member['distanceToLeaderMeters'] as num?)?.toInt();
+    return distance != null && distance > stragglerMeters;
+  }
+
+  static List<Map<String, dynamic>> stragglers(
+    List<Map<String, dynamic>> members,
+    DateTime now,
+  ) => members.where((member) => isStraggler(member, now)).toList();
+
+  static Map<String, dynamic>? leaderOf(List<Map<String, dynamic>> members) {
+    for (final member in members) {
+      if (isLeader(member)) return member;
+    }
+    return null;
+  }
+}
+
+String groupStatusLabel(String? status) => switch (status) {
+  'riding' => 'đang chạy',
+  'closed' => 'đã kết thúc',
+  _ => 'chờ xuất phát',
+};
+
+/// "vừa xong", "5 phút trước", "2 giờ trước".
+String formatAgo(DateTime? time, DateTime now) {
+  if (time == null) return 'chưa có vị trí';
+  final elapsed = now.difference(time);
+  if (elapsed.inMinutes < 1) return 'vừa xong';
+  if (elapsed.inHours < 1) return '${elapsed.inMinutes} phút trước';
+  if (elapsed.inDays < 1) return '${elapsed.inHours} giờ trước';
+  return '${elapsed.inDays} ngày trước';
+}
+
+/// "00:42:18" until departure, null when the time has passed or is unset.
+String? departCountdown(DateTime? departAt, DateTime now) {
+  if (departAt == null) return null;
+  final left = departAt.difference(now);
+  if (left.isNegative) return null;
+  final hours = left.inHours;
+  final minutes = left.inMinutes % 60;
+  final seconds = left.inSeconds % 60;
+  String two(int value) => value.toString().padLeft(2, '0');
+  return '${two(hours)}:${two(minutes)}:${two(seconds)}';
+}
+
+List<Map<String, dynamic>> groupMembers(Map<String, dynamic>? group) =>
+    ((group?['members'] as List?) ?? const [])
+        .map((item) => Map<String, dynamic>.from(item as Map))
+        .toList();
+
+String groupInviteText(Map<String, dynamic> group) =>
+    'Tham gia nhóm "${group['name']}" trên RoadMate: mở tab Nhóm và nhập mã '
+    '${group['code']}';
