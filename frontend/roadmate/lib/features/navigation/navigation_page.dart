@@ -222,6 +222,20 @@ class _NavigationPageState extends State<NavigationPage> {
     }
   }
 
+  Future<void> _showWeather() async {
+    final tripId = runtime.activeTripId;
+    if (tripId == null) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.88,
+        child: TripWeatherPage(api: widget.api, tripId: tripId),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: runtime,
@@ -355,6 +369,13 @@ class _NavigationPageState extends State<NavigationPage> {
                           onPressed: _share,
                         ),
                         const Spacer(),
+                        ActionChip(
+                          avatar: const Icon(Icons.cloud_outlined, size: 16),
+                          label: const Text('Thời tiết'),
+                          onPressed: runtime.activeTripId == null
+                              ? null
+                              : _showWeather,
+                        ),
                         if (runtime.resting)
                           const Chip(
                             avatar: Icon(Icons.local_cafe, size: 16),
