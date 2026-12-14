@@ -16,7 +16,7 @@ public class TripCheckService(ITripRepository tripRepository, IAlertRepository a
 {
   public async Task CheckAsync(Guid tripId, CancellationToken cancellationToken)
   {
-    var trip = (await tripRepository.ListActiveForMonitoringAsync(cancellationToken)).FirstOrDefault(activeTrip => activeTrip.Id == tripId);
+    var trip = await tripRepository.GetActiveWithLiveAsync(tripId, cancellationToken);
     if (trip is null) return;
     var currentTime = timeProvider.GetUtcNow();
     await CheckLostSignalAsync(trip, currentTime, cancellationToken);
@@ -29,8 +29,8 @@ public class TripCheckService(ITripRepository tripRepository, IAlertRepository a
     var lastSeenAt = trip.Live?.UpdatedAt ?? trip.StartTime ?? currentTime;
     if (currentTime - lastSeenAt < TimeSpan.FromMinutes(safetyOptions.Value.LostSignalMinutes)) return;
     if (trip.LostSignalAlertOpen || await alertRepository.HasOpenAsync(trip.Id, AlertType.LostSignal, cancellationToken)) return;
-    var wasRaised = await RaiseAsync(trip, AlertType.LostSignal, currentTime, cancellationToken);
-    if (wasRaised) { trip.MarkLostSignalRaised(currentTime); await unitOfWork.SaveChangesAsync(cancellationToken); }
+    var idempotencyKey = $"sys-lostSignal-{trip.Id:N}-{lastSeenAt.ToUnixTimeSeconds()}";
+    var wasRaised = await RaiseAsync(trip, AlertType.LostSignal, idempotencyKey, currentTime, cancellationToken);
     logger.LogWarning("Chuyến {TripId} mất tín hiệu từ {LastSeen:o}: {Result}", trip.Id, lastSeenAt, wasRaised ? "đã tạo cảnh báo" : "không tạo được");
   }
 
@@ -41,22 +41,23 @@ public class TripCheckService(ITripRepository tripRepository, IAlertRepository a
     if (currentTime < expectedReturnTime.AddMinutes(safetyOptions.Value.LateReturnGraceMinutes)) return;
     if (trip.LateReturnRemindedAt is not { } remindedAt)
     {
-      await RemindOwnerAsync(trip, cancellationToken);
       trip.MarkLateReturnReminded(currentTime);
       await unitOfWork.SaveChangesAsync(cancellationToken);
+      await RemindOwnerAsync(trip, cancellationToken);
       return;
     }
     if (currentTime - remindedAt < TimeSpan.FromMinutes(safetyOptions.Value.LateReturnOwnerResponseMinutes)) return;
     if (await alertRepository.ExistsSinceAsync(trip.Id, AlertType.LateReturn, remindedAt, cancellationToken)) return;
-    var wasRaised = await RaiseAsync(trip, AlertType.LateReturn, currentTime, cancellationToken);
+    var idempotencyKey = $"sys-lateReturn-{trip.Id:N}-{remindedAt.ToUnixTimeSeconds()}";
+    var wasRaised = await RaiseAsync(trip, AlertType.LateReturn, idempotencyKey, currentTime, cancellationToken);
     logger.LogWarning("Chuyến {TripId} về trễ và chủ chuyến không phản hồi: {Result}", trip.Id, wasRaised ? "đã báo người thân" : "không tạo được");
   }
 
-  private async Task<bool> RaiseAsync(Trip trip, AlertType alertType, DateTimeOffset currentTime, CancellationToken cancellationToken)
+  private async Task<bool> RaiseAsync(Trip trip, AlertType alertType, string clientRequestId, DateTimeOffset currentTime, CancellationToken cancellationToken)
   {
     var locationResult = trip.Live is { } tripLive ? GeoPoint.Create(tripLive.Lat, tripLive.Lng) : GeoPoint.Create(trip.OriginLat, trip.OriginLng);
     if (locationResult.IsFailure) return false;
-    var raiseAlertCommand = new RaiseAlertCommand(trip.Id, trip.OwnerId, ClientRequestId.Create($"sys-{EnumWire.ToWire(alertType)}-{Guid.NewGuid():N}").Value, alertType, locationResult.Value, trip.Live?.Battery, null);
+    var raiseAlertCommand = new RaiseAlertCommand(trip.Id, trip.OwnerId, ClientRequestId.Create(clientRequestId).Value, alertType, locationResult.Value, trip.Live?.Battery, null);
     return (await alertRaiser.RaiseAsync(raiseAlertCommand, currentTime, cancellationToken)).IsSuccess;
   }
 

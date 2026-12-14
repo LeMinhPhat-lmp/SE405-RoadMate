@@ -1,4 +1,5 @@
 using FluentValidation;
+using FluentValidation.Results;
 using RoadMate.Application.Common;
 using RoadMate.Application.Social.DTOs.Requests;
 using RoadMate.Domain.Common;
@@ -26,9 +27,18 @@ public sealed class UpdateTripVisibilityRequestValidator : AbstractValidator<Upd
       .WithError(TripSocialErrors.CoverMediaPathTooLong);
 
     RuleFor(request => request.Tags)
-      .Must(tags => TripTags.Normalize(tags).IsSuccess)
-      .When(request => request.Tags is not null)
-      .WithError(TripSocialErrors.TagsTooLong);
+      .Custom((tags, context) =>
+      {
+        var normalizeResult = TripTags.Normalize(tags);
+        if (normalizeResult.IsFailure)
+        {
+          context.AddFailure(new ValidationFailure(nameof(UpdateTripVisibilityRequest.Tags), normalizeResult.Error.Message)
+          {
+            ErrorCode = normalizeResult.Error.Code
+          });
+        }
+      })
+      .When(request => request.Tags is not null);
   }
 }
 

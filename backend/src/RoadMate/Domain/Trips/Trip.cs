@@ -119,11 +119,9 @@ public sealed partial class Trip : FullAuditedEntity, IAggregateRoot
   public Result Start(DateTimeOffset startedAt, DateTimeOffset? expectedReturnTime = null, bool? isLiveShareEnabled = null)
   {
     if (Status > TripStatus.Draft) return Errors.TripNotDraft;
-    if (expectedReturnTime.HasValue)
-    {
-      if (expectedReturnTime.Value <= startedAt) return Errors.InvalidReturnTime;
-      ExpectedReturnTime = expectedReturnTime.Value;
-    }
+    var effectiveReturnTime = expectedReturnTime ?? ExpectedReturnTime;
+    if (effectiveReturnTime.HasValue && effectiveReturnTime.Value <= startedAt) return Errors.InvalidReturnTime;
+    if (expectedReturnTime.HasValue) ExpectedReturnTime = expectedReturnTime.Value;
     if (isLiveShareEnabled.HasValue) LiveShare = isLiveShareEnabled.Value;
     Status = TripStatus.Active;
     StartTime = startedAt;
@@ -184,7 +182,7 @@ public sealed partial class Trip : FullAuditedEntity, IAggregateRoot
     if (newExpectedReturnTime <= currentTime) return Errors.InvalidReturnTime;
     ExpectedReturnTime = newExpectedReturnTime;
     LateReturnRemindedAt = null;
-    AddEvent(new ExpectedReturnExtended(Id, OwnerId, newExpectedReturnTime));
+    AddEvent(new ExpectedReturnExtended(Id, OwnerId, currentTime));
     return Result.Success();
   }
 
@@ -226,15 +224,16 @@ public sealed partial class Trip : FullAuditedEntity, IAggregateRoot
     if (Live.ReportedAt != default && reportedAt < Live.ReportedAt)
     {
       Live.Refresh(receivedAt);
+      if (LostSignalAlertOpen) ReportLocation(location, batteryLevel, receivedAt, positionAdvanced: false);
       return false;
     }
     Live.Apply(location.Lat, location.Lng, speed, batteryLevel, isNetworkAvailable, reportedAt, receivedAt);
-    ReportLocation(location, batteryLevel, receivedAt);
+    ReportLocation(location, batteryLevel, receivedAt, positionAdvanced: true);
     return true;
   }
 
-  public void ReportLocation(GeoPoint location, int? batteryLevel, DateTimeOffset reportedAt) =>
-    AddEvent(new LocationReported(Id, OwnerId, GroupId, location, batteryLevel, LostSignalAlertOpen, reportedAt));
+  public void ReportLocation(GeoPoint location, int? batteryLevel, DateTimeOffset reportedAt, bool positionAdvanced = true) =>
+    AddEvent(new LocationReported(Id, OwnerId, GroupId, location, batteryLevel, LostSignalAlertOpen, reportedAt, positionAdvanced));
 
   public void MarkLostSignalRaised(DateTimeOffset raisedAt)
   {

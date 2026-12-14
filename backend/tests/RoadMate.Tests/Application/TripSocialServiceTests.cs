@@ -246,9 +246,9 @@ public class TripSocialServiceTests
     (await commentService.DeleteCommentAsync(owner.Id, trip.Id, firstComment.Id, default)).ShouldFailWith("COMMENT_NOT_FOUND");
     Assert.Equal(1, trip.CommentCount);
 
-    // Atomic conditional soft-delete returns true only once for active comment
-    Assert.True(await commentRepository.SoftDeleteIfActiveAsync(secondComment.Id, trip.Id, commenter.Id, world.Clock.Now, default));
-    Assert.False(await commentRepository.SoftDeleteIfActiveAsync(secondComment.Id, trip.Id, owner.Id, world.Clock.Now, default));
+    // Atomic conditional soft-delete returns deleted count (>0) only once for active comment
+    Assert.Equal(1, await commentRepository.SoftDeleteIfActiveAsync(secondComment.Id, trip.Id, commenter.Id, world.Clock.Now, default));
+    Assert.Equal(0, await commentRepository.SoftDeleteIfActiveAsync(secondComment.Id, trip.Id, owner.Id, world.Clock.Now, default));
   }
 
   [Fact]

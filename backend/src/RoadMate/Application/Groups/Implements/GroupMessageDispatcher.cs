@@ -28,12 +28,14 @@ public sealed class GroupMessageDispatcher(
 
     if (storedObjectResult.Value.SizeBytes <= 0 || storedObjectResult.Value.SizeBytes > GroupChatMediaService.MaxChatImageBytes)
     {
+      await mediaStorage.DeleteObjectAsync(mediaPath, cancellationToken);
       return Error.Validation("FILE_TOO_LARGE", "File đã upload vượt dung lượng cho phép.");
     }
 
     var normalizedContentType = (storedObjectResult.Value.ContentType ?? string.Empty).Trim().ToLowerInvariant();
     if (!MediaPolicy.TryGetExtension(MediaPolicy.PhotoKind, normalizedContentType, out _))
     {
+      await mediaStorage.DeleteObjectAsync(mediaPath, cancellationToken);
       return Error.Validation("UNSUPPORTED_CONTENT_TYPE", "File đã upload không đúng loại ảnh cho phép.");
     }
 

@@ -19,7 +19,7 @@ public class UserContextClaimsTransformation(IUserRepository userRepository, IMe
             var resolvedUserId = await userRepository.GetIdByFirebaseUidAsync(firebaseUid);
             if (resolvedUserId is null) return principal;               // chưa sync: không cache kết quả rỗng
             userId = resolvedUserId.Value;
-            memoryCache.Set(cacheKey, userId, TimeSpan.FromMinutes(10));
+            memoryCache.Set(cacheKey, userId, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10), Size = 1 });
         }
         var claimsIdentity = new ClaimsIdentity();
         claimsIdentity.AddClaim(new Claim(UserClaims.InternalId, userId.ToString()));

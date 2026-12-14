@@ -106,7 +106,8 @@ public sealed class InventoryService(
     if (newItems.Count > 0)
     {
       await tripInventoryRepository.AddRangeAsync(newItems, cancellationToken);
-      await unitOfWork.SaveChangesAsync(cancellationToken);
+      try { await unitOfWork.SaveChangesAsync(cancellationToken); }
+      catch (UniqueViolationException) { unitOfWork.DiscardChanges(); return Error.Conflict("INVENTORY_DUPLICATE_RULE", "Vật dụng từ mẫu này đã được thêm đồng thời, hãy tải lại danh sách."); }
     }
 
     var ownerName = attachedGroup?.MemberOf(userId)?.User?.Name;
@@ -143,7 +144,11 @@ public sealed class InventoryService(
     if (group is null) return GroupErrors.NotFound;
     if (!group.IsMember(userId)) return InventoryErrors.Forbidden;
     if (!EnumWire.TryParse<InventoryCategory>(request.Category?.Trim(), out var parsedCategory)) return InventoryErrors.InvalidCategory;
-    if (request.AssignedToUserId is { } assigneeId && !group.IsMember(assigneeId)) return InventoryErrors.AssigneeNotInGroup;
+    if (request.AssignedToUserId is { } assigneeId)
+    {
+      if (group.LeaderId != userId) return InventoryErrors.Forbidden;
+      if (!group.IsMember(assigneeId)) return InventoryErrors.AssigneeNotInGroup;
+    }
 
     var existingCount = await tripInventoryRepository.CountByGroupAsync(groupId, cancellationToken);
     if (existingCount >= TripInventoryItem.MaxActiveItemsPerContainer) return InventoryErrors.LimitReached;

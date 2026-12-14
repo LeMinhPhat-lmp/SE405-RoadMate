@@ -35,15 +35,30 @@ public partial class RoutingService(IMapGateway mapGateway, IOptions<MapOptions>
     if (resolvedVehicleResult.IsFailure) return resolvedVehicleResult.Error;
 
     // Các chặng độc lập nhau → chạy song song (giới hạn số request đồng thời để không dính rate limit của Goong).
+    // Nếu một chặng lỗi (đặc biệt 401/403/429 hoặc không có đường), huỷ ngay các chặng còn lại để tránh khuếch đại chi phí.
+    using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
     using var concurrencySemaphore = new SemaphoreSlim(Math.Clamp(settings.MaxParallelRequests, 1, 8));
     var legTasks = Enumerable.Range(0, routePoints.Count - 1).Select(async legIndex =>
     {
-      await concurrencySemaphore.WaitAsync(cancellationToken);
-      try { return await RouteLegAsync(routePoints[legIndex], routePoints[legIndex + 1], resolvedVehicleResult.Value, request.AvoidHighway, request.AvoidToll, legIndex, routePoints.Count - 2, cancellationToken); }
-      finally { concurrencySemaphore.Release(); }
+      try
+      {
+        await concurrencySemaphore.WaitAsync(linkedCts.Token);
+        try
+        {
+          var legResult = await RouteLegAsync(routePoints[legIndex], routePoints[legIndex + 1], resolvedVehicleResult.Value, request.AvoidHighway, request.AvoidToll, legIndex, routePoints.Count - 2, linkedCts.Token);
+          if (legResult.IsFailure) linkedCts.Cancel();
+          return legResult;
+        }
+        finally { concurrencySemaphore.Release(); }
+      }
+      catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+      {
+        return (Result<LegResult>)Error.External("MAP_CANCELLED", "Yêu cầu bị huỷ do một chặng khác thất bại.");
+      }
     }).ToArray();
     var legResults = await Task.WhenAll(legTasks);
-    var failedLegResult = legResults.FirstOrDefault(legResult => legResult.IsFailure);
+    var failedLegResult = legResults.FirstOrDefault(legResult => legResult.IsFailure && legResult.Error.Code != "MAP_CANCELLED")
+      ?? legResults.FirstOrDefault(legResult => legResult.IsFailure);
     if (failedLegResult is not null) return failedLegResult.Error;
 
     var combinedPoints = new List<(double Lat, double Lng)>();

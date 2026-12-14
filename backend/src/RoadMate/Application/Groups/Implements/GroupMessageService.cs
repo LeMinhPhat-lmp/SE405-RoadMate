@@ -53,7 +53,8 @@ public sealed class GroupMessageService(
       if (replyTarget is null) return GroupErrors.ReplyTargetNotFound;
     }
 
-    var createResult = await CreateMessageAsync(userId, groupId, messageTypeResult.Value, request, normalizedClientId, cancellationToken);
+    var senderFirebaseUid = group.MemberOf(userId)?.User?.FirebaseUid;
+    var createResult = await CreateMessageAsync(userId, groupId, senderFirebaseUid, messageTypeResult.Value, request, normalizedClientId, cancellationToken);
     if (createResult.IsFailure) return createResult.Error;
 
     var createdMessage = createResult.Value;
@@ -126,6 +127,7 @@ public sealed class GroupMessageService(
   private async Task<Result<GroupMessage>> CreateMessageAsync(
     Guid userId,
     Guid groupId,
+    string? senderFirebaseUid,
     GroupMessageType messageType,
     SendGroupMessageRequest request,
     string? normalizedClientId,
@@ -141,7 +143,7 @@ public sealed class GroupMessageService(
 
       case GroupMessageType.Image:
       {
-        var imageMessageResult = GroupMessage.CreateImage(groupId, userId, request.MediaPath, request.Text, request.ReplyToMessageId, normalizedClientId);
+        var imageMessageResult = GroupMessage.CreateImage(groupId, userId, request.MediaPath, request.Text, request.ReplyToMessageId, normalizedClientId, senderFirebaseUid);
         if (imageMessageResult.IsFailure) return imageMessageResult.Error;
 
         var verifyResult = await groupMessageDispatcher.VerifyImageUploadedAsync(imageMessageResult.Value.MediaPath!, cancellationToken);

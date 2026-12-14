@@ -42,5 +42,13 @@ public class TripInventoryItemConfiguration : IEntityTypeConfiguration<TripInven
 
     entityBuilder.HasIndex(inventoryItem => new { inventoryItem.GroupId, inventoryItem.Category, inventoryItem.Status })
       .HasFilter("\"GroupId\" IS NOT NULL");
+
+    entityBuilder.HasIndex(inventoryItem => new { inventoryItem.TripId, inventoryItem.SuggestionRuleKey })
+      .IsUnique()
+      .HasFilter("\"TripId\" IS NOT NULL AND \"SuggestionRuleKey\" IS NOT NULL AND \"DeletedAt\" IS NULL");
+
+    entityBuilder.HasIndex(inventoryItem => new { inventoryItem.GroupId, inventoryItem.SuggestionRuleKey })
+      .IsUnique()
+      .HasFilter("\"GroupId\" IS NOT NULL AND \"SuggestionRuleKey\" IS NOT NULL AND \"DeletedAt\" IS NULL");
   }
 }

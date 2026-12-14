@@ -14,7 +14,11 @@ public class ESmsSender(HttpClient httpClient, IOptions<SmsOptions> smsOptions, 
 {
   public async Task<Result<string>> SendAsync(string phoneNumber, string message, CancellationToken cancellationToken = default)
   {
-    var settings = smsOptions.Value.ESms;
+    var rootOptions = smsOptions.Value;
+    var settings = rootOptions.ESms;
+    if (string.IsNullOrWhiteSpace(settings.ApiKey) || string.IsNullOrWhiteSpace(settings.SecretKey))
+      return Error.NotConfigured("SMS_NOT_CONFIGURED", "Chưa cấu hình Sms:ESms:ApiKey hoặc Sms:ESms:SecretKey.");
+
     var localPhoneNumber = phoneNumber.StartsWith("+84") ? "0" + phoneNumber[3..] : phoneNumber;
     var requestPayload = new
     {
@@ -24,7 +28,7 @@ public class ESmsSender(HttpClient httpClient, IOptions<SmsOptions> smsOptions, 
       Content = message,
       SmsType = settings.SmsType,
       Brandname = settings.Brandname,
-      IsUnicode = "0",
+      IsUnicode = rootOptions.StripDiacritics ? "0" : "1",
       Sandbox = settings.Sandbox ? "1" : "0"
     };
 
@@ -33,7 +37,15 @@ public class ESmsSender(HttpClient httpClient, IOptions<SmsOptions> smsOptions, 
     try
     {
       using var httpResponse = await httpClient.PostAsJsonAsync(settings.Endpoint, requestPayload, timeoutTokenSource.Token);
-      var responseJson = await httpResponse.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: timeoutTokenSource.Token);
+      var rawResponse = await httpResponse.Content.ReadAsStringAsync(timeoutTokenSource.Token);
+      if (string.IsNullOrWhiteSpace(rawResponse))
+      {
+        logger.LogWarning("eSMS trả về body rỗng khi gửi tới {Phone}: HTTP {Status}", PhoneNumber.Mask(phoneNumber), (int)httpResponse.StatusCode);
+        return Error.External("SMS_FAILED", $"eSMS trả về phản hồi rỗng (HTTP {(int)httpResponse.StatusCode}).");
+      }
+
+      using var jsonDocument = JsonDocument.Parse(rawResponse);
+      var responseJson = jsonDocument.RootElement;
       var resultCode = responseJson.GetStringOrNull("CodeResult");
       if (resultCode == "100")
       {
@@ -50,7 +62,7 @@ public class ESmsSender(HttpClient httpClient, IOptions<SmsOptions> smsOptions, 
       logger.LogWarning("eSMS timeout khi gửi tới {Phone}", PhoneNumber.Mask(phoneNumber));
       return Error.External("SMS_TIMEOUT", "eSMS phản hồi quá chậm.");
     }
-    catch (Exception exception) when (exception is HttpRequestException or JsonException)
+    catch (Exception exception) when (exception is HttpRequestException or JsonException or NotSupportedException)
     {
       logger.LogWarning("eSMS lỗi khi gửi tới {Phone}: {Type}", PhoneNumber.Mask(phoneNumber), exception.GetType().Name);
       return Error.External("SMS_FAILED", "Không gửi được SMS (lỗi kết nối hoặc phản hồi không hợp lệ).");

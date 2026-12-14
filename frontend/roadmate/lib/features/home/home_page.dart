@@ -8,18 +8,23 @@ class HomePage extends StatefulWidget {
     required this.runtime,
     required this.onTripCreated,
     this.onOpenTab,
+    this.refresh,
     super.key,
   });
   final RoadMateApi api;
   final TripRuntime runtime;
   final ValueChanged<String> onTripCreated;
   final ValueChanged<int>? onOpenTab;
+  final ValueListenable<int>? refresh;
 
   @override
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with RefreshableTab<HomePage> {
+  @override
+  ValueListenable<int>? get refreshSignal => widget.refresh;
+
   late Future<(Map<String, dynamic>?, List<Map<String, dynamic>>)> data =
       _load();
   String? startingId;
@@ -35,7 +40,10 @@ class _HomePageState extends State<HomePage> {
     return (me, trips);
   }
 
-  void reload() => setState(() => data = _load());
+  @override
+  void reload() => setState(() {
+    data = _load();
+  });
 
   static String _greeting() {
     final hour = DateTime.now().hour;

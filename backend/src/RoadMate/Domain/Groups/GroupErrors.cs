@@ -29,6 +29,7 @@ public static class GroupErrors
   public static readonly Error InvalidRadius = Error.Validation("INVALID_RADIUS", "Bán kính tìm kiếm phải lớn hơn 0 và tối đa 500 km.");
   public static readonly Error DescriptionTooLong = Error.Validation("DESCRIPTION_TOO_LONG", "Mô tả nhóm tối đa 1000 ký tự.");
   public static readonly Error CoverMediaPathTooLong = Error.Validation("COVER_MEDIA_PATH_TOO_LONG", "Đường dẫn ảnh bìa tối đa 512 ký tự.");
+  public static readonly Error InvalidCoverMediaPath = Error.Validation("INVALID_MEDIA_PATH", "Đường dẫn ảnh bìa không thuộc nhóm này.");
   public static readonly Error PlaceNameTooLong = Error.Validation("PLACE_NAME_TOO_LONG", "Tên địa điểm tối đa 200 ký tự.");
   public static readonly Error TagsTooLong = Error.Validation("TAGS_TOO_LONG", "Danh sách thẻ tối đa 300 ký tự.");
   public static readonly Error MessageTooLong = Error.Validation("JOIN_MESSAGE_TOO_LONG", "Lời nhắn tối đa 500 ký tự.");

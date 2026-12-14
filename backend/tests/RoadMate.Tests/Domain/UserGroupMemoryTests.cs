@@ -20,8 +20,8 @@ public class UserTests
   [Fact, Trait("Scenario", "D-USER-02")]
   public void Sixth_contact_rejected()
   {
-    var u = Make.User(); for (var i = 0; i < 5; i++) u.AddContact("C", Make.Phone(), null, null, null);
-    u.AddContact("C6", Make.Phone(), null, null, null).ShouldFailWith("CONTACT_LIMIT");
+    var u = Make.User(); for (var i = 0; i < 5; i++) u.AddContact("C" + i, Make.Phone("09123456" + (10 + i)), null, null, null).ThrowIfFailed();
+    u.AddContact("C6", Make.Phone("0912345699"), null, null, null).ShouldFailWith("CONTACT_LIMIT");
   }
 
   [Fact, Trait("Scenario", "D-USER-03")]
@@ -37,10 +37,10 @@ public class UserTests
   [Fact, Trait("Scenario", "D-USER-05")]
   public void Removing_frees_slot()
   {
-    var u = Make.User(); var first = u.AddContact("C0", Make.Phone(), null, null, null).Value;
-    for (var i = 0; i < 4; i++) u.AddContact("C", Make.Phone(), null, null, null);
+    var u = Make.User(); var first = u.AddContact("C0", Make.Phone("0912345600"), null, null, null).ThrowIfFailed().Value;
+    for (var i = 1; i <= 4; i++) u.AddContact("C" + i, Make.Phone("09123456" + (10 + i)), null, null, null).ThrowIfFailed();
     u.RemoveContact(first.Id, Guid.NewGuid(), Make.Now).ThrowIfFailed(); Assert.True(first.IsDeleted);
-    Assert.True(u.AddContact("new", Make.Phone(), null, null, null).IsSuccess);
+    Assert.True(u.AddContact("new", Make.Phone("0912345699"), null, null, null).IsSuccess);
     u.RemoveContact(Guid.NewGuid(), Guid.NewGuid(), Make.Now).ShouldFailWith("CONTACT_NOT_FOUND");
   }
 

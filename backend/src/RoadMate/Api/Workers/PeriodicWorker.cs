@@ -19,7 +19,7 @@ public abstract class PeriodicWorker(IServiceScopeFactory serviceScopeFactory, I
       do { await TickAsync(stoppingToken); }
       while (await periodicTimer.WaitForNextTickAsync(stoppingToken));
     }
-    catch (OperationCanceledException) { /* tắt app */ }
+    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { /* tắt app */ }
     logger.LogInformation("Worker {Worker} đã dừng", Name);
   }
 
@@ -30,7 +30,7 @@ public abstract class PeriodicWorker(IServiceScopeFactory serviceScopeFactory, I
       using var serviceScope = serviceScopeFactory.CreateScope();
       await RunAsync(serviceScope.ServiceProvider, cancellationToken);
     }
-    catch (Exception exception) when (exception is not OperationCanceledException)
+    catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
     {
       logger.LogError(exception, "Worker {Worker} lỗi ở lần chạy này, sẽ thử lại ở chu kỳ sau", Name);
     }

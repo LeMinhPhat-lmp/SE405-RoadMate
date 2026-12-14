@@ -14,5 +14,9 @@ public sealed class AlertLocationRequestValidator : AbstractValidator<AlertLocat
       .Must(request => GeoPoint.Create(request.Lat, request.Lng).IsSuccess)
       .OverridePropertyName("Location")
       .WithError(Errors.InvalidLocation);
+
+    RuleFor(request => request.Battery)
+      .Must(battery => !battery.HasValue || BatteryLevel.Create(battery.Value).IsSuccess)
+      .WithError(Errors.InvalidBattery);
   }
 }

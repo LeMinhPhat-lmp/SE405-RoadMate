@@ -16,4 +16,7 @@ public interface IMediaStorage
 
   /// <summary>Metadata object (kích thước, content type); NotFound nếu chưa upload.</summary>
   Task<Result<StoredObject>> GetObjectAsync(string objectPath, CancellationToken cancellationToken);
+
+  /// <summary>Xoá best-effort một object trên Storage (dùng dọn file bị từ chối khi xác minh).</summary>
+  Task DeleteObjectAsync(string objectPath, CancellationToken cancellationToken = default);
 }

@@ -15,9 +15,9 @@ public static class PublicGroupMappers
     leader?.AvatarUrl,
     leader?.VehicleType);
 
-  public static PublicGroupSummaryDto ToPublicSummaryDto(this Group group, string? coverMediaUrl)
+  public static PublicGroupSummaryDto ToPublicSummaryDto(this Group group, string? coverMediaUrl, int? memberCountOverride = null, User? leaderOverride = null)
   {
-    var memberCount = group.Members.Count;
+    var memberCount = memberCountOverride ?? group.Members.Count;
     var slotsLeft = Math.Max(0, group.MaxMembers - memberCount);
     return new PublicGroupSummaryDto(
       group.Id,
@@ -38,7 +38,7 @@ public static class PublicGroupMappers
       group.MaxMembers,
       slotsLeft,
       GroupTags.Parse(group.TagsCsv),
-      group.Leader.ToPublicLeaderCard(group.LeaderId));
+      (leaderOverride ?? group.Leader).ToPublicLeaderCard(group.LeaderId));
   }
 
   public static PublicGroupDetailDto ToPublicDetailDto(

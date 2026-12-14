@@ -13,11 +13,13 @@ public sealed class TripCommentConfiguration : IEntityTypeConfiguration<TripComm
     entityBuilder.HasOne(comment => comment.Trip)
       .WithMany()
       .HasForeignKey(comment => comment.TripId)
+      .IsRequired(false)
       .OnDelete(DeleteBehavior.Cascade);
 
     entityBuilder.HasOne(comment => comment.Author)
       .WithMany()
       .HasForeignKey(comment => comment.AuthorId)
+      .IsRequired(false)
       .OnDelete(DeleteBehavior.Restrict);
 
     entityBuilder.HasOne(comment => comment.ParentComment)
@@ -30,5 +32,6 @@ public sealed class TripCommentConfiguration : IEntityTypeConfiguration<TripComm
       .IsRequired();
 
     entityBuilder.HasIndex(comment => new { comment.TripId, comment.CreatedAt, comment.Id });
+    entityBuilder.HasIndex(comment => new { comment.TripId, comment.ParentCommentId, comment.CreatedAt, comment.Id });
   }
 }

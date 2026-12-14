@@ -25,6 +25,7 @@ public class GroupConfiguration : IEntityTypeConfiguration<Group>
     entityBuilder.Property(group => group.MaxMembers).HasDefaultValue(Group.DefaultMaxMembers);
     entityBuilder.Property(group => group.RequiresApproval).HasDefaultValue(true);
     entityBuilder.HasIndex(group => group.Code).IsUnique().HasFilter(SqlFilters.NotDeleted);
+    entityBuilder.HasIndex(group => group.Status).HasFilter("\"Status\" = 'riding' AND \"DeletedAt\" IS NULL");
     entityBuilder.HasIndex(group => new { group.Visibility, group.Status, group.DepartAt });
     entityBuilder.HasIndex(group => new { group.Visibility, group.Status, group.CreatedAt, group.Id });
   }

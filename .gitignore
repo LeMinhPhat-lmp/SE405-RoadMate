@@ -60,3 +60,4 @@ nunit-*.xml
 *.env*
 !.env.example
 ./src/RoadMate/secrets/
+backend/src/RoadMate/secrets/

@@ -11,4 +11,6 @@ public interface IUserRepository : IGenericRepository<User>, ISoftDeleteReposito
   /// <summary>User whose VERIFIED phone equals <paramref name="normalizedPhoneNumber"/> (+84…).</summary>
   Task<Guid?> FindIdByVerifiedPhoneAsync(string normalizedPhoneNumber, CancellationToken cancellationToken = default);
   Task<IReadOnlyDictionary<Guid, string>> GetFcmTokensAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default);
+  /// <summary>Clears an invalid/unregistered FCM token so dead devices are not retried forever.</summary>
+  Task ClearFcmTokenAsync(string fcmToken, CancellationToken cancellationToken = default);
 }

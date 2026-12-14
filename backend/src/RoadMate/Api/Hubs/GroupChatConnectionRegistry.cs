@@ -1,23 +1,43 @@
 namespace RoadMate.Api.Hubs;
 
-/// <summary>Thread-safe tracker mapping SignalR connection IDs to joined group memberships and typing timestamps.</summary>
+/// <summary>Thread-safe tracker mapping SignalR connection IDs to joined group memberships, typing timestamps, and per-user message rate limits.</summary>
 public sealed class GroupChatConnectionRegistry
 {
   private sealed class ConnectionState(Guid userId)
   {
     public Guid UserId { get; } = userId;
     public HashSet<Guid> JoinedGroupIds { get; } = [];
-    public Dictionary<Guid, DateTimeOffset> TypingTimestamps { get; } = [];
+    public Dictionary<(Guid GroupId, bool IsTyping), DateTimeOffset> TypingTimestamps { get; } = [];
   }
 
   private readonly Lock _syncLock = new();
+  private readonly HashSet<string> _activeConnections = [];
   private readonly Dictionary<string, ConnectionState> _connectionsById = [];
   private readonly Dictionary<(Guid GroupId, Guid UserId), HashSet<string>> _connectionIdsByGroupUser = [];
+  private readonly Dictionary<Guid, Queue<DateTimeOffset>> _messageTimestampsByUser = [];
 
-  public void RegisterJoin(string connectionId, Guid userId, Guid groupId)
+  public void RegisterConnected(string connectionId, Guid userId)
   {
     lock (_syncLock)
     {
+      _activeConnections.Add(connectionId);
+      if (!_connectionsById.ContainsKey(connectionId))
+      {
+        _connectionsById[connectionId] = new ConnectionState(userId);
+      }
+    }
+  }
+
+  public bool TryRegisterJoin(string connectionId, Guid userId, Guid groupId, out bool becameOnline)
+  {
+    lock (_syncLock)
+    {
+      if (!_activeConnections.Contains(connectionId))
+      {
+        becameOnline = false;
+        return false;
+      }
+
       if (!_connectionsById.TryGetValue(connectionId, out var connectionState))
       {
         connectionState = new ConnectionState(userId);
@@ -33,24 +53,39 @@ public sealed class GroupChatConnectionRegistry
         _connectionIdsByGroupUser[groupUserKey] = connectionIds;
       }
 
+      var wasEmpty = connectionIds.Count == 0;
       connectionIds.Add(connectionId);
+      becameOnline = wasEmpty;
+      return true;
     }
   }
 
-  public bool TryUnregisterLeave(string connectionId, Guid groupId)
+  public bool IsConnectionInGroup(string connectionId, Guid groupId)
   {
     lock (_syncLock)
     {
+      return _activeConnections.Contains(connectionId) &&
+        _connectionsById.TryGetValue(connectionId, out var connectionState) &&
+        connectionState.JoinedGroupIds.Contains(groupId);
+    }
+  }
+
+  public bool TryUnregisterLeave(string connectionId, Guid groupId, out bool wentOffline)
+  {
+    lock (_syncLock)
+    {
+      wentOffline = false;
       if (!_connectionsById.TryGetValue(connectionId, out var connectionState))
       {
         return false;
       }
 
-      connectionState.TypingTimestamps.Remove(groupId);
+      connectionState.TypingTimestamps.Remove((groupId, true));
+      connectionState.TypingTimestamps.Remove((groupId, false));
       var wasJoined = connectionState.JoinedGroupIds.Remove(groupId);
       if (wasJoined)
       {
-        RemoveFromGroupUserIndex(groupId, connectionState.UserId, connectionId);
+        wentOffline = RemoveFromGroupUserIndex(groupId, connectionState.UserId, connectionId);
       }
 
       PruneIfEmpty(connectionId, connectionState);
@@ -62,32 +97,66 @@ public sealed class GroupChatConnectionRegistry
     string connectionId,
     Guid userId,
     Guid groupId,
+    bool isTyping,
     DateTimeOffset currentTime,
     TimeSpan throttleInterval)
   {
     lock (_syncLock)
     {
+      if (!_activeConnections.Contains(connectionId))
+      {
+        return false;
+      }
+
       if (!_connectionsById.TryGetValue(connectionId, out var connectionState))
       {
         connectionState = new ConnectionState(userId);
         _connectionsById[connectionId] = connectionState;
       }
 
-      if (connectionState.TypingTimestamps.TryGetValue(groupId, out var lastTypingAt) &&
+      var typingKey = (groupId, isTyping);
+      if (connectionState.TypingTimestamps.TryGetValue(typingKey, out var lastTypingAt) &&
           currentTime - lastTypingAt < throttleInterval)
       {
         return false;
       }
 
-      connectionState.TypingTimestamps[groupId] = currentTime;
+      connectionState.TypingTimestamps[typingKey] = currentTime;
       return true;
     }
   }
 
-  public (Guid? UserId, IReadOnlyList<Guid> GroupIds) RemoveConnection(string connectionId)
+  public bool TryAcquireMessageSlot(Guid userId, DateTimeOffset currentTime, int maxMessages, TimeSpan window)
   {
     lock (_syncLock)
     {
+      if (!_messageTimestampsByUser.TryGetValue(userId, out var timestamps))
+      {
+        timestamps = new Queue<DateTimeOffset>();
+        _messageTimestampsByUser[userId] = timestamps;
+      }
+
+      var cutoff = currentTime - window;
+      while (timestamps.Count > 0 && timestamps.Peek() <= cutoff)
+      {
+        timestamps.Dequeue();
+      }
+
+      if (timestamps.Count >= maxMessages)
+      {
+        return false;
+      }
+
+      timestamps.Enqueue(currentTime);
+      return true;
+    }
+  }
+
+  public (Guid? UserId, IReadOnlyList<Guid> OfflineGroupIds) RemoveConnection(string connectionId)
+  {
+    lock (_syncLock)
+    {
+      _activeConnections.Remove(connectionId);
       if (!_connectionsById.Remove(connectionId, out var connectionState))
       {
         return (null, Array.Empty<Guid>());
@@ -98,13 +167,16 @@ public sealed class GroupChatConnectionRegistry
         return (connectionState.UserId, Array.Empty<Guid>());
       }
 
-      var joinedGroupIds = connectionState.JoinedGroupIds.ToList();
-      foreach (var groupId in joinedGroupIds)
+      var offlineGroupIds = new List<Guid>();
+      foreach (var groupId in connectionState.JoinedGroupIds)
       {
-        RemoveFromGroupUserIndex(groupId, connectionState.UserId, connectionId);
+        if (RemoveFromGroupUserIndex(groupId, connectionState.UserId, connectionId))
+        {
+          offlineGroupIds.Add(groupId);
+        }
       }
 
-      return (connectionState.UserId, joinedGroupIds);
+      return (connectionState.UserId, offlineGroupIds);
     }
   }
 
@@ -124,7 +196,8 @@ public sealed class GroupChatConnectionRegistry
         if (_connectionsById.TryGetValue(connectionId, out var connectionState))
         {
           connectionState.JoinedGroupIds.Remove(groupId);
-          connectionState.TypingTimestamps.Remove(groupId);
+          connectionState.TypingTimestamps.Remove((groupId, true));
+          connectionState.TypingTimestamps.Remove((groupId, false));
           PruneIfEmpty(connectionId, connectionState);
         }
       }
@@ -133,7 +206,7 @@ public sealed class GroupChatConnectionRegistry
     }
   }
 
-  private void RemoveFromGroupUserIndex(Guid groupId, Guid userId, string connectionId)
+  private bool RemoveFromGroupUserIndex(Guid groupId, Guid userId, string connectionId)
   {
     var groupUserKey = (groupId, userId);
     if (_connectionIdsByGroupUser.TryGetValue(groupUserKey, out var connectionIds))
@@ -142,13 +215,17 @@ public sealed class GroupChatConnectionRegistry
       if (connectionIds.Count == 0)
       {
         _connectionIdsByGroupUser.Remove(groupUserKey);
+        return true;
       }
     }
+    return false;
   }
 
   private void PruneIfEmpty(string connectionId, ConnectionState connectionState)
   {
-    if (connectionState.JoinedGroupIds.Count == 0 && connectionState.TypingTimestamps.Count == 0)
+    if (!_activeConnections.Contains(connectionId) &&
+        connectionState.JoinedGroupIds.Count == 0 &&
+        connectionState.TypingTimestamps.Count == 0)
     {
       _connectionsById.Remove(connectionId);
     }

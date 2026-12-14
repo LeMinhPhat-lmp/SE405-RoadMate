@@ -14,8 +14,13 @@ public class UserRepository(AppDbContext dbContext, ICurrentUser currentUser, Ti
     await Set.AsNoTracking().Where(user => user.FirebaseUid == firebaseUid).Select(user => (Guid?)user.Id).FirstOrDefaultAsync(cancellationToken);
 
   public async Task<Guid?> FindIdByVerifiedPhoneAsync(string phoneNumber, CancellationToken cancellationToken = default) =>
-    await Set.AsNoTracking().Where(user => user.Phone == phoneNumber).Select(user => (Guid?)user.Id).FirstOrDefaultAsync(cancellationToken);
+    await Set.AsNoTracking().Where(user => user.Phone == phoneNumber).OrderBy(user => user.CreatedAt).ThenBy(user => user.Id).Select(user => (Guid?)user.Id).FirstOrDefaultAsync(cancellationToken);
 
   public async Task<IReadOnlyDictionary<Guid, string>> GetFcmTokensAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default) =>
     await Set.AsNoTracking().Where(user => userIds.Contains(user.Id) && user.FcmToken != null && user.FcmToken != "").ToDictionaryAsync(user => user.Id, user => user.FcmToken!, cancellationToken);
+
+  public Task ClearFcmTokenAsync(string fcmToken, CancellationToken cancellationToken = default) =>
+    string.IsNullOrWhiteSpace(fcmToken)
+      ? Task.CompletedTask
+      : Set.Where(user => user.FcmToken == fcmToken).ExecuteUpdateAsync(setters => setters.SetProperty(user => user.FcmToken, (string?)null), cancellationToken);
 }

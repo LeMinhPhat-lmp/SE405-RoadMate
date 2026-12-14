@@ -1,5 +1,6 @@
 using RoadMate.Application.Journal;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using RoadMate.Application.Journal.Interfaces;
 using RoadMate.Application.Journal.DTOs.Requests;
 
@@ -13,6 +14,7 @@ public class MediaController(IMediaService mediaService) : ApiControllerBase
   /// sau đó gọi POST trips/{id}/memories với mediaPath.
   /// </summary>
   [HttpPost("trips/{tripId:guid}/media/upload-url")]
+  [EnableRateLimiting("upload")]
   public async Task<IActionResult> UploadUrl(Guid tripId, UploadUrlRequest request, CancellationToken cancellationToken) =>
     Handle(await mediaService.CreateUploadUrlAsync(UserId, tripId, request, cancellationToken));
 

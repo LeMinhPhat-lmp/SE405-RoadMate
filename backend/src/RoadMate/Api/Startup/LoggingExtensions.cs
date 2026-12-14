@@ -1,9 +1,12 @@
-using Serilog;
-using Serilog.Events;
-using Serilog.Sinks.Elasticsearch;
+using System.Security.Claims;
+using Elastic.Ingest.Elasticsearch;
+using Elastic.Ingest.Elasticsearch.DataStreams;
+using Elastic.Serilog.Sinks;
+using Elastic.Transport;
 using RoadMate.Api.Auth;
 using RoadMate.Api.Logging;
-using System.Security.Claims;
+using Serilog;
+using Serilog.Events;
 
 namespace RoadMate.Api.Startup;
 
@@ -30,27 +33,31 @@ public static class LoggingExtensions
       if (observabilityOptions.File.Enabled)
         loggerConfiguration.WriteTo.File(observabilityOptions.File.Path, rollingInterval: RollingInterval.Day, retainedFileCountLimit: observabilityOptions.File.RetainedFiles,
           outputTemplate: "{Timestamp:o} [{Level:u3}] {CorrelationId} {SourceContext}: {Message:lj}{NewLine}{Exception}");
-      if (observabilityOptions.Elasticsearch.Enabled) loggerConfiguration.WriteTo.Elasticsearch(BuildElasticSink(observabilityOptions.Elasticsearch));
+      if (observabilityOptions.Elasticsearch.Enabled)
+      {
+        ConfigureElasticSink(loggerConfiguration, observabilityOptions.Elasticsearch, hostBuilderContext.HostingEnvironment.EnvironmentName);
+      }
     });
     return applicationBuilder;
   }
 
-  private static ElasticsearchSinkOptions BuildElasticSink(ElasticLogOptions elasticLogOptions)
+  private static void ConfigureElasticSink(LoggerConfiguration loggerConfiguration, ElasticLogOptions elasticLogOptions, string environmentName)
   {
-    var sinkOptions = new ElasticsearchSinkOptions(new Uri(elasticLogOptions.Uri))
-    {
-      IndexFormat = elasticLogOptions.IndexFormat,
-      AutoRegisterTemplate = true,
-      AutoRegisterTemplateVersion = AutoRegisterTemplateVersion.ESv7,
-      TypeName = null,                                         // Elasticsearch 8 không còn mapping type
-      NumberOfShards = 1,
-      NumberOfReplicas = 0,
-      BufferBaseFilename = elasticLogOptions.BufferPath,                      // đệm đĩa: ES chết tạm thời thì không mất log
-      EmitEventFailure = EmitEventFailureHandling.WriteToSelfLog
-    };
-    if (!string.IsNullOrWhiteSpace(elasticLogOptions.Username))
-      sinkOptions.ModifyConnectionSettings = connectionConfiguration => connectionConfiguration.BasicAuthentication(elasticLogOptions.Username, elasticLogOptions.Password ?? "");
-    return sinkOptions;
+    var normalizedEnv = string.IsNullOrWhiteSpace(environmentName) ? "default" : environmentName.Trim().ToLowerInvariant();
+    loggerConfiguration.WriteTo.Elasticsearch(
+      [new Uri(elasticLogOptions.Uri)],
+      sinkOptions =>
+      {
+        sinkOptions.DataStream = new DataStreamName("logs", "roadmate", normalizedEnv);
+        sinkOptions.BootstrapMethod = BootstrapMethod.Failure;
+      },
+      transport =>
+      {
+        if (!string.IsNullOrWhiteSpace(elasticLogOptions.Username))
+        {
+          transport.Authentication(new BasicAuthentication(elasticLogOptions.Username, elasticLogOptions.Password ?? string.Empty));
+        }
+      });
   }
 
   /// <summary>Một dòng log mỗi request (method, path, status, thời gian, UserId, ClientIp). /health chỉ ở mức Verbose để không làm nhiễu.</summary>

@@ -25,47 +25,51 @@ public sealed class PublicGroupReadModel(AppDbContext dbContext, IMediaStorage m
         .OrderByDescending(group => group.CreatedAt)
         .ThenByDescending(group => group.Id)
         .Take(limit + 1)
+        .Select(group => new { Group = group, Leader = group.Leader, MemberCount = group.Members.Count })
         .ToListAsync(cancellationToken);
 
-      var groupPage = CursorPagination.ToPage(pagedGroups, limit, group => new CursorPosition(group.CreatedAt, group.Id));
+      var groupPage = CursorPagination.ToPage(pagedGroups, limit, entry => new CursorPosition(entry.Group.CreatedAt, entry.Group.Id));
       return new CursorPage<PublicGroupSummaryDto>(
-        groupPage.Items.Select(group => group.ToPublicSummaryDto(ResolveSignedUrl(group.CoverMediaPath))).ToList(),
+        groupPage.Items.Select(entry => entry.Group.ToPublicSummaryDto(ResolveSignedUrl(entry.Group.Id, entry.Group.CoverMediaPath), entry.MemberCount, entry.Leader)).ToList(),
         groupPage.NextCursor,
         groupPage.HasMore);
     }
 
-    var matchedGroups = new List<Group>(limit + 1);
+    const int maxScanIterations = 10;
+    var scanIterations = 0;
+    var matchedGroups = new List<(Group Group, RoadMate.Domain.Users.User? Leader, int MemberCount)>(limit + 1);
     var currentCursor = query.Cursor;
     var radiusMeters = query.RadiusKilometers.Value * 1000.0;
     var batchSize = Math.Max(limit + 1, 25);
 
-    while (matchedGroups.Count <= limit)
+    while (matchedGroups.Count <= limit && scanIterations++ < maxScanIterations)
     {
       var candidateBatch = await ApplyKeyset(baseQuery, currentCursor)
         .OrderByDescending(group => group.CreatedAt)
         .ThenByDescending(group => group.Id)
         .Take(batchSize)
+        .Select(group => new { Group = group, Leader = group.Leader, MemberCount = group.Members.Count })
         .ToListAsync(cancellationToken);
 
       if (candidateBatch.Count == 0) break;
 
-      foreach (var candidateGroup in candidateBatch)
+      foreach (var candidate in candidateBatch)
       {
-        if (IsWithinRadius(candidateGroup, query.NearLatitude.Value, query.NearLongitude.Value, radiusMeters))
+        if (IsWithinRadius(candidate.Group, query.NearLatitude.Value, query.NearLongitude.Value, radiusMeters))
         {
-          matchedGroups.Add(candidateGroup);
+          matchedGroups.Add((candidate.Group, candidate.Leader, candidate.MemberCount));
           if (matchedGroups.Count > limit) break;
         }
       }
 
       if (candidateBatch.Count < batchSize) break;
-      var lastCandidate = candidateBatch[^1];
+      var lastCandidate = candidateBatch[^1].Group;
       currentCursor = new CursorPosition(lastCandidate.CreatedAt, lastCandidate.Id);
     }
 
-    var radiusPage = CursorPagination.ToPage(matchedGroups, limit, group => new CursorPosition(group.CreatedAt, group.Id));
+    var radiusPage = CursorPagination.ToPage(matchedGroups, limit, entry => new CursorPosition(entry.Group.CreatedAt, entry.Group.Id));
     return new CursorPage<PublicGroupSummaryDto>(
-      radiusPage.Items.Select(group => group.ToPublicSummaryDto(ResolveSignedUrl(group.CoverMediaPath))).ToList(),
+      radiusPage.Items.Select(entry => entry.Group.ToPublicSummaryDto(ResolveSignedUrl(entry.Group.Id, entry.Group.CoverMediaPath), entry.MemberCount, entry.Leader)).ToList(),
       radiusPage.NextCursor,
       radiusPage.HasMore);
   }
@@ -107,26 +111,28 @@ public sealed class PublicGroupReadModel(AppDbContext dbContext, IMediaStorage m
       callerJoinStatus = callerPendingRequestId.HasValue ? "pending" : "none";
     }
 
-    return group.ToPublicDetailDto(plannedTrip, ResolveSignedUrl(group.CoverMediaPath), callerJoinStatus, callerPendingRequestId);
+    return group.ToPublicDetailDto(plannedTrip, ResolveSignedUrl(group.Id, group.CoverMediaPath), callerJoinStatus, callerPendingRequestId);
   }
 
   private IQueryable<Group> BuildBaseQuery(PublicGroupQuery query)
   {
     IQueryable<Group> groupQuery = dbContext.Groups.AsNoTracking()
       .Include(group => group.Leader)
-      .Include(group => group.Members)
-      .AsSplitQuery()
       .Where(group => group.Visibility == GroupVisibility.Public && group.Status == GroupStatus.Open);
 
     if (!string.IsNullOrWhiteSpace(query.SearchText))
     {
-      var searchPattern = $"%{query.SearchText}%";
+      var escapedSearch = query.SearchText
+        .Replace("\\", "\\\\", StringComparison.Ordinal)
+        .Replace("%", "\\%", StringComparison.Ordinal)
+        .Replace("_", "\\_", StringComparison.Ordinal);
+      var searchPattern = $"%{escapedSearch}%";
       groupQuery = groupQuery.Where(group =>
-        EF.Functions.ILike(group.Name, searchPattern) ||
-        (group.Description != null && EF.Functions.ILike(group.Description, searchPattern)) ||
-        (group.OriginName != null && EF.Functions.ILike(group.OriginName, searchPattern)) ||
-        (group.DestName != null && EF.Functions.ILike(group.DestName, searchPattern)) ||
-        (group.TagsCsv != null && EF.Functions.ILike(group.TagsCsv, searchPattern)));
+        EF.Functions.ILike(group.Name, searchPattern, "\\") ||
+        (group.Description != null && EF.Functions.ILike(group.Description, searchPattern, "\\")) ||
+        (group.OriginName != null && EF.Functions.ILike(group.OriginName, searchPattern, "\\")) ||
+        (group.DestName != null && EF.Functions.ILike(group.DestName, searchPattern, "\\")) ||
+        (group.TagsCsv != null && EF.Functions.ILike(group.TagsCsv, searchPattern, "\\")));
     }
 
     if (query.Pace is { } requiredPace)
@@ -205,10 +211,10 @@ public sealed class PublicGroupReadModel(AppDbContext dbContext, IMediaStorage m
     return Geo.HaversineMeters(nearLatitude, nearLongitude, anchorLatitude.Value, anchorLongitude.Value) <= radiusMeters;
   }
 
-  private string? ResolveSignedUrl(string? mediaPath)
+  private string? ResolveSignedUrl(Guid groupId, string? mediaPath)
   {
-    if (string.IsNullOrWhiteSpace(mediaPath)) return null;
-    var signedUrlResult = mediaStorage.CreateDownloadUrl(mediaPath);
+    if (!GroupMediaPaths.IsValidCoverPath(groupId, mediaPath)) return null;
+    var signedUrlResult = mediaStorage.CreateDownloadUrl(mediaPath!);
     return signedUrlResult.IsSuccess ? signedUrlResult.Value.Url : null;
   }
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
 using RoadMate.Domain.Common;
@@ -26,7 +27,7 @@ public class PlaceService(IMapGateway mapGateway, IMemoryCache memoryCache, IOpt
     var normalizedLimit = Math.Clamp(limit ?? 5, 1, MaxLimit);
 
     var settings = mapOptions.Value;
-    var cacheKey = $"ac:{searchQuery.ToLowerInvariant()}:{latitude?.ToString("F3")}:{longitude?.ToString("F3")}:{normalizedLimit}:{includeDistance}";
+    var cacheKey = $"ac:{searchQuery.ToLowerInvariant()}:{latitude?.ToString("F3", CultureInfo.InvariantCulture)}:{longitude?.ToString("F3", CultureInfo.InvariantCulture)}:{normalizedLimit}:{includeDistance}";
     return await memoryCache.GetOrAddAsync<List<PlacePrediction>>(cacheKey, TimeSpan.FromSeconds(settings.AutocompleteCacheSeconds), async () =>
     {
       var mapQuery = new MapQuery().Add("input", searchQuery).Add("limit", normalizedLimit)
@@ -81,23 +82,40 @@ public class PlaceService(IMapGateway mapGateway, IMemoryCache memoryCache, IOpt
     var normalizedLimit = Math.Clamp(limit ?? 5, 1, MaxLimit);
 
     var settings = mapOptions.Value;
-    var cacheKey = $"nb:{placeType.ToLowerInvariant()}:{latitude:F3}:{longitude:F3}:{radiusMeters}:{normalizedLimit}";
+    var cacheKey = $"nb:{placeType.ToLowerInvariant()}:{latitude.ToString("F3", CultureInfo.InvariantCulture)}:{longitude.ToString("F3", CultureInfo.InvariantCulture)}:{radiusMeters}:{normalizedLimit}";
     return await memoryCache.GetOrAddAsync<List<NearbyPlace>>(cacheKey, TimeSpan.FromMinutes(settings.NearbyCacheMinutes), async () =>
     {
       // Autocomplete không trả toạ độ → lấy tối đa 10 gợi ý rồi gọi Place Detail (có cache) để lọc theo bán kính thật.
       var autocompleteResult = await AutocompleteAsync(searchKeyword, latitude, longitude, MaxLimit, false, cancellationToken);
       if (autocompleteResult.IsFailure) return autocompleteResult.Error;
 
+      using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
       using var concurrencySemaphore = new SemaphoreSlim(Math.Clamp(settings.MaxParallelRequests, 1, 8));
       var detailResults = await Task.WhenAll(autocompleteResult.Value.Where(prediction => !string.IsNullOrEmpty(prediction.PlaceId)).Select(async prediction =>
       {
-        await concurrencySemaphore.WaitAsync(cancellationToken);
-        try { return await DetailAsync(prediction.PlaceId, cancellationToken); }
-        finally { concurrencySemaphore.Release(); }
+        try
+        {
+          await concurrencySemaphore.WaitAsync(linkedCts.Token);
+          try
+          {
+            var detailResult = await DetailAsync(prediction.PlaceId, linkedCts.Token);
+            if (detailResult.IsFailure && IsFatalProviderError(detailResult.Error)) linkedCts.Cancel();
+            return detailResult;
+          }
+          finally { concurrencySemaphore.Release(); }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+          return (Result<PlaceDetail>)Error.External("MAP_CANCELLED", "Huỷ do lỗi nhà cung cấp bản đồ.");
+        }
       }));
 
       // Nếu MỌI lần lấy chi tiết đều lỗi (key sai, hết hạn mức…) thì báo lỗi thay vì trả danh sách rỗng gây hiểu nhầm.
-      if (detailResults.Length > 0 && detailResults.All(detailResult => detailResult.IsFailure)) return detailResults[0].Error;
+      if (detailResults.Length > 0 && detailResults.All(detailResult => detailResult.IsFailure))
+      {
+        var primaryFailure = detailResults.FirstOrDefault(r => r.Error.Code != "MAP_CANCELLED") ?? detailResults[0];
+        return primaryFailure.Error;
+      }
 
       var nearbyPlaces = detailResults.Where(detailResult => detailResult.IsSuccess).Select(detailResult => detailResult.Value)
         .Select(placeDetail => (Detail: placeDetail, DistanceMeters: (int)Math.Round(Geo.HaversineMeters(latitude, longitude, placeDetail.Lat, placeDetail.Lng))))
@@ -123,4 +141,7 @@ public class PlaceService(IMapGateway mapGateway, IMemoryCache memoryCache, IOpt
   private static Error? ValidatePlaceId(string? placeId) =>
     string.IsNullOrWhiteSpace(placeId) || placeId.Length > MaxPlaceIdLength
       ? Error.Validation("INVALID_PLACE_ID", "placeId không hợp lệ.") : null;
+
+  private static bool IsFatalProviderError(Error error) =>
+    error.Code is "MAP_KEY_REJECTED" or "MAP_QUOTA_EXCEEDED" or "MAP_NOT_CONFIGURED";
 }

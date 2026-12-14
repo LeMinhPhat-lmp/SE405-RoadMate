@@ -44,11 +44,10 @@ public sealed class TripVisibilityService(
       var user = await userRepository.GetByIdAsync(userId, cancellationToken: cancellationToken);
       if (user is null) return Errors.UserNotSynced;
 
-      var isOwnedMediaPath = MediaPaths.IsOwnedBy(trimmedCoverPath, user.FirebaseUid, tripId);
+      var isOwnedMediaPath = MediaPaths.IsOwnedPhotoBy(trimmedCoverPath, user.FirebaseUid, tripId);
       if (!isOwnedMediaPath)
       {
-        var tripMemories = await memoryRepository.ListByTripAsync(tripId, cancellationToken);
-        isOwnedMediaPath = tripMemories.Any(memory => string.Equals(memory.MediaPath, trimmedCoverPath, StringComparison.Ordinal));
+        isOwnedMediaPath = await memoryRepository.HasPhotoWithPathAsync(tripId, trimmedCoverPath, cancellationToken);
       }
 
       if (!isOwnedMediaPath) return TripSocialErrors.InvalidCoverMediaPath;

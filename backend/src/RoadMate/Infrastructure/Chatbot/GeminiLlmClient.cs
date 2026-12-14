@@ -17,6 +17,7 @@ public sealed class GeminiLlmClient(
   public const string DefaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta";
   public const string DefaultModel = "gemini-2.5-flash";
   private const int MaxAttempts = 2;
+  private const int MaxResponseBytes = 1024 * 1024;
 
   public async Task<Result<LlmCompletionResponse>> CompleteAsync(
     LlmCompletionRequest request,
@@ -72,7 +73,14 @@ public sealed class GeminiLlmClient(
 
   private static object BuildPayload(LlmCompletionRequest request, LlmOptions settings)
   {
-    var contents = request.Messages.Select(message => new
+    // Gemini requires contents to begin with a 'user' turn (odd MaxHistoryMessages can otherwise start with 'model').
+    var normalizedMessages = request.Messages.SkipWhile(message => message.Role == ChatbotMessageRole.Assistant).ToList();
+    if (normalizedMessages.Count == 0 && request.Messages.Count > 0)
+    {
+      normalizedMessages.Add(request.Messages[^1]);
+    }
+
+    var contents = normalizedMessages.Select(message => new
     {
       role = message.Role == ChatbotMessageRole.Assistant ? "model" : "user",
       parts = new[] { new { text = message.Content } }
@@ -110,8 +118,9 @@ public sealed class GeminiLlmClient(
     JsonElement root;
     try
     {
-      await using var stream = await httpResponse.Content.ReadAsStreamAsync(cancellationToken);
-      using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+      var boundedJson = await ReadBoundedBytesAsync(httpResponse.Content, MaxResponseBytes, cancellationToken);
+      if (boundedJson is null) return LlmHttpErrors.InvalidJson;
+      using var document = JsonDocument.Parse(boundedJson);
       root = document.RootElement.Clone();
     }
     catch (JsonException)
@@ -168,6 +177,21 @@ public sealed class GeminiLlmClient(
     }
 
     return string.Empty;
+  }
+
+  private static async Task<byte[]?> ReadBoundedBytesAsync(HttpContent content, int maxBytes, CancellationToken cancellationToken)
+  {
+    if (content.Headers.ContentLength is { } contentLength && contentLength > maxBytes) return null;
+    await using var sourceStream = await content.ReadAsStreamAsync(cancellationToken);
+    using var buffer = new MemoryStream();
+    var chunk = new byte[8192];
+    int bytesRead;
+    while ((bytesRead = await sourceStream.ReadAsync(chunk, cancellationToken)) > 0)
+    {
+      if (buffer.Length + bytesRead > maxBytes) return null;
+      buffer.Write(chunk, 0, bytesRead);
+    }
+    return buffer.ToArray();
   }
 
   private static string FirstNonEmpty(params string?[] candidates) =>

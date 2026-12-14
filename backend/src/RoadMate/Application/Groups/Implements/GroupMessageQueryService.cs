@@ -23,8 +23,7 @@ public sealed class GroupMessageQueryService(
     DateTime? since,
     CancellationToken cancellationToken = default)
   {
-    var group = await groupRepository.GetWithMembersAsync(groupId, cancellationToken);
-    if (group is null || !group.IsMember(userId)) return GroupErrors.NotFound;
+    if (!await groupRepository.IsMemberAsync(groupId, userId, cancellationToken)) return GroupErrors.NotFound;
 
     var messages = await groupReadModel.ListMessagesAsync(
       groupId,
@@ -43,8 +42,7 @@ public sealed class GroupMessageQueryService(
   {
     if (!CursorPosition.TryDecode(cursor, out var cursorPosition)) return CursorPagination.InvalidCursor;
 
-    var group = await groupRepository.GetWithMembersAsync(groupId, cancellationToken);
-    if (group is null || !group.IsMember(userId)) return GroupErrors.NotFound;
+    if (!await groupRepository.IsMemberAsync(groupId, userId, cancellationToken)) return GroupErrors.NotFound;
 
     var normalizedLimit = Math.Min(CursorPagination.NormalizeLimit(limit ?? DefaultPageLimit), MaxPageLimit);
     var messagePage = await groupReadModel.ListMessagesPageAsync(groupId, cursorPosition, normalizedLimit, cancellationToken);

@@ -7,7 +7,7 @@ namespace RoadMate.Infrastructure.Persistence.Repositories;
 public class AlertRepository(AppDbContext dbContext) : RepositoryBase<Alert>(dbContext), IAlertRepository
 {
   public Task<Alert?> GetOwnedAsync(Guid alertId, Guid userId, CancellationToken cancellationToken = default) => Set.FirstOrDefaultAsync(alert => alert.Id == alertId && alert.UserId == userId, cancellationToken);
-  public Task<Alert?> GetByClientIdAsync(string clientId, CancellationToken cancellationToken = default) => Set.FirstOrDefaultAsync(alert => alert.ClientId == clientId, cancellationToken);
+  public Task<Alert?> GetByClientIdAsync(Guid userId, string clientId, CancellationToken cancellationToken = default) => Set.FirstOrDefaultAsync(alert => alert.UserId == userId && alert.ClientId == clientId, cancellationToken);
 
   public async Task<IReadOnlyList<Alert>> ListOpenByTripAsync(Guid tripId, AlertType? alertType, CancellationToken cancellationToken = default) =>
     await Set.Where(alert => alert.TripId == tripId && (alert.Status == AlertStatus.Pending || alert.Status == AlertStatus.Sent) && (alertType == null || alert.Type == alertType)).ToListAsync(cancellationToken);

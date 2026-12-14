@@ -7,10 +7,12 @@ class JournalPage extends StatefulWidget {
     required this.api,
     required this.tripId,
     this.runtime,
+    this.refresh,
     super.key,
   });
   final RoadMateApi api;
   final TripRuntime? runtime;
+  final ValueListenable<int>? refresh;
 
   /// Trip currently recorded (or just created).
   final String? tripId;
@@ -19,7 +21,11 @@ class JournalPage extends StatefulWidget {
   State<JournalPage> createState() => _JournalPageState();
 }
 
-class _JournalPageState extends State<JournalPage> {
+class _JournalPageState extends State<JournalPage>
+    with RefreshableTab<JournalPage> {
+  @override
+  ValueListenable<int>? get refreshSignal => widget.refresh;
+
   late Future<List<Map<String, dynamic>>> trips;
 
   @override
@@ -32,7 +38,9 @@ class _JournalPageState extends State<JournalPage> {
   void didUpdateWidget(covariant JournalPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.tripId != widget.tripId) {
-      setState(() => trips = _load());
+      setState(() {
+        trips = _load();
+      });
     }
   }
 
@@ -41,7 +49,10 @@ class _JournalPageState extends State<JournalPage> {
     return all.where((trip) => trip['status'] != 'draft').toList();
   }
 
-  void reload() => setState(() => trips = _load());
+  @override
+  void reload() => setState(() {
+    trips = _load();
+  });
 
   void _open(Map<String, dynamic> trip) => Navigator.push(
     context,

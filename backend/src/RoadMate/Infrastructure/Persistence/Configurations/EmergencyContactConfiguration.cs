@@ -13,7 +13,9 @@ public class EmergencyContactConfiguration : IEntityTypeConfiguration<EmergencyC
   {
     entityBuilder.Property(emergencyContact => emergencyContact.Name).HasMaxLength(200).IsRequired();
     entityBuilder.Property(emergencyContact => emergencyContact.Phone).HasMaxLength(20).IsRequired();
+    entityBuilder.Property(emergencyContact => emergencyContact.Relation).HasMaxLength(50);
     entityBuilder.HasOne(emergencyContact => emergencyContact.LinkedUser).WithMany().HasForeignKey(emergencyContact => emergencyContact.LinkedUserId).OnDelete(DeleteBehavior.SetNull);
     entityBuilder.HasIndex(emergencyContact => emergencyContact.Phone);
+    entityBuilder.HasIndex(emergencyContact => new { emergencyContact.UserId, emergencyContact.Phone }).IsUnique().HasFilter(SqlFilters.NotDeleted);
   }
 }

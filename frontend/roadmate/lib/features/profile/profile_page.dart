@@ -3,15 +3,20 @@ part of '../../main.dart';
 /// RM/31 – profile header with the rescue info, safety shortcuts and app
 /// settings.
 class ProfilePage extends StatefulWidget {
-  const ProfilePage({required this.api, this.runtime, super.key});
+  const ProfilePage({required this.api, this.runtime, this.refresh, super.key});
   final RoadMateApi api;
   final TripRuntime? runtime;
+  final ValueListenable<int>? refresh;
 
   @override
   State<ProfilePage> createState() => _ProfilePageState();
 }
 
-class _ProfilePageState extends State<ProfilePage> {
+class _ProfilePageState extends State<ProfilePage>
+    with RefreshableTab<ProfilePage> {
+  @override
+  ValueListenable<int>? get refreshSignal => widget.refresh;
+
   late Future<(Map<String, dynamic>, List<Map<String, dynamic>>)> data =
       _load();
 
@@ -26,7 +31,10 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  void reload() => setState(() => data = _load());
+  @override
+  void reload() => setState(() {
+    data = _load();
+  });
 
   Future<void> _open(Widget page) async {
     await Navigator.push(context, MaterialPageRoute(builder: (_) => page));

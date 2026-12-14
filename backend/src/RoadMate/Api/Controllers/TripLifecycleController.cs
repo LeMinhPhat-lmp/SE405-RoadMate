@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using RoadMate.Application.Trips.DTOs.Requests;
 using RoadMate.Application.Trips.Interfaces;
 
@@ -7,7 +8,10 @@ namespace RoadMate.Api.Controllers;
 public class TripLifecycleController(ITripLifecycleService tripLifecycleService) : ApiControllerBase
 {
   [HttpPost("trips/{id:guid}/start")]
-  public async Task<IActionResult> Start([FromRoute(Name = "id")] Guid tripId, StartTripRequest? request, CancellationToken cancellationToken) =>
+  public async Task<IActionResult> Start(
+    [FromRoute(Name = "id")] Guid tripId,
+    [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] StartTripRequest? request,
+    CancellationToken cancellationToken) =>
     Handle(await tripLifecycleService.StartAsync(UserId, tripId, request ?? new StartTripRequest(null, null, null), cancellationToken));
 
   [HttpPost("trips/{id:guid}/finish")]

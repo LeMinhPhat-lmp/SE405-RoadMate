@@ -204,11 +204,11 @@ public class PublicGroupServiceTests
     var publicGroupService = world.Get<IPublicGroupService>();
     var joinRequestService = world.Get<IGroupJoinRequestService>();
 
-    // Private group blocks public detail & join requests
+    // Private group returns 404 GROUP_NOT_FOUND to avoid leaking group existence
     var privateGroup = Make.Group(leader.Id, "Nhóm kín");
     world.Groups.Add(privateGroup);
-    (await publicGroupService.GetPublicDetailAsync(instantRider.Id, privateGroup.Id, default)).ShouldFailWith("GROUP_NOT_PUBLIC");
-    (await joinRequestService.SubmitAsync(instantRider.Id, privateGroup.Id, new CreateJoinRequestRequest(), default)).ShouldFailWith("GROUP_NOT_PUBLIC");
+    (await publicGroupService.GetPublicDetailAsync(instantRider.Id, privateGroup.Id, default)).ShouldFailWith("GROUP_NOT_FOUND");
+    (await joinRequestService.SubmitAsync(instantRider.Id, privateGroup.Id, new CreateJoinRequestRequest(), default)).ShouldFailWith("GROUP_NOT_FOUND");
 
     // 1. Instant-join public group (RequiresApproval = false)
     var openGroup = Make.Group(leader.Id, "Đoàn mở tự động");

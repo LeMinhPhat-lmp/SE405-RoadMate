@@ -7,5 +7,5 @@ public interface ITripCommentRepository : IGenericRepository<TripComment>, ISoft
 {
   Task<TripComment?> GetByIdAndTripAsync(Guid commentId, Guid tripId, bool shouldTrackChanges = false, CancellationToken cancellationToken = default);
   Task<CursorPage<TripComment>> ListPageByTripAsync(Guid tripId, Guid? parentCommentId, CursorPosition? cursorPosition, int limit, CancellationToken cancellationToken = default);
-  Task<bool> SoftDeleteIfActiveAsync(Guid commentId, Guid tripId, Guid deletedBy, DateTimeOffset deletedAt, CancellationToken cancellationToken = default);
+  Task<int> SoftDeleteIfActiveAsync(Guid commentId, Guid tripId, Guid deletedBy, DateTimeOffset deletedAt, CancellationToken cancellationToken = default);
 }

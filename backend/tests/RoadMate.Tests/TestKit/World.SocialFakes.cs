@@ -186,7 +186,7 @@ public sealed partial class World
       return Task.FromResult(CursorPagination.ToPage(rows, normalizedLimit, comment => new CursorPosition(comment.CreatedAt, comment.Id)));
     }
 
-    public Task<bool> SoftDeleteIfActiveAsync(
+    public Task<int> SoftDeleteIfActiveAsync(
       Guid commentId,
       Guid tripId,
       Guid deletedBy,
@@ -194,11 +194,20 @@ public sealed partial class World
       CancellationToken ct = default)
     {
       var comment = Active.FirstOrDefault(candidate => candidate.Id == commentId && candidate.TripId == tripId);
-      if (comment is null) return Task.FromResult(false);
+      if (comment is null) return Task.FromResult(0);
 
       comment.SoftDelete(deletedBy, deletedAt);
       comment.Touch(deletedAt);
-      return Task.FromResult(true);
+      var deletedCount = 1;
+
+      foreach (var reply in Active.Where(candidate => candidate.ParentCommentId == commentId && candidate.TripId == tripId).ToList())
+      {
+        reply.SoftDelete(deletedBy, deletedAt);
+        reply.Touch(deletedAt);
+        deletedCount++;
+      }
+
+      return Task.FromResult(deletedCount);
     }
 
     private TripComment? HydrateAuthor(TripComment? comment)
@@ -239,7 +248,7 @@ public sealed partial class World
       if (!string.IsNullOrWhiteSpace(query.Tag))
       {
         var token = $",{query.Tag},";
-        tripQuery = tripQuery.Where(trip => trip.TagsCsv is not null && ($",{trip.TagsCsv},").Contains(token, StringComparison.OrdinalIgnoreCase));
+        tripQuery = tripQuery.Where(trip => trip.TagsCsv is not null && ($",{trip.TagsCsv},").Contains(token, StringComparison.Ordinal));
       }
 
       if (query.MinDistanceKm is { } minDistanceKm) tripQuery = tripQuery.Where(trip => trip.DistanceKm >= minDistanceKm);

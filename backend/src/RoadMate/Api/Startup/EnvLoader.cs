@@ -61,6 +61,8 @@ public static class EnvLoader
       ?? Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT");
   }
 
+  private const int MaxUpwardLevels = 6;
+
   public static string? FindFileUpward(string fileName, params string?[] startDirectories)
   {
     var searchDirectories = ResolveStartDirectories(startDirectories);
@@ -69,7 +71,7 @@ public static class EnvLoader
     foreach (var startDirectory in searchDirectories)
     {
       var currentDirectory = new DirectoryInfo(startDirectory);
-      while (currentDirectory is not null)
+      for (var level = 0; level <= MaxUpwardLevels && currentDirectory is not null && currentDirectory.Parent is not null; level++)
       {
         if (checkedDirectories.Add(currentDirectory.FullName))
         {

@@ -134,7 +134,7 @@ public class AlertFlowIntegrationTests(ApiFixture fx)
     {
       using var s = fx.Scope();
       var repo = s.ServiceProvider.GetRequiredService<RoadMate.Application.Abstractions.Persistence.INotificationDeliveryRepository>();
-      return (await repo.ClaimDueAsync(worker, DateTimeOffset.UtcNow.AddMinutes(1), TimeSpan.FromMinutes(1), 100, default)).Select(d => d.Id).ToList();
+      return (await repo.ClaimDueAsync(worker, DateTimeOffset.UtcNow.AddMinutes(1), TimeSpan.FromMinutes(1), 100, 4, default)).ToList();
     }
     var all = await Task.WhenAll(Claim("w1"), Claim("w2"), Claim("w3"));
     var flat = all.SelectMany(x => x).ToList();

@@ -19,7 +19,7 @@ public class GroupsController(
 
   /// <summary>Vào nhóm bằng mã 6 ký tự. Giới hạn tần suất để chống dò mã.</summary>
   [HttpPost("groups/join")]
-  [EnableRateLimiting("public")]
+  [EnableRateLimiting("group-join")]
   public async Task<IActionResult> Join(JoinGroupRequest request, CancellationToken cancellationToken) => Handle(await groupService.JoinAsync(UserId, request, cancellationToken));
 
   [HttpGet("groups")]
@@ -63,6 +63,7 @@ public class GroupsController(
 
   /// <summary>Gửi tin nhắn nhóm (quick | text | image | location). Trả 201 khi tạo mới hoặc 200 nếu trùng clientId.</summary>
   [HttpPost("groups/{id:guid}/messages")]
+  [EnableRateLimiting("chat")]
   public async Task<IActionResult> SendMessage([FromRoute(Name = "id")] Guid groupId, SendGroupMessageRequest request, CancellationToken cancellationToken)
   {
     var sendResult = await groupMessageService.SendMessageAsync(UserId, groupId, request, cancellationToken);

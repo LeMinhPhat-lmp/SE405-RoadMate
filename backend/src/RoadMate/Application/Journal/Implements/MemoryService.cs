@@ -47,7 +47,7 @@ public class MemoryService(ITripRepository tripRepository, IMemoryRepository mem
     var memory = await memoryRepository.GetOwnedAsync(memoryId, userId, cancellationToken);
     if (memory is null) return Errors.MemoryNotFound;
     var memoryDraft = request.ToDraft();
-    var mediaCheckResult = await mediaReferenceChecker.CheckAsync(userId, memory.TripId, memoryDraft.Type, memoryDraft.MediaPath, memory.MediaPath, cancellationToken);
+    var mediaCheckResult = await mediaReferenceChecker.CheckAsync(userId, memory.TripId, memoryDraft.Type, memoryDraft.MediaPath, memory.MediaPath, cancellationToken, memory.Type);
     if (mediaCheckResult.IsFailure) return mediaCheckResult.Error;
     var applyResult = memory.ApplyChanges(memoryDraft, timeProvider.GetUtcNow());
     if (applyResult.IsFailure) return applyResult.Error;

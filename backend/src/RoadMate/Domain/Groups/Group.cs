@@ -76,6 +76,7 @@ public sealed class Group : FullAuditedEntity, IAggregateRoot
 
     _groupMembers.Add(GroupMember.Create(Id, userId, GroupRole.Member, joinedAt));
     Touch(joinedAt);
+    AddEvent(new MemberJoinedGroup(Id, userId, joinedAt));
     return Result.Success();
   }
 
@@ -95,7 +96,7 @@ public sealed class Group : FullAuditedEntity, IAggregateRoot
     return RemoveCore(groupMember, occurredAt);
   }
 
-  public Result RemoveCore(GroupMember groupMember, DateTimeOffset occurredAt)
+  private Result RemoveCore(GroupMember groupMember, DateTimeOffset occurredAt)
   {
     _groupMembers.Remove(groupMember);
     var remainingMembers = _groupMembers.OrderBy(member => member.JoinedAt).ToList();
@@ -154,7 +155,7 @@ public sealed class Group : FullAuditedEntity, IAggregateRoot
     return meetingUpdateResult;
   }
 
-  public Result ApplyMeeting(string? meetingName, double? meetingLatitude, double? meetingLongitude, DateTimeOffset? departAt, DateTimeOffset currentTime)
+  private Result ApplyMeeting(string? meetingName, double? meetingLatitude, double? meetingLongitude, DateTimeOffset? departAt, DateTimeOffset currentTime)
   {
     if (meetingLatitude.HasValue != meetingLongitude.HasValue) return Errors.InvalidLocation;
     if (meetingLatitude.HasValue && GeoPoint.Create(meetingLatitude.Value, meetingLongitude!.Value).IsFailure) return Errors.InvalidLocation;
@@ -203,6 +204,7 @@ public sealed class Group : FullAuditedEntity, IAggregateRoot
     if (trimmedDescription is { Length: > MaxDescriptionLength }) return GroupErrors.DescriptionTooLong;
     var trimmedCoverPath = NormalizeOptional(settingsUpdate.CoverMediaPath);
     if (trimmedCoverPath is { Length: > MaxCoverMediaPathLength }) return GroupErrors.CoverMediaPathTooLong;
+    if (trimmedCoverPath is not null && !GroupMediaPaths.IsValidCoverPath(Id, trimmedCoverPath)) return GroupErrors.InvalidCoverMediaPath;
     var trimmedOriginName = NormalizeOptional(settingsUpdate.OriginName);
     if (trimmedOriginName is { Length: > MaxPlaceNameLength }) return GroupErrors.PlaceNameTooLong;
     var trimmedDestName = NormalizeOptional(settingsUpdate.DestName);

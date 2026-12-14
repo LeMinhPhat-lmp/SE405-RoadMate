@@ -11,4 +11,6 @@ public interface IMemoryRepository : IGenericRepository<Memory>, ISoftDeleteRepo
   Task<IReadOnlyList<Memory>> ListByTripAsync(Guid tripId, CancellationToken cancellationToken = default);
   /// <summary>No tracking, keyset-paginated by ascending (TakenAt, Id).</summary>
   Task<CursorPage<Memory>> ListByTripPageAsync(Guid tripId, CursorPosition? cursorPosition, int limit, CancellationToken cancellationToken = default);
+  /// <summary>Checks whether the trip has a photo memory referencing <paramref name="mediaPath"/>.</summary>
+  Task<bool> HasPhotoWithPathAsync(Guid tripId, string mediaPath, CancellationToken cancellationToken = default);
 }

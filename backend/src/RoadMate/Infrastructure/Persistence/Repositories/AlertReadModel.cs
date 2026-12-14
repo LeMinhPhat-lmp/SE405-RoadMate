@@ -9,6 +9,16 @@ namespace RoadMate.Infrastructure.Persistence.Repositories;
 
 public class AlertReadModel(AppDbContext dbContext) : IAlertReadModel
 {
+  public async Task<AlertResponse?> GetByIdAsync(Guid alertId, CancellationToken cancellationToken = default)
+  {
+    var alert = await dbContext.Alerts.AsNoTracking()
+      .Include(existingAlert => existingAlert.Deliveries)
+      .Include(existingAlert => existingAlert.Acks)
+      .AsSplitQuery()
+      .FirstOrDefaultAsync(existingAlert => existingAlert.Id == alertId, cancellationToken);
+    return alert?.ToDto(alert.Deliveries.OrderBy(delivery => delivery.CreatedAt), alert.Acks);
+  }
+
   public async Task<IReadOnlyList<AlertResponse>> ListForTripAsync(Guid tripId, CancellationToken cancellationToken = default)
   {
     var alerts = await dbContext.Alerts.AsNoTracking().Include(alert => alert.Deliveries).Include(alert => alert.Acks).AsSplitQuery()

@@ -25,7 +25,7 @@ internal static class InventoryBatchHelpers
       return InventoryErrors.InvalidBatch;
     }
 
-    if (request.Scope is not null && !EnumWire.TryParse<InventoryScope>(request.Scope.Trim(), out _))
+    if (!string.IsNullOrWhiteSpace(request.Scope) && !EnumWire.TryParse<InventoryScope>(request.Scope.Trim(), out _))
     {
       return InventoryErrors.InvalidScope;
     }
