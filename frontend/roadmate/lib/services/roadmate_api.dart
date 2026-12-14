@@ -576,6 +576,25 @@ class RoadMateApi {
   Future<Map<String, dynamic>> reverseGeocode(double lat, double lng) async =>
       _map(await _request('GET', '/places/reverse?lat=$lat&lng=$lng'));
 
+  Future<List<Map<String, dynamic>>> getNearbyPlaces({
+    required double lat,
+    required double lng,
+    required String type,
+    int radiusMeters = 5000,
+    int limit = 10,
+  }) async {
+    final query = Uri(
+      queryParameters: {
+        'lat': '$lat',
+        'lng': '$lng',
+        'type': type,
+        'radius': '$radiusMeters',
+        'limit': '$limit',
+      },
+    ).query;
+    return _list(await _request('GET', '/places/nearby?$query'));
+  }
+
   // ---------- Telemetry
 
   Future<void> addPoints(String tripId, List<Map<String, dynamic>> points) =>

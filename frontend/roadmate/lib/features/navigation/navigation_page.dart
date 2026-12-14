@@ -222,6 +222,11 @@ class _NavigationPageState extends State<NavigationPage> {
     }
   }
 
+  void _openUtilities() {
+    Navigator.of(context)
+        .push(UtilityPage.route(widget.api, runtime.latestPoint));
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: runtime,
@@ -515,6 +520,11 @@ class _NavigationPageState extends State<NavigationPage> {
                                     tripId,
                                     runtime,
                                   ),
+                          ),
+                          _DriveAction(
+                            icon: Icons.explore_outlined,
+                            label: 'Tiện ích',
+                            onTap: _openUtilities,
                           ),
                           _DriveAction(
                             icon: Icons.flag_outlined,
