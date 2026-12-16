@@ -33,5 +33,8 @@ public static class ConfigDiagnostics
       logger.LogWarning("[CONFIG] Llm:Provider=mock: chatbot AI đang dùng phản hồi mô phỏng.");
     else if (string.IsNullOrWhiteSpace(configuration["Llm:ApiKey"]) && !configuration.GetValue<bool>("Llm:AllowEmptyApiKey"))
       logger.LogWarning("[CONFIG] Thiếu Llm:ApiKey (đặt Llm__ApiKey trong .env): /chatbot/* sẽ trả lỗi LLM_NOT_CONFIGURED.");
+    var cacheProvider = (configuration["Cache:Provider"] ?? "memory").Trim().ToLowerInvariant();
+    var cooldownProvider = (configuration["Cache:CooldownProvider"] ?? "auto").Trim().ToLowerInvariant();
+    logger.LogInformation("[CONFIG] Cache:Provider={CacheProvider}, Cache:CooldownProvider={CooldownProvider}.", cacheProvider, cooldownProvider);
   }
 }

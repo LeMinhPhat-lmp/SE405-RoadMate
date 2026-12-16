@@ -20,9 +20,9 @@ public class ContactTestService(IUserRepository userRepository, IEmergencyContac
     var user = await userRepository.GetByIdAsync(userId, cancellationToken: cancellationToken);
     if (user is null) return Errors.UserNotSynced;
 
-    if (!cooldown.TryAcquire($"contact-test:u:{userId}", UserCooldown))
+    if (!await cooldown.TryAcquireAsync($"contact-test:u:{userId}", UserCooldown, cancellationToken))
       return Error.TooManyRequests("CONTACT_TEST_COOLDOWN", "Vui lòng đợi trước khi gửi lại tin nhắn thử.");
-    if (!cooldown.TryAcquire($"contact-test:p:{emergencyContact.Phone}", PhoneCooldown))
+    if (!await cooldown.TryAcquireAsync($"contact-test:p:{emergencyContact.Phone}", PhoneCooldown, cancellationToken))
       return Error.TooManyRequests("CONTACT_TEST_PHONE_COOLDOWN", "Số điện thoại này vừa nhận tin nhắn thử, vui lòng thử lại sau.");
 
     var messageBody = $"[RoadMate] Tin nhắn thử: {user.Name} đã thêm bạn làm người liên hệ khẩn cấp.";

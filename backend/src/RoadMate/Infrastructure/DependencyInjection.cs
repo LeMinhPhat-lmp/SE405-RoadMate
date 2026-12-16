@@ -10,6 +10,7 @@ using RoadMate.Application.Abstractions.Weather;
 using RoadMate.Application.Chatbot;
 using RoadMate.Application.Weather;
 using RoadMate.Infrastructure.Background;
+using RoadMate.Infrastructure.Caching;
 using RoadMate.Infrastructure.Chatbot;
 using RoadMate.Infrastructure.Firebase;
 using RoadMate.Infrastructure.Maps;
@@ -60,8 +61,7 @@ public static class DependencyInjection
 
     services.AddSingleton<IIsolatedExecutor, ScopedExecutor>();
     services.AddSingleton<IDistributedLock, PostgresAdvisoryLock>();
-    services.AddSingleton<ICooldown, MemoryCooldown>();
-    services.AddMemoryCache(options => options.SizeLimit = 10_000);
+    services.AddAppCaching(configuration);
     services.AddHealthChecks().AddDbContextCheck<AppDbContext>("db", tags: ["ready"]);
 
     // Firebase: one context decides between the real FCM/GCS adapters and the safe log-only/503 ones.

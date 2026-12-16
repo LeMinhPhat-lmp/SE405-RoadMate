@@ -57,7 +57,7 @@ public class LayerRuleTests
   }
 
   private static readonly string[] AppForbiddenDependencies =
-    ["Microsoft.EntityFrameworkCore", "Npgsql", "Microsoft.AspNetCore", "Google", "FirebaseAdmin", "Serilog", "System.Net.Http", "RoadMate.Infrastructure", "RoadMate.Api"];
+    ["Microsoft.EntityFrameworkCore", "Npgsql", "Microsoft.AspNetCore", "Google", "FirebaseAdmin", "Serilog", "System.Net.Http", "StackExchange.Redis", "RoadMate.Infrastructure", "RoadMate.Api"];
 
   [Fact, Trait("Scenario", "ARCH-03")]
   public void Application_does_not_reference_infrastructure_or_frameworks()
@@ -120,7 +120,7 @@ public class LayerRuleTests
   private static bool IsNonCollaborator(Type parameterType)
   {
     var typeName = parameterType.IsGenericType ? parameterType.GetGenericTypeDefinition().Name : parameterType.Name;
-    return typeName is "TimeProvider" or "ILogger`1" or "ILogger" or "IOptions`1" or "IOptionsMonitor`1" or "IMemoryCache" or "IServiceProvider" or "CancellationToken" or "AlertTiming";
+    return typeName is "TimeProvider" or "ILogger`1" or "ILogger" or "IOptions`1" or "IOptionsMonitor`1" or "IMemoryCache" or "IAppCache" or "IServiceProvider" or "CancellationToken" or "AlertTiming";
   }
 
   [Fact, Trait("Scenario", "ARCH-08")]

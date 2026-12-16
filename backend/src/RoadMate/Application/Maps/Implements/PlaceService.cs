@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
-using Microsoft.Extensions.Caching.Memory;
+using RoadMate.Application.Abstractions.Caching;
 using RoadMate.Domain.Common;
 using RoadMate.Application.Common;
 using Microsoft.Extensions.Options;
@@ -10,7 +10,7 @@ using RoadMate.Application.Abstractions.Maps;
 
 namespace RoadMate.Application.Maps.Implements;
 
-public class PlaceService(IMapGateway mapGateway, IMemoryCache memoryCache, IOptions<MapOptions> mapOptions) : IPlaceService
+public class PlaceService(IMapGateway mapGateway, IAppCache cache, IOptions<MapOptions> mapOptions) : IPlaceService
 {
   public const int MaxQueryLength = 200;
   public const int MaxLimit = 10;
@@ -28,7 +28,7 @@ public class PlaceService(IMapGateway mapGateway, IMemoryCache memoryCache, IOpt
 
     var settings = mapOptions.Value;
     var cacheKey = $"ac:{searchQuery.ToLowerInvariant()}:{latitude?.ToString("F3", CultureInfo.InvariantCulture)}:{longitude?.ToString("F3", CultureInfo.InvariantCulture)}:{normalizedLimit}:{includeDistance}";
-    return await memoryCache.GetOrAddAsync<List<PlacePrediction>>(cacheKey, TimeSpan.FromSeconds(settings.AutocompleteCacheSeconds), async () =>
+    return await cache.GetOrAddAsync<List<PlacePrediction>>(cacheKey, TimeSpan.FromSeconds(settings.AutocompleteCacheSeconds), async () =>
     {
       var mapQuery = new MapQuery().Add("input", searchQuery).Add("limit", normalizedLimit)
         .AddIf(settings.IncludeDeprecatedAdministrativeUnit, "has_deprecated_administrative_unit", "true");
@@ -43,7 +43,7 @@ public class PlaceService(IMapGateway mapGateway, IMemoryCache memoryCache, IOpt
     var validationError = ValidatePlaceId(placeId);
     if (validationError is not null) return validationError;
     var settings = mapOptions.Value;
-    return await memoryCache.GetOrAddAsync<PlaceDetail>($"pd:{placeId}", TimeSpan.FromMinutes(settings.DetailCacheMinutes), async () =>
+    return await cache.GetOrAddAsync<PlaceDetail>($"pd:{placeId}", TimeSpan.FromMinutes(settings.DetailCacheMinutes), async () =>
     {
       var mapQuery = new MapQuery().Add("place_id", placeId).AddIf(settings.IncludeDeprecatedAdministrativeUnit, "has_deprecated_administrative_unit", "true");
       var responseResult = await mapGateway.GetAsync("v2/place/detail", mapQuery, cancellationToken);
@@ -65,7 +65,7 @@ public class PlaceService(IMapGateway mapGateway, IMemoryCache memoryCache, IOpt
     var validationError = ValidatePlaceId(parentPlaceId);
     if (validationError is not null) return validationError;
     var settings = mapOptions.Value;
-    return await memoryCache.GetOrAddAsync<List<PlacePrediction>>($"pc:{parentPlaceId}", TimeSpan.FromMinutes(settings.DetailCacheMinutes), async () =>
+    return await cache.GetOrAddAsync<List<PlacePrediction>>($"pc:{parentPlaceId}", TimeSpan.FromMinutes(settings.DetailCacheMinutes), async () =>
     {
       var mapQuery = new MapQuery().Add("parent_id", parentPlaceId).AddIf(settings.IncludeDeprecatedAdministrativeUnit, "has_deprecated_administrative_unit", "true");
       var responseResult = await mapGateway.GetAsync("v2/place/children", mapQuery, cancellationToken);
@@ -83,7 +83,7 @@ public class PlaceService(IMapGateway mapGateway, IMemoryCache memoryCache, IOpt
 
     var settings = mapOptions.Value;
     var cacheKey = $"nb:{placeType.ToLowerInvariant()}:{latitude.ToString("F3", CultureInfo.InvariantCulture)}:{longitude.ToString("F3", CultureInfo.InvariantCulture)}:{radiusMeters}:{normalizedLimit}";
-    return await memoryCache.GetOrAddAsync<List<NearbyPlace>>(cacheKey, TimeSpan.FromMinutes(settings.NearbyCacheMinutes), async () =>
+    return await cache.GetOrAddAsync<List<NearbyPlace>>(cacheKey, TimeSpan.FromMinutes(settings.NearbyCacheMinutes), async () =>
     {
       // Autocomplete không trả toạ độ → lấy tối đa 10 gợi ý rồi gọi Place Detail (có cache) để lọc theo bán kính thật.
       var autocompleteResult = await AutocompleteAsync(searchKeyword, latitude, longitude, MaxLimit, false, cancellationToken);

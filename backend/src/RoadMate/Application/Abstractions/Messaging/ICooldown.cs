@@ -1,8 +1,8 @@
 namespace RoadMate.Application.Abstractions.Messaging;
 
-/// <summary>Short-lived "do not repeat" memory (single instance; resets on restart). False while the key is still cooling down.</summary>
+/// <summary>Short-lived "do not repeat" gate (in-memory or distributed via Redis). False while the key is still cooling down.</summary>
 public interface ICooldown
 {
-  bool IsActive(string key);
-  bool TryAcquire(string key, TimeSpan duration);
+  ValueTask<bool> IsActiveAsync(string key, CancellationToken cancellationToken = default);
+  ValueTask<bool> TryAcquireAsync(string key, TimeSpan duration, CancellationToken cancellationToken = default);
 }

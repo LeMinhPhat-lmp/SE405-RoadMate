@@ -359,14 +359,14 @@ public sealed class HighFixesTests
     var clock = new TestClock();
     var cooldown = new MemoryCooldown(clock);
 
-    Assert.True(cooldown.TryAcquire("zero", TimeSpan.Zero));
-    Assert.True(cooldown.TryAcquire("neg", TimeSpan.FromSeconds(-5)));
+    Assert.True(await cooldown.TryAcquireAsync("zero", TimeSpan.Zero));
+    Assert.True(await cooldown.TryAcquireAsync("neg", TimeSpan.FromSeconds(-5)));
 
-    var results = await Task.WhenAll(Enumerable.Range(0, 32).Select(_ => Task.Run(() => cooldown.TryAcquire("race-key", TimeSpan.FromMinutes(5)))));
+    var results = await Task.WhenAll(Enumerable.Range(0, 32).Select(_ => Task.Run(async () => await cooldown.TryAcquireAsync("race-key", TimeSpan.FromMinutes(5)))));
     Assert.Equal(1, results.Count(r => r));
 
     clock.Advance(TimeSpan.FromMinutes(6));
-    Assert.True(cooldown.TryAcquire("race-key", TimeSpan.FromMinutes(5)));
+    Assert.True(await cooldown.TryAcquireAsync("race-key", TimeSpan.FromMinutes(5)));
   }
 
   [Fact]
@@ -465,7 +465,8 @@ public sealed class HighFixesTests
   [Fact]
   public async Task H14_MapCacheExtensions_coalesces_concurrent_misses_and_respects_SizeLimit()
   {
-    using var cache = new MemoryCache(new MemoryCacheOptions { SizeLimit = 10 });
+    using var memoryCache = new MemoryCache(new MemoryCacheOptions { SizeLimit = 10 });
+    var cache = new RoadMate.Infrastructure.Caching.MemoryAppCache(memoryCache);
     var factoryCalls = 0;
     var gate = new TaskCompletionSource<bool>();
 
@@ -487,7 +488,8 @@ public sealed class HighFixesTests
   [Fact]
   public async Task H14_GeocodingService_caches_ForwardAsync_and_StreetAsync()
   {
-    using var cache = new MemoryCache(new MemoryCacheOptions { SizeLimit = 100 });
+    using var memoryCache = new MemoryCache(new MemoryCacheOptions { SizeLimit = 100 });
+    var cache = new RoadMate.Infrastructure.Caching.MemoryAppCache(memoryCache);
     var calls = 0;
     var gateway = new StubMapGateway((path, _, _) =>
     {

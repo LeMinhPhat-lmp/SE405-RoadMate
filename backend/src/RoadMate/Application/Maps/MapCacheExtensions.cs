@@ -1,47 +1,54 @@
 using System.Collections.Concurrent;
-using Microsoft.Extensions.Caching.Memory;
+using System.Runtime.CompilerServices;
+using RoadMate.Application.Abstractions.Caching;
 using RoadMate.Domain.Common;
 
 namespace RoadMate.Application.Maps;
 
 public static class MapCacheExtensions
 {
-  private static readonly ConcurrentDictionary<string, object> InFlight = new(StringComparer.Ordinal);
+  private static readonly ConditionalWeakTable<IAppCache, ConcurrentDictionary<string, object>> InFlightByCache = new();
 
   /// <summary>
   /// Cache kết quả THÀNH CÔNG của Goong/Open-Meteo (tiết kiệm hạn mức) kèm single-flight coalescing
   /// để tránh cache stampede; lỗi không bao giờ được cache.
   /// </summary>
-  public static async Task<Result<T>> GetOrAddAsync<T>(this IMemoryCache memoryCache, string cacheKey, TimeSpan timeToLive, Func<Task<Result<T>>> valueFactory)
+  public static async Task<Result<T>> GetOrAddAsync<T>(
+    this IAppCache cache,
+    string cacheKey,
+    TimeSpan timeToLive,
+    Func<Task<Result<T>>> valueFactory,
+    CancellationToken cancellationToken = default)
   {
     if (timeToLive <= TimeSpan.Zero) return await valueFactory();
-    if (memoryCache.TryGetValue(cacheKey, out T? cachedValue) && cachedValue is not null) return cachedValue;
 
+    var lookup = await cache.TryGetAsync<T>(cacheKey, cancellationToken);
+    if (lookup.Found && lookup.Value is not null) return lookup.Value;
+
+    var inFlightMap = InFlightByCache.GetOrCreateValue(cache);
     var inflightKey = $"{typeof(T).FullName}:{cacheKey}";
     Lazy<Task<Result<T>>>? createdLazy = null;
     createdLazy = new Lazy<Task<Result<T>>>(async () =>
     {
       try
       {
-        if (memoryCache.TryGetValue(cacheKey, out T? existing) && existing is not null) return existing;
+        var existing = await cache.TryGetAsync<T>(cacheKey, CancellationToken.None);
+        if (existing.Found && existing.Value is not null) return existing.Value;
+
         var factoryResult = await valueFactory();
         if (factoryResult.IsSuccess)
         {
-          memoryCache.Set(cacheKey, factoryResult.Value, new MemoryCacheEntryOptions
-          {
-            AbsoluteExpirationRelativeToNow = timeToLive,
-            Size = 1
-          });
+          await cache.SetAsync(cacheKey, factoryResult.Value, timeToLive, CancellationToken.None);
         }
         return factoryResult;
       }
       finally
       {
-        InFlight.TryRemove(new KeyValuePair<string, object>(inflightKey, createdLazy!));
+        inFlightMap.TryRemove(new KeyValuePair<string, object>(inflightKey, createdLazy!));
       }
     }, LazyThreadSafetyMode.ExecutionAndPublication);
 
-    var activeLazy = (Lazy<Task<Result<T>>>)InFlight.GetOrAdd(inflightKey, createdLazy);
+    var activeLazy = (Lazy<Task<Result<T>>>)inFlightMap.GetOrAdd(inflightKey, createdLazy);
     return await activeLazy.Value;
   }
 }

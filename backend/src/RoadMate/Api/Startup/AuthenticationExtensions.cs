@@ -50,7 +50,6 @@ public static class AuthenticationExtensions
       });
     }
     services.AddAuthorization();
-    services.AddMemoryCache();
     services.AddHttpContextAccessor();
     services.AddScoped<ICurrentUser, HttpCurrentUser>();
     services.AddScoped<IClaimsTransformation, UserContextClaimsTransformation>();

@@ -368,7 +368,7 @@ public class MediumAndLowFixesTests
     Assert.Single(queriedCoords);
     Assert.Equal(10.5, queriedCoords[0].Lat, 3);
     // Because push returned 0, cooldown must NOT be acquired
-    Assert.False(cooldown.IsActive($"wx-warn:{trip.Id}:10.5:106.0"));
+    Assert.False(await cooldown.IsActiveAsync($"wx-warn:{trip.Id}:10.5:106.0"));
 
     // MediaPaths rejects trailing newline and non-media extension
     var uid = "user-1";

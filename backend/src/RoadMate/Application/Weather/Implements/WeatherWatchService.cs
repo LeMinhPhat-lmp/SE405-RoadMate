@@ -38,7 +38,7 @@ public class WeatherWatchService(ITripRepository tripRepository, IWeatherService
     foreach (var upcomingStop in upcomingStops)
     {
       var cooldownKey = $"wx-warn:{trip.Id}:{Math.Round(upcomingStop.Lat, 1).ToString("F1", CultureInfo.InvariantCulture)}:{Math.Round(upcomingStop.Lng, 1).ToString("F1", CultureInfo.InvariantCulture)}";
-      if (cooldown.IsActive(cooldownKey)) continue;
+      if (await cooldown.IsActiveAsync(cooldownKey, cancellationToken)) continue;
       var forecastResult = await weatherService.GetForecastAsync(upcomingStop.Lat, upcomingStop.Lng, cancellationToken);
       if (forecastResult.IsFailure) { logger.LogDebug("Bỏ qua điểm {Point} của chuyến {TripId}: {Code}", upcomingStop.Name, trip.Id, forecastResult.Error.Code); continue; }
       var weatherWarnings = WeatherAssessor.Assess(forecastResult.Value, settings, currentUtcTime);
@@ -57,7 +57,7 @@ public class WeatherWatchService(ITripRepository tripRepository, IWeatherService
       var cooldownDuration = TimeSpan.FromMinutes(settings.NotifyCooldownMinutes);
       foreach (var cooldownKey in pendingCooldownKeys)
       {
-        cooldown.TryAcquire(cooldownKey, cooldownDuration);
+        await cooldown.TryAcquireAsync(cooldownKey, cooldownDuration, cancellationToken);
       }
     }
     logger.LogInformation("Cảnh báo thời tiết cho chuyến {TripId} ({Codes}): đã push {Sent}", trip.Id, string.Join(",", warningCodes), sentNotificationCount);
