@@ -45,6 +45,29 @@ class _TrackingClient extends http.BaseClient {
 }
 
 void main() {
+  test('extracts a token from the direct tracking route', () {
+    expect(
+      trackingTokenFromUri(
+        Uri.parse(
+          'https://roadmate.app/track/ABCDEF0123456789ABCDEF0123456789',
+        ),
+      ),
+      'abcdef0123456789abcdef0123456789',
+    );
+    expect(
+      trackingTokenFromUri(
+        Uri.parse(
+          'https://roadmate.app/other/track/abcdef0123456789abcdef0123456789',
+        ),
+      ),
+      isNull,
+    );
+    expect(
+      trackingTokenFromUri(Uri.parse('https://roadmate.app/track/not-a-token')),
+      isNull,
+    );
+  });
+
   test('extracts a tracking token from a shared URL', () {
     expect(
       extractTrackingToken(
@@ -99,6 +122,29 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(client.requestCount, 4);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    api.dispose();
+  });
+
+  testWidgets('loads trip details automatically from a direct tracking URL', (
+    tester,
+  ) async {
+    final client = _TrackingClient();
+    final api = RoadMateApi(client, baseUrl: 'http://localhost:5000/api/v1');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SharedTripPage(
+          api: api,
+          initialToken: 'abcdef0123456789abcdef0123456789',
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Evening ride'), findsOneWidget);
+    expect(client.requestCount, 2);
 
     await tester.pumpWidget(const SizedBox.shrink());
     api.dispose();

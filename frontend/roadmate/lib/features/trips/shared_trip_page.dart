@@ -1,9 +1,19 @@
 part of '../../main.dart';
 
+final _trackingTokenPattern = RegExp(r'^[a-fA-F0-9]{32}$');
+
+String? trackingTokenFromUri(Uri uri) {
+  final segments = uri.pathSegments
+      .where((segment) => segment.isNotEmpty)
+      .toList();
+  if (segments.length != 2 || segments.first != 'track') return null;
+  final token = segments.last;
+  return _trackingTokenPattern.hasMatch(token) ? token.toLowerCase() : null;
+}
+
 String extractTrackingToken(String input) {
   final value = input.trim();
-  final tokenPattern = RegExp(r'^[a-fA-F0-9]{32}$');
-  if (tokenPattern.hasMatch(value)) return value.toLowerCase();
+  if (_trackingTokenPattern.hasMatch(value)) return value.toLowerCase();
 
   final uri = Uri.tryParse(value);
   if (uri != null) {
@@ -13,7 +23,7 @@ String extractTrackingToken(String input) {
     final trackingIndex = segments.indexOf('track');
     if (trackingIndex >= 0 &&
         trackingIndex == segments.length - 2 &&
-        tokenPattern.hasMatch(segments.last)) {
+        _trackingTokenPattern.hasMatch(segments.last)) {
       return segments.last.toLowerCase();
     }
   }
@@ -21,9 +31,10 @@ String extractTrackingToken(String input) {
 }
 
 class SharedTripPage extends StatefulWidget {
-  const SharedTripPage({required this.api, super.key});
+  const SharedTripPage({required this.api, this.initialToken, super.key});
 
   final RoadMateApi api;
+  final String? initialToken;
 
   @override
   State<SharedTripPage> createState() => _SharedTripPageState();
@@ -42,6 +53,17 @@ class _SharedTripPageState extends State<SharedTripPage> {
   bool _unavailable = false;
 
   @override
+  void initState() {
+    super.initState();
+    final token = widget.initialToken;
+    if (token == null) return;
+    _linkController.text = Uri.base.toString();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_trackToken(token));
+    });
+  }
+
+  @override
   void dispose() {
     _refreshTimer?.cancel();
     _linkController.dispose();
@@ -56,6 +78,10 @@ class _SharedTripPageState extends State<SharedTripPage> {
       setState(() => _error = exception.message);
       return;
     }
+    await _trackToken(token);
+  }
+
+  Future<void> _trackToken(String token) async {
     _refreshTimer?.cancel();
     setState(() {
       _token = token;

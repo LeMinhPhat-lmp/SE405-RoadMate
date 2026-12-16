@@ -38,25 +38,34 @@ class _RoadMateAppState extends State<RoadMateApp> {
   }
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
-    valueListenable: RoadMateApp.themeMode,
-    builder: (context, mode, _) => MaterialApp(
-      title: 'RoadMate',
-      debugShowCheckedModeBanner: false,
-      navigatorKey: roadMateNavigatorKey,
-      theme: RoadMateTheme.light(),
-      darkTheme: RoadMateTheme.dark(),
-      themeMode: mode,
-      home: ValueListenableBuilder<bool>(
-        valueListenable: FirebaseBridge.availability,
-        builder: (context, firebaseAvailable, _) {
-          // Dev mode (no Firebase): still sync the dev user before any API call.
-          if (!firebaseAvailable) return AuthenticatedShell(api: widget.api);
-          return FirebaseAuthGate(api: widget.api);
-        },
+  Widget build(BuildContext context) {
+    final trackingToken = trackingTokenFromUri(Uri.base);
+    final home = trackingToken == null
+        ? ValueListenableBuilder<bool>(
+            valueListenable: FirebaseBridge.availability,
+            builder: (context, firebaseAvailable, _) {
+              // Dev mode (no Firebase): still sync the dev user before any API call.
+              if (!firebaseAvailable) {
+                return AuthenticatedShell(api: widget.api);
+              }
+              return FirebaseAuthGate(api: widget.api);
+            },
+          )
+        : SharedTripPage(api: widget.api, initialToken: trackingToken);
+
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: RoadMateApp.themeMode,
+      builder: (context, mode, _) => MaterialApp(
+        title: 'RoadMate',
+        debugShowCheckedModeBanner: false,
+        navigatorKey: roadMateNavigatorKey,
+        theme: RoadMateTheme.light(),
+        darkTheme: RoadMateTheme.dark(),
+        themeMode: mode,
+        home: home,
       ),
-    ),
-  );
+    );
+  }
 }
 
 class FirebaseAuthGate extends StatelessWidget {
