@@ -1,5 +1,6 @@
 using RoadMate.Application.Abstractions.Caching;
 using RoadMate.Application.Abstractions.Storage;
+using RoadMate.Application.Accounts;
 using RoadMate.Application.Alerts;
 using RoadMate.Application.Chatbot;
 using RoadMate.Application.Groups;
@@ -31,5 +32,6 @@ public static class OptionsExtensions
     .Configure<FirebaseOptions>(configuration.GetSection("Firebase"))
     .Configure<LlmOptions>(configuration.GetSection("Llm"))
     .Configure<CacheOptions>(configuration.GetSection(CacheOptions.Section))
-    .Configure<ObservabilityOptions>(configuration.GetSection(ObservabilityOptions.Section));
+    .Configure<ObservabilityOptions>(configuration.GetSection(ObservabilityOptions.Section))
+    .Configure<AdminBootstrapOptions>(configuration.GetSection(AdminBootstrapOptions.Section));
 }

@@ -318,7 +318,14 @@ public class MediumAndLowFixesTests
     var uow = Substitute.For<IUnitOfWork>();
     uow.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException<int>(new UniqueViolationException("email_unique", new Exception())));
 
-    var authService = new AuthService(users, contacts, uow);
+    var authService = new AuthService(
+      users,
+      contacts,
+      uow,
+      Substitute.For<RoadMate.Application.Abstractions.Identity.IAdminClaimsSync>(),
+      Substitute.For<RoadMate.Application.Abstractions.Caching.IAppCache>(),
+      new TestClock(),
+      Microsoft.Extensions.Options.Options.Create(new RoadMate.Application.Accounts.AdminBootstrapOptions()));
     (await authService.SyncAsync(new TokenIdentity("uid-new", "dup@example.com", "Dup", null), new SyncRequest(null, null), default))
       .ShouldFailWith("EMAIL_ALREADY_IN_USE");
   }

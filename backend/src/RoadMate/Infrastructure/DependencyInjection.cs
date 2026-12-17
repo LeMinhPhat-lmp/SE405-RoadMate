@@ -2,6 +2,7 @@ using Google.Cloud.Storage.V1;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using RoadMate.Application.Abstractions.Chatbot;
+using RoadMate.Application.Abstractions.Identity;
 using RoadMate.Application.Abstractions.Maps;
 using RoadMate.Application.Abstractions.Messaging;
 using RoadMate.Application.Abstractions.Persistence;
@@ -69,6 +70,7 @@ public static class DependencyInjection
 
     // Firebase: one context decides between the real FCM/GCS adapters and the safe log-only/503 ones.
     services.AddSingleton<FirebaseContext>();
+    services.AddSingleton<IAdminClaimsSync, FirebaseAdminClaimsSync>();
     services.AddSingleton<IPushProvider>(serviceProvider => serviceProvider.GetRequiredService<FirebaseContext>().IsConfigured
       ? ActivatorUtilities.CreateInstance<FcmPushSender>(serviceProvider) : ActivatorUtilities.CreateInstance<LogPushSender>(serviceProvider));
     services.AddSingleton<IMediaStorage>(serviceProvider =>

@@ -13,7 +13,15 @@ public class AuthController(IAuthService authService) : ApiControllerBase
   [AllowUnsyncedUser]
   [HttpPost("auth/sync")]
   public async Task<IActionResult> Sync(SyncRequest request, CancellationToken cancellationToken) =>
-    Handle(await authService.SyncAsync(new TokenIdentity(FirebaseUid, User.FindFirstValue("email"), User.FindFirstValue("name"), User.FindFirstValue("phone_number")), request, cancellationToken));
+    Handle(await authService.SyncAsync(
+      new TokenIdentity(
+        FirebaseUid,
+        User.FindFirstValue("email"),
+        User.FindFirstValue("name"),
+        User.FindFirstValue("phone_number"),
+        User.FindFirstValue("role")),
+      request,
+      cancellationToken));
 
   [HttpGet("me")]
   public async Task<IActionResult> Me(CancellationToken cancellationToken) => Handle(await authService.GetMeAsync(UserId, cancellationToken));

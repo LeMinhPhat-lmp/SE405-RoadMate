@@ -6,9 +6,12 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using RoadMate.Application;
+using RoadMate.Application.Abstractions.Caching;
+using RoadMate.Application.Abstractions.Identity;
 using RoadMate.Application.Abstractions.Messaging;
 using RoadMate.Application.Abstractions.Persistence;
 using RoadMate.Application.Abstractions.Storage;
+using RoadMate.Application.Accounts;
 using RoadMate.Application.Alerts;
 using RoadMate.Application.Alerts.DTOs.Requests;
 using RoadMate.Application.Alerts.DTOs.Responses;
@@ -66,6 +69,8 @@ public sealed partial class World
   public readonly RecordingChannel Sms = new(DeliveryChannel.Sms), PushCh = new(DeliveryChannel.Push);
   public readonly RecordingPush Push = new();
   public readonly RecordingGroupChatBroadcaster ChatBroadcaster = new();
+  public readonly RecordingAdminClaimsSync AdminClaimsSync = new();
+  public readonly InMemoryAppCache Cache = new();
   public int SaveCount;
   public bool ThrowUniqueOnNextSave;
   public Action? OnBeforeSave;
@@ -73,7 +78,7 @@ public sealed partial class World
   public ServiceProvider Provider { get; }
   public IServiceScope Scope { get; }
 
-  public World(Action<AlertOptions>? alertOptions = null, Action<DebugOptions>? debug = null)
+  public World(Action<AlertOptions>? alertOptions = null, Action<DebugOptions>? debug = null, Action<AdminBootstrapOptions>? adminBootstrap = null)
   {
     var s = new ServiceCollection();
     s.AddLogging();
@@ -82,6 +87,9 @@ public sealed partial class World
     s.AddSingleton(this);
     s.AddSingleton(Options.Create(new AlertOptions { MaxRepeats = 3 }.Apply(alertOptions)));
     s.AddSingleton(Options.Create(new DebugOptions { EnableSimulator = true }.Apply(debug)));
+    s.AddSingleton(Options.Create(new AdminBootstrapOptions().Apply(adminBootstrap)));
+    s.AddSingleton<IAdminClaimsSync>(AdminClaimsSync);
+    s.AddSingleton<IAppCache>(Cache);
     s.AddSingleton(Options.Create(new TrackingOptions { BaseUrl = "https://roadmate.test/track", AckUrl = "https://roadmate.test/ack", ExpireAfterFinishMinutes = 120 }));
     s.AddSingleton(Options.Create(new SafetyOptions()));
     s.AddSingleton(Options.Create(new GroupOptions()));

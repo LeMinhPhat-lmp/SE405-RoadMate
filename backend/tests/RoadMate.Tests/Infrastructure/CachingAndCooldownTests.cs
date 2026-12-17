@@ -301,7 +301,8 @@ public class CachingAndCooldownTests
     var cache = new MemoryAppCache(memoryCache);
     var userId = Guid.NewGuid();
     var userRepo = Substitute.For<IUserRepository>();
-    userRepo.GetIdByFirebaseUidAsync("fb-uid-1", Arg.Any<CancellationToken>()).Returns(userId);
+    userRepo.GetAuthContextByFirebaseUidAsync("fb-uid-1", Arg.Any<CancellationToken>())
+      .Returns(new UserAuthContext(userId, RoadMate.Domain.Users.UserRole.Admin, false, null));
 
     var transformation = new UserContextClaimsTransformation(
       userRepo, cache, Options.Create(new CacheOptions { UserContextTtlMinutes = 15 }));
@@ -314,7 +315,10 @@ public class CachingAndCooldownTests
 
     Assert.Equal(userId.ToString(), p1.FindFirstValue(UserClaims.InternalId));
     Assert.Equal(userId.ToString(), p2.FindFirstValue(UserClaims.InternalId));
-    await userRepo.Received(1).GetIdByFirebaseUidAsync("fb-uid-1", Arg.Any<CancellationToken>());
+    Assert.Equal("admin", p1.FindFirstValue(UserClaims.Role));
+    Assert.True(p1.IsInRole("admin"));
+    Assert.Equal("false", p1.FindFirstValue(UserClaims.IsBanned));
+    await userRepo.Received(1).GetAuthContextByFirebaseUidAsync("fb-uid-1", Arg.Any<CancellationToken>());
   }
 
   // ---- DI Wiring & Validation ----

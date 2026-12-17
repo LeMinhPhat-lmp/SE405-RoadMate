@@ -2,7 +2,9 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
 using RoadMate.Application.Abstractions.Caching;
+using RoadMate.Application.Abstractions.Identity;
 using RoadMate.Application.Abstractions.Persistence;
+using RoadMate.Domain.Common;
 
 namespace RoadMate.Api.Auth;
 
@@ -17,28 +19,32 @@ public class UserContextClaimsTransformation(
     var firebaseUid = principal.FindFirstValue(UserClaims.FirebaseUid) ?? principal.FindFirstValue("sub");
     if (string.IsNullOrEmpty(firebaseUid)) return principal;
 
-    var cacheKey = $"rm:uid:{firebaseUid}";
-    var lookup = await cache.TryGetAsync<Guid>(cacheKey);
-    Guid userId;
-    if (lookup.Found && lookup.Value != Guid.Empty)
+    var cacheKey = UserContextCacheKeys.AuthContext(firebaseUid);
+    var lookup = await cache.TryGetAsync<UserAuthContext>(cacheKey);
+    UserAuthContext userContext;
+    if (lookup.Found && lookup.Value is not null && lookup.Value.Id != Guid.Empty)
     {
-      userId = lookup.Value;
+      userContext = lookup.Value;
     }
     else
     {
-      var resolvedUserId = await userRepository.GetIdByFirebaseUidAsync(firebaseUid);
-      if (resolvedUserId is null) return principal;               // chưa sync: không cache kết quả rỗng
-      userId = resolvedUserId.Value;
+      var resolved = await userRepository.GetAuthContextByFirebaseUidAsync(firebaseUid);
+      if (resolved is null) return principal;               // chưa sync: không cache kết quả rỗng
+      userContext = resolved;
 
       var ttlMinutes = cacheOptions.Value.UserContextTtlMinutes;
       if (ttlMinutes > 0)
       {
-        await cache.SetAsync(cacheKey, userId, TimeSpan.FromMinutes(ttlMinutes));
+        await cache.SetAsync(cacheKey, userContext, TimeSpan.FromMinutes(ttlMinutes));
       }
     }
 
+    var roleWire = EnumWire.ToWire(userContext.Role);
     var claimsIdentity = new ClaimsIdentity();
-    claimsIdentity.AddClaim(new Claim(UserClaims.InternalId, userId.ToString()));
+    claimsIdentity.AddClaim(new Claim(UserClaims.InternalId, userContext.Id.ToString()));
+    claimsIdentity.AddClaim(new Claim(UserClaims.Role, roleWire));
+    claimsIdentity.AddClaim(new Claim(ClaimTypes.Role, roleWire));
+    claimsIdentity.AddClaim(new Claim(UserClaims.IsBanned, userContext.IsBanned ? "true" : "false"));
     principal.AddIdentity(claimsIdentity);
     return principal;
   }

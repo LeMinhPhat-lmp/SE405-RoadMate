@@ -26,6 +26,8 @@ public class DevAuthHandler(IOptionsMonitor<AuthenticationSchemeOptions> authent
     };
     var phoneNumber = Request.Headers["X-Dev-Phone"].FirstOrDefault();
     if (!string.IsNullOrWhiteSpace(phoneNumber)) claims.Add(new Claim("phone_number", phoneNumber));
+    var devRole = Request.Headers["X-Dev-Role"].FirstOrDefault();
+    if (!string.IsNullOrWhiteSpace(devRole)) claims.Add(new Claim("role", devRole.Trim()));
     var authenticationTicket = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(claims, Scheme)), Scheme);
     return Task.FromResult(AuthenticateResult.Success(authenticationTicket));
   }
