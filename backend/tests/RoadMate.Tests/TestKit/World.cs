@@ -260,6 +260,12 @@ public sealed partial class World
     public Task<User?> GetWithContactsAsync(Guid id, CancellationToken ct = default) => GetByIdAsync(id, true, ct);
     public Task<User?> GetByFirebaseUidAsync(string uid, CancellationToken ct = default) => Task.FromResult(Active.FirstOrDefault(u => u.FirebaseUid == uid));
     public Task<Guid?> GetIdByFirebaseUidAsync(string uid, CancellationToken ct = default) => Task.FromResult(Active.FirstOrDefault(u => u.FirebaseUid == uid)?.Id);
+    public Task<UserAuthContext?> GetAuthContextByFirebaseUidAsync(string uid, CancellationToken ct = default)
+    {
+      var user = Active.FirstOrDefault(u => u.FirebaseUid == uid);
+      return Task.FromResult(user is null ? null : new UserAuthContext(user.Id, user.Role, user.IsBanned, user.BanReason));
+    }
+    public Task<int> CountActiveAdminsAsync(CancellationToken ct = default) => Task.FromResult(Active.Count(u => u.Role == UserRole.Admin && !u.IsBanned));
     public Task<Guid?> FindIdByVerifiedPhoneAsync(string phone, CancellationToken ct = default) => Task.FromResult(Active.FirstOrDefault(u => u.Phone == phone)?.Id);
     public Task<IReadOnlyDictionary<Guid, string>> GetFcmTokensAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
       Task.FromResult<IReadOnlyDictionary<Guid, string>>(Active.Where(u => ids.Contains(u.Id) && !string.IsNullOrEmpty(u.FcmToken)).ToDictionary(u => u.Id, u => u.FcmToken!));

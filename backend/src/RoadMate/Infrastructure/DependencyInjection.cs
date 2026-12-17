@@ -58,6 +58,9 @@ public static class DependencyInjection
     services.AddScoped<IPublicTrackingReadModel, PublicTrackingReadModel>();
     services.AddScoped<IFollowReadModel, NoOpFollowReadModel>();
     services.AddScoped<ITripFeedReadModel, TripFeedReadModel>();
+    services.AddScoped<IAdminAuditLogRepository, AdminAuditLogRepository>();
+    services.AddScoped<IAdminModerationRepository, AdminModerationRepository>();
+    services.AddScoped<IAdminReadModel, AdminReadModel>();
 
     services.AddSingleton<IIsolatedExecutor, ScopedExecutor>();
     services.AddSingleton<IDistributedLock, PostgresAdvisoryLock>();

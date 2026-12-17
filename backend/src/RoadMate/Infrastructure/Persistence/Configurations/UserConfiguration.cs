@@ -24,9 +24,14 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
     entityBuilder.Property(user => user.Language).HasMaxLength(16).IsRequired();
     entityBuilder.Property(user => user.Theme).HasMaxLength(32).IsRequired();
     entityBuilder.Property(user => user.FcmToken).HasMaxLength(512);
+    entityBuilder.Property(user => user.Role).HasDefaultValue(UserRole.User).IsRequired();
+    entityBuilder.Property(user => user.IsBanned).HasDefaultValue(false).IsRequired();
+    entityBuilder.Property(user => user.BanReason).HasMaxLength(500);
     entityBuilder.HasIndex(user => user.FirebaseUid).IsUnique().HasFilter(SqlFilters.NotDeleted);
     entityBuilder.HasIndex(user => user.Email).IsUnique().HasFilter(SqlFilters.NotDeleted);
     entityBuilder.HasIndex(user => user.Phone);
+    entityBuilder.HasIndex(user => new { user.Role, user.CreatedAt, user.Id });
+    entityBuilder.HasIndex(user => user.IsBanned);
     entityBuilder.HasMany(user => user.Contacts).WithOne().HasForeignKey(emergencyContact => emergencyContact.UserId);
     entityBuilder.Navigation(user => user.Contacts).UsePropertyAccessMode(PropertyAccessMode.Field);
   }
