@@ -1,4 +1,5 @@
 using RoadMate.Domain.Abstractions;
+using RoadMate.Domain.Admin;
 using RoadMate.Domain.Common;
 using RoadMate.Domain.ValueObjects;
 
@@ -31,6 +32,13 @@ public sealed class User : FullAuditedEntity, IAggregateRoot
   public string Language { get; private set; } = "vi";
   public string Theme { get; private set; } = "system";
   public string? FcmToken { get; private set; }
+  public UserRole Role { get; private set; } = UserRole.User;
+  public bool IsBanned { get; private set; }
+  public DateTimeOffset? BannedAt { get; private set; }
+  public string? BanReason { get; private set; }
+  public Guid? BannedBy { get; private set; }
+
+  public bool IsAdmin => Role == UserRole.Admin;
 
   public IReadOnlyCollection<EmergencyContact> Contacts => _contacts.AsReadOnly();
   public int ActiveContactCount => _contacts.Count(contact => !contact.IsDeleted);
@@ -124,5 +132,41 @@ public sealed class User : FullAuditedEntity, IAggregateRoot
     emergencyContact.SoftDelete(actorUserId, deletedAt);
     Touch(deletedAt);
     return emergencyContact;
+  }
+
+  public bool SetRole(UserRole targetRole, DateTimeOffset updatedAt)
+  {
+    if (Role == targetRole) return false;
+    Role = targetRole;
+    Touch(updatedAt);
+    return true;
+  }
+
+  public Result Ban(Guid actorUserId, string? reason, DateTimeOffset bannedAt)
+  {
+    if (IsBanned) return AdminErrors.UserAlreadyBanned;
+    var trimmedReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+    if (trimmedReason is { Length: > AdminErrors.MaxBanReasonLength })
+    {
+      return AdminErrors.BanReasonTooLong;
+    }
+
+    IsBanned = true;
+    BannedAt = bannedAt;
+    BanReason = trimmedReason;
+    BannedBy = actorUserId;
+    Touch(bannedAt);
+    return Result.Success();
+  }
+
+  public Result Unban(DateTimeOffset unbannedAt)
+  {
+    if (!IsBanned) return AdminErrors.UserNotBanned;
+    IsBanned = false;
+    BannedAt = null;
+    BanReason = null;
+    BannedBy = null;
+    Touch(unbannedAt);
+    return Result.Success();
   }
 }

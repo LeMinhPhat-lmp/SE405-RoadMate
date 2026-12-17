@@ -6,5 +6,6 @@ public enum AlertResolver
 {
   [WireValue("user")] User,
   [WireValue("contact")] Contact,
-  [WireValue("system")] System
+  [WireValue("system")] System,
+  [WireValue("admin")] Admin
 }
