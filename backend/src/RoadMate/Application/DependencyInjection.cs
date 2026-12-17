@@ -3,6 +3,8 @@ using Microsoft.Extensions.Options;
 using RoadMate.Application.Abstractions.Messaging;
 using RoadMate.Application.Accounts.Implements;
 using RoadMate.Application.Accounts.Interfaces;
+using RoadMate.Application.Admin.Implements;
+using RoadMate.Application.Admin.Interfaces;
 using RoadMate.Application.Alerts;
 using RoadMate.Application.Alerts.Implements;
 using RoadMate.Application.Alerts.Interfaces;
@@ -51,6 +53,11 @@ public static class DependencyInjection
     // Services (scoped: one DbContext per request)
     services.AddScoped<IAuthService, AuthService>();
     services.AddScoped<IUserProfileService, UserProfileService>();
+    services.AddScoped<IAdminDashboardService, AdminDashboardService>();
+    services.AddScoped<IAdminUserService, AdminUserService>();
+    services.AddScoped<IAdminModerationService, AdminModerationService>();
+    services.AddScoped<IAdminAlertService, AdminAlertService>();
+    services.AddScoped<IAdminAuditLogService, AdminAuditLogService>();
     services.AddScoped<IChatbotSessionService, ChatbotSessionService>();
     services.AddScoped<IChatbotContextBuilder, ChatbotContextBuilder>();
     services.AddScoped<IChatbotService, ChatbotService>();
