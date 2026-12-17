@@ -123,6 +123,7 @@ public sealed partial class World
     s.AddScoped<IMemoryRepository>(_ => new FakeMemories(this));
     RegisterInventoryFakes(s);
     RegisterProfileAndChatbotFakes(s);
+    RegisterAdminFakes(s);
     s.AddSingleton<IGeocodingService, NoGeocoder>();
     s.AddSingleton<IIsolatedExecutor, ScopedExecutor>();
     s.AddSingleton<IDistributedLock, FakeDistributedLock>();

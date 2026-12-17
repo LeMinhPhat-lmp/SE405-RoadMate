@@ -9,6 +9,7 @@ using RoadMate.Application.Abstractions.Persistence;
 using RoadMate.Application.Common;
 using RoadMate.Application.Groups.Interfaces;
 using RoadMate.Domain.Abstractions;
+using RoadMate.Domain.Admin;
 using RoadMate.Domain.Alerts;
 using RoadMate.Domain.Chatbot;
 using RoadMate.Domain.Groups;
@@ -83,6 +84,9 @@ public class RepositoryArchitectureTests
 
     Assert.True(typeof(IGenericRepository<ChatbotMessage>).IsAssignableFrom(typeof(IChatbotMessageRepository)));
     Assert.DoesNotContain(typeof(IChatbotMessageRepository).GetInterfaces(), i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ISoftDeleteRepository<>));
+
+    Assert.True(typeof(IGenericRepository<AdminAuditLog>).IsAssignableFrom(typeof(IAdminAuditLogRepository)));
+    Assert.DoesNotContain(typeof(IAdminAuditLogRepository).GetInterfaces(), i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ISoftDeleteRepository<>));
   }
 
   [Fact]
@@ -140,6 +144,7 @@ public class RepositoryArchitectureTests
     Assert.Empty(model.FindEntityType(typeof(Alert))!.GetDeclaredQueryFilters());
     Assert.Empty(model.FindEntityType(typeof(GroupJoinRequest))!.GetDeclaredQueryFilters());
     Assert.Empty(model.FindEntityType(typeof(ChatbotMessage))!.GetDeclaredQueryFilters());
+    Assert.Empty(model.FindEntityType(typeof(AdminAuditLog))!.GetDeclaredQueryFilters());
 
     static bool HasIndex(Microsoft.EntityFrameworkCore.Metadata.IEntityType et, params string[] cols) =>
       et.GetIndexes().Any(ix => ix.Properties.Select(p => p.Name).SequenceEqual(cols));
@@ -156,6 +161,9 @@ public class RepositoryArchitectureTests
     Assert.True(HasIndex(model.FindEntityType(typeof(GroupJoinRequest))!, nameof(GroupJoinRequest.ApplicantId), nameof(GroupJoinRequest.CreatedAt), nameof(GroupJoinRequest.Id)));
     Assert.True(HasIndex(model.FindEntityType(typeof(ChatbotSession))!, nameof(ChatbotSession.UserId), nameof(ChatbotSession.LastMessageAt), nameof(ChatbotSession.Id)));
     Assert.True(HasIndex(model.FindEntityType(typeof(ChatbotMessage))!, nameof(ChatbotMessage.SessionId), nameof(ChatbotMessage.SentAt), nameof(ChatbotMessage.Id)));
+    Assert.True(HasIndex(model.FindEntityType(typeof(User))!, nameof(User.Role), nameof(User.CreatedAt), nameof(User.Id)));
+    Assert.True(HasIndex(model.FindEntityType(typeof(AdminAuditLog))!, nameof(AdminAuditLog.CreatedAt), nameof(AdminAuditLog.Id)));
+    Assert.True(HasIndex(model.FindEntityType(typeof(AdminAuditLog))!, nameof(AdminAuditLog.ActorUserId), nameof(AdminAuditLog.CreatedAt), nameof(AdminAuditLog.Id)));
 
     // Client-generated Guid PKs must use ValueGenerated.Never so child entities added to tracked aggregates are tracked as Added (not Modified)
     foreach (var et in model.GetEntityTypes().Where(t => typeof(Entity).IsAssignableFrom(t.ClrType)))
