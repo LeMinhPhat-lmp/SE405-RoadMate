@@ -12,10 +12,13 @@ Standalone **React Admin + TypeScript + Vite** administration portal for RoadMat
 
 ## Quick Start
 
-1. Start the RoadMate backend (Development mode has `Auth:UseDevAuth=true` and bootstraps `dev-admin` / `admin@dev.local` as Admin):
+1. Start the RoadMate backend (Development mode has `Auth:UseDevAuth=true` and automatically seeds `dev-admin` / `admin@dev.local` as Admin on startup):
    ```bash
-   cd backend/src/RoadMate
-   dotnet run
+   # Via Docker Compose (listens on http://localhost:8080):
+   cd backend && docker compose up --build
+
+   # Or directly via .NET CLI (listens on http://localhost:5027):
+   cd backend/src/RoadMate && dotnet run
    ```
 2. Configure environment variables:
    ```bash

@@ -7,6 +7,10 @@ public sealed class AdminBootstrapOptions
   public string[] BootstrapEmails { get; set; } = [];
   public string[] BootstrapFirebaseUids { get; set; } = [];
   public bool SyncFirebaseCustomClaims { get; set; } = true;
+  public bool SeedDevAdmin { get; set; }
+  public string DevAdminUid { get; set; } = "dev-admin";
+  public string DevAdminEmail { get; set; } = "admin@dev.local";
+  public string DevAdminName { get; set; } = "RoadMate Dev Admin";
 
   public bool IsBootstrapAdmin(string firebaseUid, string? email)
   {

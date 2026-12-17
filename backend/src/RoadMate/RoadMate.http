@@ -1,6 +1,8 @@
 @host = http://localhost:5027
 @uid = user1
+@adminUid = dev-admin
 # Dev auth: header X-Dev-Uid thay cho Firebase token (chỉ Development)
+# Tài khoản dev-admin (admin@dev.local) được seed sẵn khi khởi động ở Development + Auth:UseDevAuth=true
 
 ### Đồng bộ tài khoản (gọi đầu tiên)
 POST {{host}}/api/v1/auth/sync
@@ -104,4 +106,26 @@ X-Dev-Uid: {{uid}}
 ### Lịch sử tin nhắn trong phiên trò chuyện AI
 GET {{host}}/api/v1/chatbot/sessions/{sessionId}/messages?limit=50
 X-Dev-Uid: {{uid}}
+
+### ===== Admin (Dev Auth: X-Dev-Uid: dev-admin) =====
+
+### Kiểm tra thông tin tài khoản Admin đang dùng
+GET {{host}}/api/v1/me
+X-Dev-Uid: {{adminUid}}
+
+### Tổng quan dashboard quản trị
+GET {{host}}/api/v1/admin/dashboard
+X-Dev-Uid: {{adminUid}}
+
+### Danh sách người dùng (có tìm kiếm/lọc)
+GET {{host}}/api/v1/admin/users?page=1&perPage=25
+X-Dev-Uid: {{adminUid}}
+
+### Danh sách cảnh báo an toàn đang mở
+GET {{host}}/api/v1/admin/alerts?openOnly=true
+X-Dev-Uid: {{adminUid}}
+
+### Nhật ký quản trị
+GET {{host}}/api/v1/admin/audit-logs?page=1&perPage=25
+X-Dev-Uid: {{adminUid}}
 
