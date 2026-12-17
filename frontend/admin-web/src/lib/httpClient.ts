@@ -1,4 +1,4 @@
-import { HttpError } from 'react-admin';
+import { HttpError } from 'ra-core';
 import type { AdminSession } from '../types/admin';
 import { getFreshFirebaseToken } from './firebase';
 
