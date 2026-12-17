@@ -1,12 +1,13 @@
 import { Admin, Resource } from 'react-admin';
-import PeopleIcon from '@mui/icons-material/People';
-import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import RouteIcon from '@mui/icons-material/Route';
-import GroupsIcon from '@mui/icons-material/Groups';
-import CommentIcon from '@mui/icons-material/Comment';
-import HistoryIcon from '@mui/icons-material/History';
+import PeopleRoundedIcon from '@mui/icons-material/PeopleRounded';
+import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
+import RouteRoundedIcon from '@mui/icons-material/RouteRounded';
+import GroupsRoundedIcon from '@mui/icons-material/GroupsRounded';
+import CommentRoundedIcon from '@mui/icons-material/CommentRounded';
+import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded';
 import { authProvider } from './providers/authProvider';
 import { dataProvider } from './providers/dataProvider';
+import { viI18nProvider } from './i18n/viI18nProvider';
 import { AdminLayout } from './components/AdminLayout';
 import { LoginPage } from './components/LoginPage';
 import { Dashboard } from './pages/Dashboard';
@@ -24,6 +25,7 @@ export function App() {
       title="RoadMate Admin"
       dataProvider={dataProvider}
       authProvider={authProvider}
+      i18nProvider={viI18nProvider}
       dashboard={Dashboard}
       layout={AdminLayout}
       loginPage={LoginPage}
@@ -31,12 +33,12 @@ export function App() {
       darkTheme={roadmateDarkTheme}
       requireAuth
     >
-      <Resource name="users" list={UserList} show={UserShow} icon={PeopleIcon} options={{ label: 'Người dùng' }} />
-      <Resource name="alerts" list={AlertList} show={AlertShow} icon={WarningAmberIcon} options={{ label: 'Cảnh báo SOS' }} />
-      <Resource name="trips" list={TripList} show={TripShow} icon={RouteIcon} options={{ label: 'Chuyến đi' }} />
-      <Resource name="groups" list={GroupList} show={GroupShow} icon={GroupsIcon} options={{ label: 'Nhóm đi phượt' }} />
-      <Resource name="comments" list={CommentList} icon={CommentIcon} options={{ label: 'Bình luận' }} />
-      <Resource name="audit-logs" list={AuditLogList} show={AuditLogShow} icon={HistoryIcon} options={{ label: 'Nhật ký quản trị' }} />
+      <Resource name="users" list={UserList} show={UserShow} icon={PeopleRoundedIcon} options={{ label: 'Người dùng' }} />
+      <Resource name="alerts" list={AlertList} show={AlertShow} icon={WarningAmberRoundedIcon} options={{ label: 'Cảnh báo SOS' }} />
+      <Resource name="trips" list={TripList} show={TripShow} icon={RouteRoundedIcon} options={{ label: 'Chuyến đi' }} />
+      <Resource name="groups" list={GroupList} show={GroupShow} icon={GroupsRoundedIcon} options={{ label: 'Nhóm đi phượt' }} />
+      <Resource name="comments" list={CommentList} icon={CommentRoundedIcon} options={{ label: 'Bình luận' }} />
+      <Resource name="audit-logs" list={AuditLogList} show={AuditLogShow} icon={HistoryRoundedIcon} options={{ label: 'Nhật ký quản trị' }} />
     </Admin>
   );
 }

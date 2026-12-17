@@ -2,59 +2,122 @@ import { useState } from 'react';
 import {
   BooleanInput,
   Datagrid,
-  DateField,
   FunctionField,
   List,
   SearchInput,
   SelectInput,
   Show,
-  SimpleShowLayout,
   TextField,
-  TopToolbar,
   useDataProvider,
   useNotify,
   useRecordContext,
   useRefresh,
 } from 'react-admin';
-import { Alert, Box, Button, Chip, Grid, Paper, Stack, Typography } from '@mui/material';
-import BlockIcon from '@mui/icons-material/Block';
-import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
-import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
-import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
+import {
+  Alert,
+  Avatar,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Chip,
+  CircularProgress,
+  Grid,
+  Stack,
+  Typography,
+  alpha,
+  useTheme,
+} from '@mui/material';
+import BlockRoundedIcon from '@mui/icons-material/BlockRounded';
+import CheckCircleOutlineRoundedIcon from '@mui/icons-material/CheckCircleOutlineRounded';
+import AdminPanelSettingsRoundedIcon from '@mui/icons-material/AdminPanelSettingsRounded';
+import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
+import BadgeRoundedIcon from '@mui/icons-material/BadgeRounded';
+import DirectionsBikeRoundedIcon from '@mui/icons-material/DirectionsBikeRounded';
+import RouteRoundedIcon from '@mui/icons-material/RouteRounded';
+import GroupsRoundedIcon from '@mui/icons-material/GroupsRounded';
+import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
+import CommentRoundedIcon from '@mui/icons-material/CommentRounded';
+import PeopleRoundedIcon from '@mui/icons-material/PeopleRounded';
 import type { RoadMateAdminDataProvider } from '../providers/dataProvider';
 import type { AdminUserDetail, AdminUserSummary } from '../types/admin';
 import { ReasonActionDialog } from '../components/ReasonActionDialog';
+import { emitGlobalRefresh } from '../lib/refreshBus';
+import {
+  CopyableValue,
+  DetailPageHeader,
+  InfoRow,
+  InfoSectionCard,
+  ListEmptyState,
+  ListToolbarActions,
+  RelativeTimeText,
+  UserIdentityCell,
+  formatDateTime,
+  getNameInitials,
+} from '../components/UiPrimitives';
 
 const userFilters = [
-  <SearchInput key="q" source="q" alwaysOn placeholder="Tìm tên, email, SĐT, UID..." />,
+  <SearchInput
+    key="q"
+    source="q"
+    alwaysOn
+    placeholder="Tìm tên, email, SĐT, UID..."
+    sx={{ minWidth: { xs: '100%', sm: 260 } }}
+  />,
   <SelectInput
     key="role"
     source="role"
     label="Vai trò"
+    alwaysOn
+    emptyText="Tất cả"
     choices={[
       { id: 'admin', name: 'Admin' },
       { id: 'user', name: 'User' },
     ]}
+    sx={{ minWidth: 135 }}
   />,
   <SelectInput
     key="isBanned"
     source="isBanned"
-    label="Trạng thái khóa"
+    label="Trạng thái"
+    alwaysOn
+    emptyText="Tất cả"
     choices={[
-      { id: 'true', name: 'Đang bị khóa' },
       { id: 'false', name: 'Hoạt động' },
+      { id: 'true', name: 'Đang bị khóa' },
     ]}
+    sx={{ minWidth: 150 }}
   />,
   <BooleanInput key="includeDeleted" source="includeDeleted" label="Bao gồm đã xóa" />,
 ];
 
 export function UserList() {
+  const emptyState = (
+    <ListEmptyState
+      title="Chưa có người dùng"
+      subtitle="Không có tài khoản nào phù hợp với từ khóa hoặc bộ lọc hiện tại."
+      icon={<PeopleRoundedIcon />}
+    />
+  );
+
   return (
-    <List filters={userFilters} sort={{ field: 'createdAt', order: 'DESC' }} perPage={25}>
-      <Datagrid rowClick="show" bulkActionButtons={false}>
-        <TextField source="name" label="Họ tên" />
-        <TextField source="email" label="Email" emptyText="—" />
-        <TextField source="phone" label="SĐT" emptyText="—" />
+    <List
+      title="Người dùng"
+      filters={userFilters}
+      actions={<ListToolbarActions hasOptionalFilters />}
+      empty={emptyState}
+      sort={{ field: 'createdAt', order: 'DESC' }}
+      perPage={25}
+    >
+      <Datagrid rowClick="show" bulkActionButtons={false} empty={emptyState}>
+        <FunctionField<AdminUserSummary>
+          label="Người dùng"
+          sortBy="name"
+          render={(record) => (
+            <UserIdentityCell name={record.name} subtitle={record.email || record.firebaseUid} />
+          )}
+        />
+        <TextField source="phone" label="Số điện thoại" emptyText="—" />
         <FunctionField<AdminUserSummary>
           label="Vai trò"
           sortBy="role"
@@ -80,177 +143,292 @@ export function UserList() {
             )
           }
         />
-        <DateField source="createdAt" label="Ngày tạo" showTime />
+        <FunctionField<AdminUserSummary>
+          label="Ngày tạo"
+          sortBy="createdAt"
+          render={(record) => <RelativeTimeText value={record.createdAt} />}
+        />
       </Datagrid>
     </List>
   );
 }
 
-function UserShowActions() {
+function UserShowContent() {
+  const theme = useTheme();
   const record = useRecordContext<AdminUserDetail>();
   const dataProvider = useDataProvider<RoadMateAdminDataProvider>();
   const notify = useNotify();
   const refresh = useRefresh();
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<'role' | 'ban' | 'unban' | null>(null);
   const [banDialogOpen, setBanDialogOpen] = useState(false);
 
   if (!record) return null;
 
+  const busy = busyAction !== null;
+
   const handleToggleRole = async () => {
     const nextRole = record.role === 'admin' ? 'user' : 'admin';
-    setBusy(true);
+    setBusyAction('role');
     try {
       await dataProvider.updateUserRole(record.id, nextRole);
       notify(nextRole === 'admin' ? 'Đã nâng quyền quản trị viên.' : 'Đã hạ quyền về người dùng.', {
         type: 'success',
       });
       refresh();
+      emitGlobalRefresh();
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Đổi vai trò thất bại.', { type: 'error' });
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const handleBan = async (reason: string) => {
-    setBusy(true);
+    setBusyAction('ban');
     try {
       await dataProvider.banUser(record.id, reason);
       notify('Đã khóa tài khoản người dùng.', { type: 'success' });
       setBanDialogOpen(false);
       refresh();
+      emitGlobalRefresh();
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Khóa tài khoản thất bại.', { type: 'error' });
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const handleUnban = async () => {
-    setBusy(true);
+    setBusyAction('unban');
     try {
       await dataProvider.unbanUser(record.id);
       notify('Đã mở khóa tài khoản.', { type: 'success' });
       refresh();
+      emitGlobalRefresh();
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Mở khóa tài khoản thất bại.', { type: 'error' });
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
+  const stats = [
+    { label: 'Chuyến đi', value: record.tripCount, color: '#2563EB', icon: <RouteRoundedIcon fontSize="small" /> },
+    { label: 'Nhóm tham gia', value: record.groupCount, color: '#059669', icon: <GroupsRoundedIcon fontSize="small" /> },
+    { label: 'Cảnh báo SOS', value: record.alertCount, color: '#DC2626', icon: <WarningAmberRoundedIcon fontSize="small" /> },
+    { label: 'Bình luận', value: record.commentCount, color: theme.palette.primary.main, icon: <CommentRoundedIcon fontSize="small" /> },
+  ];
+
   return (
-    <TopToolbar>
-      <Button
-        variant="outlined"
-        size="small"
-        startIcon={record.role === 'admin' ? <PersonOutlineIcon /> : <AdminPanelSettingsIcon />}
-        onClick={() => void handleToggleRole()}
-        disabled={busy}
-      >
-        {record.role === 'admin' ? 'Hạ về User' : 'Cấp quyền Admin'}
-      </Button>
-      {record.isBanned ? (
-        <Button
-          variant="contained"
-          color="success"
-          size="small"
-          startIcon={<CheckCircleOutlineIcon />}
-          onClick={() => void handleUnban()}
-          disabled={busy}
-        >
-          Mở khóa
-        </Button>
-      ) : (
-        <Button
-          variant="contained"
-          color="error"
-          size="small"
-          startIcon={<BlockIcon />}
-          onClick={() => setBanDialogOpen(true)}
-          disabled={busy || record.role === 'admin'}
-        >
-          Khóa tài khoản
-        </Button>
+    <Box>
+      <DetailPageHeader
+        backTo="/users"
+        backLabel="Danh sách người dùng"
+        icon={
+          <Avatar
+            src={record.avatarUrl ?? undefined}
+            sx={{
+              width: 56,
+              height: 56,
+              fontSize: 20,
+              fontWeight: 700,
+              bgcolor: 'primary.main',
+              color: 'common.white',
+            }}
+          >
+            {getNameInitials(record.name)}
+          </Avatar>
+        }
+        title={record.name}
+        subtitle={
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+            <Typography variant="body2" color="text.secondary">
+              {record.email || 'Chưa cập nhật email'}
+            </Typography>
+            {record.phone && (
+              <>
+                <Typography variant="body2" color="text.disabled">
+                  •
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  {record.phone}
+                </Typography>
+              </>
+            )}
+          </Stack>
+        }
+        badges={
+          <>
+            <Chip
+              size="small"
+              label={record.role === 'admin' ? 'ADMIN' : 'USER'}
+              color={record.role === 'admin' ? 'primary' : 'default'}
+              variant={record.role === 'admin' ? 'filled' : 'outlined'}
+            />
+            {record.isDeleted ? (
+              <Chip size="small" label="Đã xóa" />
+            ) : record.isBanned ? (
+              <Chip size="small" label="Đang bị khóa" color="error" />
+            ) : (
+              <Chip size="small" label="Đang hoạt động" color="success" variant="outlined" />
+            )}
+          </>
+        }
+        actions={
+          <>
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={
+                busyAction === 'role' ? (
+                  <CircularProgress size={15} color="inherit" />
+                ) : record.role === 'admin' ? (
+                  <PersonOutlineRoundedIcon fontSize="small" />
+                ) : (
+                  <AdminPanelSettingsRoundedIcon fontSize="small" />
+                )
+              }
+              onClick={() => void handleToggleRole()}
+              disabled={busy}
+            >
+              {record.role === 'admin' ? 'Hạ về User' : 'Cấp quyền Admin'}
+            </Button>
+            {record.isBanned ? (
+              <Button
+                variant="contained"
+                color="success"
+                size="small"
+                startIcon={
+                  busyAction === 'unban' ? (
+                    <CircularProgress size={15} color="inherit" />
+                  ) : (
+                    <CheckCircleOutlineRoundedIcon fontSize="small" />
+                  )
+                }
+                onClick={() => void handleUnban()}
+                disabled={busy}
+              >
+                Mở khóa tài khoản
+              </Button>
+            ) : (
+              <Button
+                variant="contained"
+                color="error"
+                size="small"
+                startIcon={<BlockRoundedIcon fontSize="small" />}
+                onClick={() => setBanDialogOpen(true)}
+                disabled={busy || record.role === 'admin'}
+              >
+                Khóa tài khoản
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      {record.isBanned && (
+        <Alert severity="error" variant="outlined" sx={{ mb: 2.5 }}>
+          Tài khoản đang bị khóa từ <strong>{formatDateTime(record.bannedAt)}</strong>.
+          {record.banReason ? ` Lý do: ${record.banReason}` : ''}
+        </Alert>
       )}
+
+      <Grid container spacing={2} sx={{ mb: 2.5 }}>
+        {stats.map((item) => (
+          <Grid item xs={6} sm={3} key={item.label}>
+            <Card>
+              <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center">
+                  <Box>
+                    <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                      {item.label}
+                    </Typography>
+                    <Typography variant="h5" sx={{ fontWeight: 800, mt: 0.25, fontVariantNumeric: 'tabular-nums' }}>
+                      {item.value.toLocaleString('vi-VN')}
+                    </Typography>
+                  </Box>
+                  <Box
+                    sx={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: 2,
+                      bgcolor: alpha(item.color, 0.12),
+                      color: item.color,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {item.icon}
+                  </Box>
+                </Stack>
+              </CardContent>
+            </Card>
+          </Grid>
+        ))}
+      </Grid>
+
+      <Grid container spacing={2.5}>
+        <Grid item xs={12} md={6}>
+          <InfoSectionCard
+            title="Thông tin tài khoản"
+            subtitle="Định danh hệ thống và mốc thời gian"
+            icon={<BadgeRoundedIcon fontSize="small" />}
+          >
+            <InfoRow label="ID nội bộ" value={<CopyableValue value={record.id} />} />
+            <InfoRow label="Firebase UID" value={<CopyableValue value={record.firebaseUid} />} />
+            <InfoRow label="Email" value={<CopyableValue value={record.email} mono={false} />} />
+            <InfoRow label="Số điện thoại" value={record.phone || '—'} />
+            <InfoRow label="Ngày tạo" value={formatDateTime(record.createdAt)} />
+            <InfoRow label="Cập nhật gần nhất" value={formatDateTime(record.updatedAt)} divider={false} />
+          </InfoSectionCard>
+        </Grid>
+
+        <Grid item xs={12} md={6}>
+          <InfoSectionCard
+            title="Phương tiện & Kiểm duyệt"
+            subtitle="Thông tin xe đăng ký và trạng thái bảo mật"
+            icon={<DirectionsBikeRoundedIcon fontSize="small" />}
+          >
+            <InfoRow label="Loại xe" value={record.vehicleType || 'Chưa cập nhật'} />
+            <InfoRow
+              label="Biển số xe"
+              value={record.plateNumber ? <CopyableValue value={record.plateNumber} /> : 'Chưa cập nhật'}
+            />
+            <InfoRow
+              label="Trạng thái khóa"
+              value={
+                record.isBanned ? (
+                  <Chip size="small" label="Đang bị khóa" color="error" />
+                ) : (
+                  <Chip size="small" label="Không bị khóa" color="success" variant="outlined" />
+                )
+              }
+            />
+            <InfoRow label="Thời điểm khóa" value={formatDateTime(record.bannedAt)} />
+            <InfoRow label="Người khóa" value={record.bannedBy || '—'} />
+            <InfoRow label="Lý do khóa" value={record.banReason || '—'} divider={false} />
+          </InfoSectionCard>
+        </Grid>
+      </Grid>
 
       <ReasonActionDialog
         open={banDialogOpen}
         title={`Khóa tài khoản ${record.name}`}
         description="Người dùng sẽ bị chặn truy cập toàn bộ API RoadMate cho đến khi quản trị viên mở khóa."
         confirmLabel="Xác nhận khóa"
-        loading={busy}
+        loading={busyAction === 'ban'}
         onClose={() => setBanDialogOpen(false)}
         onConfirm={handleBan}
       />
-    </TopToolbar>
-  );
-}
-
-function UserStatsHeader() {
-  const record = useRecordContext<AdminUserDetail>();
-  if (!record) return null;
-
-  const stats = [
-    { label: 'Chuyến đi', value: record.tripCount },
-    { label: 'Nhóm tham gia', value: record.groupCount },
-    { label: 'Cảnh báo', value: record.alertCount },
-    { label: 'Bình luận', value: record.commentCount },
-  ];
-
-  return (
-    <Box sx={{ mb: 2 }}>
-      {record.isBanned && (
-        <Alert severity="error" sx={{ mb: 2 }}>
-          Tài khoản đang bị khóa từ {record.bannedAt ? new Date(record.bannedAt).toLocaleString() : '—'}.
-          {record.banReason ? ` Lý do: ${record.banReason}` : ''}
-        </Alert>
-      )}
-      <Grid container spacing={2}>
-        {stats.map((item) => (
-          <Grid item xs={6} sm={3} key={item.label}>
-            <Paper variant="outlined" sx={{ p: 1.5, textAlign: 'center' }}>
-              <Typography variant="h5" sx={{ fontWeight: 700 }}>
-                {item.value}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {item.label}
-              </Typography>
-            </Paper>
-          </Grid>
-        ))}
-      </Grid>
     </Box>
   );
 }
 
 export function UserShow() {
   return (
-    <Show actions={<UserShowActions />}>
-      <SimpleShowLayout>
-        <UserStatsHeader />
-        <Stack direction="row" spacing={1}>
-          <FunctionField<AdminUserDetail>
-            label="Vai trò"
-            render={(r) => (
-              <Chip
-                size="small"
-                label={r.role.toUpperCase()}
-                color={r.role === 'admin' ? 'primary' : 'default'}
-              />
-            )}
-          />
-        </Stack>
-        <TextField source="id" label="ID nội bộ" />
-        <TextField source="firebaseUid" label="Firebase UID" />
-        <TextField source="name" label="Họ tên" />
-        <TextField source="email" label="Email" emptyText="—" />
-        <TextField source="phone" label="Số điện thoại" emptyText="—" />
-        <TextField source="vehicleType" label="Loại xe" emptyText="—" />
-        <TextField source="plateNumber" label="Biển số" emptyText="—" />
-        <DateField source="createdAt" label="Ngày tạo" showTime />
-        <DateField source="updatedAt" label="Cập nhật gần nhất" showTime emptyText="—" />
-      </SimpleShowLayout>
+    <Show title="Chi tiết người dùng" actions={false}>
+      <UserShowContent />
     </Show>
   );
 }
