@@ -84,7 +84,7 @@ public static class DependencyInjection
     services.AddSingleton<INotificationChannel, SmsChannel>();
     services.AddSingleton<INotificationChannel, PushChannel>();
 
-    // SMS provider: Sms:Provider=esms → real gateway, log → dev log only, anything else → fail fast.
+    // SMS provider: Sms:Provider=esms|textbee → real gateway, log → dev log only, anything else → fail fast.
     var isProductionRuntime = hostEnvironment is not null && !hostEnvironment.IsDevelopment() && !EF.IsDesignTime;
     var smsProvider = (configuration["Sms:Provider"] ?? "log").Trim().ToLowerInvariant();
     if (smsProvider == "esms")
@@ -96,13 +96,28 @@ public static class DependencyInjection
       }
       services.AddHttpClient<ISmsProvider, ESmsSender>(ConfigureSmsHttpClient).RemoveAllLoggers();
     }
+    else if (smsProvider == "textbee")
+    {
+      if (isProductionRuntime && string.IsNullOrWhiteSpace(configuration["Sms:TextBee:ApiKey"]))
+      {
+        throw new InvalidOperationException("Sms:Provider=textbee yêu cầu cấu hình Sms:TextBee:ApiKey ở môi trường production.");
+      }
+      var textBeeEndpoint = configuration["Sms:TextBee:Endpoint"] ?? "";
+      if (isProductionRuntime &&
+          textBeeEndpoint.Contains("{deviceId}", StringComparison.OrdinalIgnoreCase) &&
+          string.IsNullOrWhiteSpace(configuration["Sms:TextBee:DeviceId"]))
+      {
+        throw new InvalidOperationException("Sms:TextBee:Endpoint chứa {deviceId} nhưng chưa cấu hình Sms:TextBee:DeviceId ở môi trường production.");
+      }
+      services.AddHttpClient<ISmsProvider, TextBeeSmsSender>(ConfigureTextBeeHttpClient).RemoveAllLoggers();
+    }
     else if (smsProvider == "log")
     {
       services.AddSingleton<ISmsProvider, LogSmsSender>();
     }
     else
     {
-      throw new InvalidOperationException($"Sms:Provider '{smsProvider}' không hợp lệ. Giá trị được hỗ trợ: 'esms', 'log'.");
+      throw new InvalidOperationException($"Sms:Provider '{smsProvider}' không hợp lệ. Giá trị được hỗ trợ: 'esms', 'textbee', 'log'.");
     }
 
     // The URL carries api_key: no HTTP logging for these clients.
@@ -146,6 +161,12 @@ public static class DependencyInjection
   private static void ConfigureSmsHttpClient(IServiceProvider serviceProvider, HttpClient httpClient)
   {
     var timeoutSeconds = Math.Clamp(serviceProvider.GetRequiredService<IOptions<SmsOptions>>().Value.ESms.TimeoutSeconds, 2, 60);
+    httpClient.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
+  }
+
+  private static void ConfigureTextBeeHttpClient(IServiceProvider serviceProvider, HttpClient httpClient)
+  {
+    var timeoutSeconds = Math.Clamp(serviceProvider.GetRequiredService<IOptions<SmsOptions>>().Value.TextBee.TimeoutSeconds, 2, 60);
     httpClient.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
   }
 
