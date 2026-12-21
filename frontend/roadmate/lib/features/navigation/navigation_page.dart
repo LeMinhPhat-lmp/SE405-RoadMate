@@ -101,7 +101,7 @@ class _NavigationPageState extends State<NavigationPage> {
       final zoom = mapController.camera.zoom < 14
           ? 16.0
           : mapController.camera.zoom;
-      mapController.moveAndRotate(point, zoom, -(runtime.headingDegrees ?? 0));
+      mapController.moveAndRotate(point, zoom, -(runtime.guidance.heading ?? 0));
     }
     if (!runtime.isTracking && mounted && !finishing) {
       Navigator.of(context).maybePop();
@@ -227,7 +227,7 @@ class _NavigationPageState extends State<NavigationPage> {
     animation: runtime,
     builder: (context, _) {
       final tripId = runtime.activeTripId;
-      final step = runtime.nextStep;
+      final step = runtime.guidance.next;
       final trip = runtime.trip;
       final stops = <LatLng>[
         if (trip != null) ...[
@@ -243,7 +243,7 @@ class _NavigationPageState extends State<NavigationPage> {
           ),
         ],
       ];
-      final remaining = runtime.remainingMeters;
+      final remaining = runtime.guidance.remaining;
       final eta = runtime.eta;
       final planned = asDouble(trip?['distanceKm']);
       final progress = planned == null || planned <= 0 || remaining == null
@@ -273,9 +273,9 @@ class _NavigationPageState extends State<NavigationPage> {
                   ),
                   PolylineLayer(
                     polylines: [
-                      if (runtime.routePoints.length >= 2)
+                      if (runtime.guidance.points.length >= 2)
                         Polyline(
-                          points: runtime.routePoints,
+                          points: runtime.guidance.points,
                           strokeWidth: 7,
                           color: RoadMateColors.primary,
                           borderStrokeWidth: 2,
@@ -336,7 +336,7 @@ class _NavigationPageState extends State<NavigationPage> {
                   children: [
                     _TurnCard(
                       step: step,
-                      distance: runtime.distanceToNextStep,
+                      distance: runtime.guidance.turnDistance,
                       voiceEnabled: runtime.voiceEnabled,
                       onToggleVoice: () =>
                           runtime.setVoiceEnabled(!runtime.voiceEnabled),
