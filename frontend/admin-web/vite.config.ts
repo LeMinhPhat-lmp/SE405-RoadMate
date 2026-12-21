@@ -15,5 +15,10 @@ export default defineConfig({
   test: {
     environment: 'node',
     globals: true,
+    server: {
+      deps: {
+        inline: ['react-admin', 'ra-ui-materialui', 'ra-core', '@mui/material', '@mui/icons-material'],
+      },
+    },
   },
 });

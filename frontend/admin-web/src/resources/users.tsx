@@ -12,6 +12,7 @@ import {
   useNotify,
   useRecordContext,
   useRefresh,
+  useShowContext,
 } from 'react-admin';
 import {
   Alert,
@@ -23,6 +24,7 @@ import {
   Chip,
   CircularProgress,
   Grid,
+  Skeleton,
   Stack,
   Typography,
   alpha,
@@ -153,9 +155,12 @@ export function UserList() {
   );
 }
 
-function UserShowContent() {
+type UserShowRecord = AdminUserSummary & Partial<AdminUserDetail>;
+
+export function UserShowContent() {
   const theme = useTheme();
-  const record = useRecordContext<AdminUserDetail>();
+  const record = useRecordContext<UserShowRecord>();
+  const { isFetching } = useShowContext<UserShowRecord>();
   const dataProvider = useDataProvider<RoadMateAdminDataProvider>();
   const notify = useNotify();
   const refresh = useRefresh();
@@ -165,6 +170,7 @@ function UserShowContent() {
   if (!record) return null;
 
   const busy = busyAction !== null;
+  const isDetailLoading = isFetching && typeof record.tripCount !== 'number';
 
   const handleToggleRole = async () => {
     const nextRole = record.role === 'admin' ? 'user' : 'admin';
@@ -344,7 +350,13 @@ function UserShowContent() {
                       {item.label}
                     </Typography>
                     <Typography variant="h5" sx={{ fontWeight: 800, mt: 0.25, fontVariantNumeric: 'tabular-nums' }}>
-                      {item.value.toLocaleString('vi-VN')}
+                      {typeof item.value === 'number' ? (
+                        item.value.toLocaleString('vi-VN')
+                      ) : isFetching ? (
+                        <Skeleton variant="text" width={40} />
+                      ) : (
+                        '—'
+                      )}
                     </Typography>
                   </Box>
                   <Box
@@ -390,10 +402,21 @@ function UserShowContent() {
             subtitle="Thông tin xe đăng ký và trạng thái bảo mật"
             icon={<DirectionsBikeRoundedIcon fontSize="small" />}
           >
-            <InfoRow label="Loại xe" value={record.vehicleType || 'Chưa cập nhật'} />
+            <InfoRow
+              label="Loại xe"
+              value={isDetailLoading ? <Skeleton variant="text" width={96} /> : record.vehicleType || 'Chưa cập nhật'}
+            />
             <InfoRow
               label="Biển số xe"
-              value={record.plateNumber ? <CopyableValue value={record.plateNumber} /> : 'Chưa cập nhật'}
+              value={
+                isDetailLoading ? (
+                  <Skeleton variant="text" width={96} />
+                ) : record.plateNumber ? (
+                  <CopyableValue value={record.plateNumber} />
+                ) : (
+                  'Chưa cập nhật'
+                )
+              }
             />
             <InfoRow
               label="Trạng thái khóa"
@@ -406,7 +429,10 @@ function UserShowContent() {
               }
             />
             <InfoRow label="Thời điểm khóa" value={formatDateTime(record.bannedAt)} />
-            <InfoRow label="Người khóa" value={record.bannedBy || '—'} />
+            <InfoRow
+              label="Người khóa"
+              value={isDetailLoading ? <Skeleton variant="text" width={96} /> : record.bannedBy || '—'}
+            />
             <InfoRow label="Lý do khóa" value={record.banReason || '—'} divider={false} />
           </InfoSectionCard>
         </Grid>
