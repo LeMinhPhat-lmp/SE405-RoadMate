@@ -72,10 +72,10 @@ class NavigationPage extends StatefulWidget {
 }
 
 class _NavigationPageState extends State<NavigationPage> {
-  final mapController = MapController();
-  bool follow = true;
   bool finishing = false;
-  bool _mapReady = false;
+  late DateTime _now = DateTime.now();
+  Timer? _clock;
+  bool? _night;
   late String? trackingUrl =
       widget.trackingUrl ?? widget.runtime.trip?['trackingUrl'] as String?;
 
@@ -86,23 +86,20 @@ class _NavigationPageState extends State<NavigationPage> {
     super.initState();
     unawaited(WakelockPlus.enable());
     runtime.addListener(_onRuntimeChanged);
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) {
+      setState(() => _now = DateTime.now());
+    });
   }
 
   @override
   void dispose() {
+    _clock?.cancel();
     runtime.removeListener(_onRuntimeChanged);
     unawaited(WakelockPlus.disable());
     super.dispose();
   }
 
   void _onRuntimeChanged() {
-    final point = runtime.latestPoint;
-    if (follow && _mapReady && point != null) {
-      final zoom = mapController.camera.zoom < 14
-          ? 16.0
-          : mapController.camera.zoom;
-      mapController.moveAndRotate(point, zoom, -(runtime.guidance.heading ?? 0));
-    }
     if (!runtime.isTracking && mounted && !finishing) {
       Navigator.of(context).maybePop();
     }
@@ -222,442 +219,357 @@ class _NavigationPageState extends State<NavigationPage> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: runtime,
-    builder: (context, _) {
-      final tripId = runtime.activeTripId;
-      final step = runtime.guidance.next;
-      final trip = runtime.trip;
-      final stops = <LatLng>[
-        if (trip != null) ...[
-          LatLng(
-            asDouble((trip['origin'] as Map)['lat'])!,
-            asDouble((trip['origin'] as Map)['lng'])!,
-          ),
-          for (final w in (trip['waypoints'] as List? ?? const []))
-            LatLng(asDouble((w as Map)['lat'])!, asDouble(w['lng'])!),
-          LatLng(
-            asDouble((trip['destination'] as Map)['lat'])!,
-            asDouble((trip['destination'] as Map)['lng'])!,
-          ),
-        ],
-      ];
-      final remaining = runtime.guidance.remaining;
-      final eta = runtime.eta;
-      final planned = asDouble(trip?['distanceKm']);
-      final progress = planned == null || planned <= 0 || remaining == null
-          ? null
-          : (1 - remaining / 1000 / planned).clamp(0.0, 1.0);
-      return Scaffold(
-        body: Stack(
-          children: [
-            Positioned.fill(
-              child: FlutterMap(
-                mapController: mapController,
-                options: MapOptions(
-                  initialCenter:
-                      runtime.latestPoint ??
-                      (stops.isEmpty ? defaultMapCenter : stops.first),
-                  initialZoom: 16,
-                  onMapReady: () => _mapReady = true,
-                  onPositionChanged: (_, hasGesture) {
-                    if (hasGesture && follow) setState(() => follow = false);
-                  },
-                ),
-                children: [
-                  TileLayer(
-                    urlTemplate:
-                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                    userAgentPackageName: 'com.example.roadmate',
-                  ),
-                  PolylineLayer(
-                    polylines: [
-                      if (runtime.guidance.points.length >= 2)
-                        Polyline(
-                          points: runtime.guidance.points,
-                          strokeWidth: 7,
-                          color: RoadMateColors.primary,
-                          borderStrokeWidth: 2,
-                          borderColor: RoadMateColors.primaryDeep,
-                        ),
-                      if (runtime.traveled.length >= 2)
-                        Polyline(
-                          points: runtime.traveled,
-                          strokeWidth: 5,
-                          color: RoadMateColors.violet,
-                        ),
-                    ],
-                  ),
-                  MarkerLayer(
-                    markers: [
-                      for (var i = 0; i < stops.length; i++)
-                        Marker(
-                          point: stops[i],
-                          width: 28,
-                          height: 28,
-                          child: MapPin(
-                            label: i == 0
-                                ? 'A'
-                                : i == stops.length - 1
-                                ? 'B'
-                                : '$i',
-                            color: i == stops.length - 1
-                                ? RoadMateColors.coral
-                                : RoadMateColors.violet,
-                          ),
-                        ),
-                      if (runtime.latestPoint != null)
-                        Marker(
-                          point: runtime.latestPoint!,
-                          width: 46,
-                          height: 46,
-                          child: const DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: RoadMateColors.sky,
-                              shape: BoxShape.circle,
-                              border: Border.fromBorderSide(
-                                BorderSide(color: Colors.white, width: 3),
-                              ),
-                            ),
-                            child: Icon(Icons.navigation, color: Colors.white),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+  Future<void> _more() async {
+    final tripId = runtime.activeTripId;
+    if (tripId == null) return;
+    final action = await showModalBottomSheet<VoidCallback>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (context) {
+        Widget item(IconData icon, String title, VoidCallback run) => ListTile(
+          leading: Icon(icon),
+          title: Text(title),
+          onTap: () => Navigator.pop(context, run),
+        );
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
                   children: [
-                    _TurnCard(
-                      step: step,
-                      distance: runtime.guidance.turnDistance,
-                      voiceEnabled: runtime.voiceEnabled,
-                      onToggleVoice: () =>
-                          runtime.setVoiceEnabled(!runtime.voiceEnabled),
-                      onClose: () => Navigator.of(context).maybePop(),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        ActionChip(
-                          avatar: const Icon(Icons.share, size: 16),
-                          label: Text(
-                            trackingUrl == null
-                                ? 'Chia sẻ link theo dõi'
-                                : 'Đang chia sẻ với ${runtime.recipients.length} người',
-                          ),
-                          onPressed: _share,
-                        ),
-                        const Spacer(),
-                        if (runtime.resting)
-                          const Chip(
-                            avatar: Icon(Icons.local_cafe, size: 16),
-                            label: Text('Đang nghỉ'),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (runtime.simulatedSpeedKmh != null)
-                          const Chip(label: Text('Tốc độ giả lập')),
-                        const Spacer(),
-                        Column(
-                          children: [
-                            SosHoldButton(onTriggered: _triggerSos),
-                            const SizedBox(height: 12),
-                            FloatingActionButton.small(
-                              heroTag: 'locate',
-                              tooltip: 'Về vị trí của tôi',
-                              onPressed: () {
-                                setState(() => follow = true);
-                                _onRuntimeChanged();
-                              },
-                              child: Icon(
-                                follow ? Icons.gps_fixed : Icons.gps_not_fixed,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                    for (final (value, label) in [
+                      ('${runtime.averageSpeedKmh.round()}', 'TB km/h'),
+                      (formatDistance(runtime.distanceMeters), 'Đã đi'),
+                      (formatMinutes(runtime.movingSeconds / 60), 'Di chuyển'),
+                      (formatMinutes(runtime.restSeconds / 60), 'Nghỉ'),
+                    ])
+                      Expanded(
+                        child: MetricTile(value: value, label: label),
+                      ),
                   ],
                 ),
-              ),
-            ),
-            Align(
-              alignment: Alignment.bottomCenter,
-              child: Container(
-                decoration: const BoxDecoration(
-                  color: RoadMateColors.ink,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+                item(Icons.local_cafe_outlined, 'Nghỉ chân', _rest),
+                item(
+                  Icons.photo_camera_outlined,
+                  'Chụp ảnh',
+                  () => MemoryCapture.photo(
+                    this.context,
+                    widget.api,
+                    tripId,
+                    runtime,
+                  ),
                 ),
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
-                child: SafeArea(
-                  top: false,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            runtime.currentSpeedKmh.round().toString(),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 44,
-                              fontWeight: FontWeight.w900,
-                              height: 1,
-                            ),
-                          ),
-                          const Padding(
-                            padding: EdgeInsets.only(left: 6, bottom: 6),
-                            child: Text(
-                              'km/h',
-                              style: TextStyle(color: Colors.white70),
-                            ),
-                          ),
-                          const Spacer(),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(
-                                eta == null
-                                    ? 'Đang đi'
-                                    : 'Đến ${formatClock(eta)}',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 18,
-                                ),
-                              ),
-                              if (remaining != null)
-                                Text(
-                                  'còn ${formatDistance(remaining)}',
-                                  style: const TextStyle(color: Colors.white70),
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      LinearProgressIndicator(
-                        value: progress,
-                        minHeight: 8,
-                        borderRadius: BorderRadius.circular(8),
-                        color: RoadMateColors.primary,
-                        backgroundColor: Colors.white12,
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          for (final (value, label) in [
-                            (
-                              runtime.averageSpeedKmh.round().toString(),
-                              'TB km/h',
-                            ),
-                            (formatDistance(runtime.distanceMeters), 'Đã đi'),
-                            (
-                              formatMinutes(runtime.movingSeconds / 60),
-                              'Di chuyển',
-                            ),
-                            (formatMinutes(runtime.restSeconds / 60), 'Nghỉ'),
-                          ])
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 3,
-                                ),
-                                child: MetricTile(
-                                  value: value,
-                                  label: label,
-                                  inverted: true,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          _DriveAction(
-                            icon: Icons.local_cafe_outlined,
-                            label: 'Nghỉ chân',
-                            onTap: tripId == null ? null : _rest,
-                          ),
-                          _DriveAction(
-                            icon: Icons.photo_camera_outlined,
-                            label: 'Chụp ảnh',
-                            onTap: tripId == null
-                                ? null
-                                : () => MemoryCapture.photo(
-                                    context,
-                                    widget.api,
-                                    tripId,
-                                    runtime,
-                                  ),
-                          ),
-                          _DriveAction(
-                            icon: Icons.edit_note,
-                            label: 'Ghi chú',
-                            onTap: tripId == null
-                                ? null
-                                : () => MemoryCapture.note(
-                                    context,
-                                    widget.api,
-                                    tripId,
-                                    runtime,
-                                  ),
-                          ),
-                          _DriveAction(
-                            icon: Icons.flag_outlined,
-                            label: 'Kết thúc',
-                            onTap: finishing ? null : _finish,
-                          ),
-                        ],
-                      ),
-                      if (runtime.lastError != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            'Đang lưu offline (${runtime.pendingPoints} điểm) · ${runtime.lastError}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: RoadMateColors.amber,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
+                item(
+                  Icons.edit_note,
+                  'Ghi chú',
+                  () => MemoryCapture.note(
+                    this.context,
+                    widget.api,
+                    tripId,
+                    runtime,
+                  ),
+                ),
+                item(
+                  Icons.share_outlined,
+                  trackingUrl == null
+                      ? 'Chia sẻ link theo dõi'
+                      : 'Đang chia sẻ với ${runtime.recipients.length} người',
+                  _share,
+                ),
+                const Divider(),
+                const Text(
+                  'Giao diện bản đồ',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 10),
+                FittedBox(
+                  child: SegmentedButton<bool?>(
+                    segments: const [
+                      ButtonSegment(value: null, label: Text('Tự động')),
+                      ButtonSegment(value: false, label: Text('Ngày')),
+                      ButtonSegment(value: true, label: Text('Đêm')),
                     ],
+                    selected: {_night},
+                    onSelectionChanged: (modes) {
+                      setState(() => _night = modes.first);
+                      Navigator.pop(context);
+                    },
                   ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    },
-  );
-}
-
-class _TurnCard extends StatelessWidget {
-  const _TurnCard({
-    required this.step,
-    required this.distance,
-    required this.voiceEnabled,
-    required this.onToggleVoice,
-    required this.onClose,
-  });
-  final Map<String, dynamic>? step;
-  final double? distance;
-  final bool voiceEnabled;
-  final VoidCallback onToggleVoice;
-  final VoidCallback onClose;
-
-  static IconData maneuverIcon(String? maneuver) {
-    final value = maneuver ?? '';
-    if (value.contains('uturn')) return Icons.u_turn_left;
-    if (value.contains('roundabout')) return Icons.roundabout_left;
-    if (value.contains('left')) return Icons.turn_left;
-    if (value.contains('right')) return Icons.turn_right;
-    return Icons.straight;
-  }
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: RoadMateColors.primaryDeep,
-    borderRadius: BorderRadius.circular(22),
-    child: Padding(
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        children: [
-          IconButton(
-            tooltip: 'Thu nhỏ',
-            onPressed: onClose,
-            icon: const Icon(Icons.keyboard_arrow_down, color: Colors.white),
-          ),
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Icon(
-              maneuverIcon(step?['maneuver'] as String?),
-              color: Colors.white,
-              size: 34,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  step == null ? 'Đang dẫn đường' : formatDistance(distance),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                Text(
-                  step?['instruction']?.toString() ??
-                      'Đi theo tuyến màu xanh trên bản đồ',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontSize: 15),
                 ),
               ],
             ),
           ),
-          IconButton(
-            tooltip: voiceEnabled ? 'Tắt giọng nói' : 'Bật giọng nói',
-            onPressed: onToggleVoice,
-            icon: Icon(
-              voiceEnabled ? Icons.volume_up : Icons.volume_off,
-              color: Colors.white,
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-class _DriveAction extends StatelessWidget {
-  const _DriveAction({required this.icon, required this.label, this.onTap});
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
+        );
+      },
+    );
+    if (mounted && runtime.activeTripId == tripId) action?.call();
+  }
 
   @override
-  Widget build(BuildContext context) => Expanded(
-    child: InkWell(
-      borderRadius: BorderRadius.circular(16),
-      onTap: onTap,
+  Widget build(BuildContext context) {
+    final night = _night ?? (_now.hour < 6 || _now.hour >= 18);
+    return Theme(
+      data: night ? RoadMateTheme.dark() : RoadMateTheme.light(),
+      child: AnimatedBuilder(
+        animation: runtime,
+        builder: (context, _) {
+          final ride = runtime.guidance;
+          final eta = runtime.eta;
+          final status = switch (true) {
+            _ when ride.rerouting => 'Đang tìm tuyến đường mới…',
+            _ when ride.accuracy > 40 => 'GPS yếu · Đang chờ vị trí chính xác',
+            _ when ride.offRoute => 'Đã lệch tuyến · Đang chờ cập nhật',
+            _ when runtime.simulatedSpeedKmh != null => 'Tốc độ giả lập',
+            _ when runtime.resting => 'Đang nghỉ',
+            _ when runtime.lastError != null =>
+              'Đang lưu offline (${runtime.pendingPoints} điểm)',
+            _ => ride.warning,
+          };
+          final short = MediaQuery.sizeOf(context).height < 510;
+          final remaining = runtime.remainingMinutes;
+          return Scaffold(
+            body: SafeArea(
+              child: Column(
+                children: [
+                  _TurnCard(
+                    ride: ride,
+                    compact: short,
+                    voiceEnabled: runtime.voiceEnabled,
+                    onToggleVoice: () =>
+                        runtime.setVoiceEnabled(!runtime.voiceEnabled),
+                    onClose: () => Navigator.of(context).maybePop(),
+                  ),
+                  if (status != null)
+                    Container(
+                      color: RoadMateColors.amber,
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 4,
+                      ),
+                      child: Text(
+                        status,
+                        maxLines: short ? 1 : 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: RoadMateColors.ink,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  Expanded(
+                    child: _RideMap(runtime: runtime, onSos: _triggerSos),
+                  ),
+                  LinearProgressIndicator(value: ride.fraction, minHeight: 4),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 4,
+                    ),
+                    child: Row(
+                      children: [
+                        IconButton.filledTonal(
+                          tooltip: 'Kết thúc chuyến đi',
+                          style: IconButton.styleFrom(
+                            backgroundColor: const Color(0xffffe5e5),
+                            foregroundColor: const Color(0xffb3261e),
+                          ),
+                          onPressed: finishing || !runtime.isTracking
+                              ? null
+                              : _finish,
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                        Expanded(
+                          child: GestureDetector(
+                            onVerticalDragEnd: (event) {
+                              if ((event.primaryVelocity ?? 0) < -50) _more();
+                            },
+                            onTap: _more,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (!short)
+                                  Container(
+                                    width: 30,
+                                    height: 4,
+                                    margin: const EdgeInsets.only(bottom: 3),
+                                    decoration: BoxDecoration(
+                                      color: Theme.of(context).dividerColor,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                  ),
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    remaining == null
+                                        ? 'Đang đi'
+                                        : remaining < 60
+                                        ? '${remaining.ceil()} phút'
+                                        : formatMinutes(remaining),
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: short ? 18 : 23,
+                                      color: night
+                                          ? RoadMateColors.primary
+                                          : const Color(0xff067143),
+                                    ),
+                                  ),
+                                ),
+                                if (eta != null)
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      '${formatDistance(ride.remaining)}  ·  Đến ${formatClock(eta)}',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        IconButton.filledTonal(
+                          tooltip: 'Thêm',
+                          onPressed: _more,
+                          icon: const Icon(Icons.more_horiz),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+IconData _maneuverIcon(Map<String, dynamic>? step) {
+  final value = step?['maneuver']?.toString() ?? '';
+  if (value.contains('uturn')) {
+    return value.contains('right') ? Icons.u_turn_right : Icons.u_turn_left;
+  }
+  if (value.contains('roundabout')) {
+    return value.contains('left')
+        ? Icons.roundabout_left
+        : Icons.roundabout_right;
+  }
+  if (value.contains('left')) return Icons.turn_left;
+  if (value.contains('right')) return Icons.turn_right;
+  return Icons.straight;
+}
+
+class _TurnCard extends StatelessWidget {
+  const _TurnCard({
+    required this.ride,
+    required this.compact,
+    required this.voiceEnabled,
+    required this.onToggleVoice,
+    required this.onClose,
+  });
+
+  final RideGuidance ride;
+  final bool compact;
+  final bool voiceEnabled;
+  final VoidCallback onToggleVoice;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final step = ride.next;
+    final following = ride.following;
+    final arrived = !ride.offRoute && (ride.remaining ?? double.infinity) < 15;
+    final instruction = arrived
+        ? 'Bạn đã đến điểm đích'
+        : ride.offRoute
+        ? 'Đang cập nhật chỉ đường'
+        : step?['instruction']?.toString() ?? 'Đi theo tuyến màu xanh';
+    return Material(
+      color: const Color(0xff075342),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Column(
+        padding: EdgeInsets.symmetric(vertical: compact ? 2 : 10),
+        child: Row(
           children: [
-            Icon(icon, color: Colors.white, size: 26),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: const TextStyle(color: Colors.white, fontSize: 12),
+            IconButton(
+              tooltip: 'Thu nhỏ',
+              onPressed: onClose,
+              icon: const Icon(Icons.keyboard_arrow_down, color: Colors.white),
+            ),
+            Icon(
+              arrived ? Icons.flag : _maneuverIcon(step),
+              size: compact ? 30 : 42,
+              color: Colors.white,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!arrived && ride.turnDistance != null)
+                    Text(
+                      formatDistance(ride.turnDistance),
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: compact ? 18 : 26,
+                        height: 1.1,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  Text(
+                    instruction,
+                    maxLines: compact ? 1 : 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: compact ? 15 : 18,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (following != null && !compact && !arrived)
+                    Row(
+                      children: [
+                        const Text(
+                          'Tiếp theo  ',
+                          style: TextStyle(color: Colors.white70),
+                        ),
+                        Icon(
+                          _maneuverIcon(following),
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                        Expanded(
+                          child: Text(
+                            ' ${following['instruction']}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white),
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: voiceEnabled ? 'Tắt giọng nói' : 'Bật giọng nói',
+              onPressed: onToggleVoice,
+              icon: Icon(
+                voiceEnabled ? Icons.volume_up : Icons.volume_off,
+                color: Colors.white,
+              ),
             ),
           ],
         ),
       ),
-    ),
-  );
+    );
+  }
 }
