@@ -29,6 +29,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 part 'services/firebase_bridge.dart';
 part 'services/roadmate_api.dart';
 part 'services/geo_utils.dart';
+part 'services/ride_guidance.dart';
 part 'services/trip_tracker.dart';
 part 'services/crash_detection_service.dart';
 part 'services/idle_detection_service.dart';
