@@ -46,6 +46,17 @@ class _TripsPageState extends State<TripsPage> with RefreshableTab<TripsPage> {
                 style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
               ),
             ),
+            IconButton.filledTonal(
+              tooltip: 'Theo dõi chuyến được chia sẻ',
+              onPressed: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => SharedTripPage(api: widget.api),
+                ),
+              ),
+              icon: const Icon(Icons.location_searching),
+            ),
+            const SizedBox(width: 8),
             IconButton.filled(
               tooltip: 'Lập chuyến mới',
               onPressed: () async {

@@ -1,4 +1,4 @@
-# RoadMate Android frontend
+# RoadMate frontend
 
 The app runs in development mode without a Firebase cloud project. It uses
 the ASP.NET Core API with `X-Dev-Uid: user1`, matching the backend's
@@ -23,6 +23,41 @@ flutter run --dart-define=ROAD_MATE_API_URL=http://192.168.1.10:5000/api/v1
 
 Make sure the backend listens on the LAN interface, Windows Firewall allows
 port `5000`, and the phone and computer are on the same network.
+
+## Parent tracking website (Flutter Web)
+
+The public share page opens at `/track/<token>` without requiring a RoadMate
+account. It reads live trip data from the backend; publishing a new website
+build is only needed when the Flutter app itself changes.
+
+Run locally in Chrome from `frontend/roadmate`:
+
+```bash
+flutter run -d chrome --dart-define=ROAD_MATE_API_URL=http://localhost:5027/api/v1
+```
+
+To publish through Firebase Hosting:
+
+1. Select the Firebase project with `firebase use --add` (the existing project
+   is `se405-roadmate`).
+2. Build the web app with the deployed API URL:
+
+   ```bash
+   flutter build web --release --dart-define=ROAD_MATE_API_URL=https://<API_HOST>/api/v1
+   ```
+
+3. Deploy the generated `build/web` files:
+
+   ```bash
+   firebase deploy --only hosting
+   ```
+
+`firebase.json` includes a single-page-app rewrite so direct `/track/<token>`
+links load Flutter. Configure the backend with `Tracking__BaseUrl` set to
+`https://<SITE_HOST>/track` and `Cors__AllowedOrigins__0` set to
+`https://<SITE_HOST>` (origin only, no `/track` path). Use the same host in both
+settings. Keep the Firebase Admin service-account key on the
+backend; it must not be included in the web build.
 
 ## Firebase setup
 

@@ -136,7 +136,7 @@ if tripActive and speedBefore \> 15 and magnitude \> THRESHOLD:
 
 | Cảnh báo | Điều kiện | Hành động |
 | :---- | :---- | :---- |
-| Lệch tuyến | Cách đường dự kiến \> 300 m trong 1 phút | Hỏi "Bạn đổi lộ trình à?" \+ gợi ý tính lại |
+| Lệch tuyến | Cách polyline dự kiến \> 100 m trong 30 giây; xem là trở lại tuyến khi dưới 50 m trong 30 giây | Cảnh báo người lái trên thiết bị; không báo người thân; tự đóng khi trở lại tuyến |
 | Pin yếu | Pin \< 15% khi đang đi | Nhắc bật tiết kiệm pin, gửi vị trí cuối cho người thân |
 | Mất sóng | Mất mạng \> 10 phút | Lưu vị trí offline, tự đồng bộ khi có sóng, gửi vị trí cuối cùng |
 | Về trễ giờ | Quá giờ dự kiến về \+ 60 phút | Nhắc người dùng; không phản hồi thì báo người thân |

@@ -189,6 +189,7 @@ class _NavigationPageState extends State<NavigationPage> {
     try {
       await runtime.stopTracking();
       await widget.api.finishTrip(id);
+      await runtime.clearFinishedTripAlert(id);
       runtime.markDataChanged();
       unawaited(
         navigator.pushReplacement(
