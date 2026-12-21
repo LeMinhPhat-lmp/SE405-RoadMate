@@ -13,10 +13,24 @@ public static class ConfigDiagnostics
       logger.LogWarning("[CONFIG] Thiếu Goong:ApiKey (đặt Goong__ApiKey trong .env hoặc biến môi trường): /routes/*, /places/* và /trips/{{id}}/route sẽ trả lỗi MAP_NOT_CONFIGURED; SMS cảnh báo không kèm địa chỉ chữ.");
     else if (goongApiKey.StartsWith("YOUR_", StringComparison.OrdinalIgnoreCase))
       logger.LogWarning("[CONFIG] Goong:ApiKey vẫn là giá trị mẫu.");
-    if (!string.Equals(configuration["Sms:Provider"], "esms", StringComparison.OrdinalIgnoreCase))
-      logger.LogWarning("[CONFIG] Sms:Provider={Provider}: SMS cảnh báo CHỈ ĐƯỢC GHI LOG, người thân sẽ không nhận được tin nhắn thật.", configuration["Sms:Provider"] ?? "log");
-    else if (string.IsNullOrWhiteSpace(configuration["Sms:ESms:ApiKey"]) || string.IsNullOrWhiteSpace(configuration["Sms:ESms:SecretKey"]))
-      logger.LogWarning("[CONFIG] Sms:Provider=esms nhưng thiếu ApiKey/SecretKey.");
+    var smsProvider = (configuration["Sms:Provider"] ?? "log").Trim();
+    if (smsProvider.Equals("esms", StringComparison.OrdinalIgnoreCase))
+    {
+      if (string.IsNullOrWhiteSpace(configuration["Sms:ESms:ApiKey"]) || string.IsNullOrWhiteSpace(configuration["Sms:ESms:SecretKey"]))
+        logger.LogWarning("[CONFIG] Sms:Provider=esms nhưng thiếu ApiKey/SecretKey.");
+    }
+    else if (smsProvider.Equals("textbee", StringComparison.OrdinalIgnoreCase))
+    {
+      if (string.IsNullOrWhiteSpace(configuration["Sms:TextBee:ApiKey"]))
+        logger.LogWarning("[CONFIG] Sms:Provider=textbee nhưng thiếu Sms:TextBee:ApiKey.");
+      else if ((configuration["Sms:TextBee:Endpoint"] ?? "").Contains("{deviceId}", StringComparison.OrdinalIgnoreCase) &&
+               string.IsNullOrWhiteSpace(configuration["Sms:TextBee:DeviceId"]))
+        logger.LogWarning("[CONFIG] Sms:TextBee:Endpoint chứa {{deviceId}} nhưng thiếu Sms:TextBee:DeviceId.");
+    }
+    else
+    {
+      logger.LogWarning("[CONFIG] Sms:Provider={Provider}: SMS cảnh báo CHỈ ĐƯỢC GHI LOG, người thân sẽ không nhận được tin nhắn thật.", smsProvider);
+    }
     if (!isFirebaseCredentialLoaded)
       logger.LogWarning("[CONFIG] Chưa nạp được service account (Firebase:CredentialPath): push FCM CHỈ ĐƯỢC GHI LOG và upload/đọc media (pre-signed URL) trả 503 STORAGE_NOT_CONFIGURED.");
     else if (string.IsNullOrWhiteSpace(configuration["Storage:Bucket"]))
@@ -33,5 +47,8 @@ public static class ConfigDiagnostics
       logger.LogWarning("[CONFIG] Llm:Provider=mock: chatbot AI đang dùng phản hồi mô phỏng.");
     else if (string.IsNullOrWhiteSpace(configuration["Llm:ApiKey"]) && !configuration.GetValue<bool>("Llm:AllowEmptyApiKey"))
       logger.LogWarning("[CONFIG] Thiếu Llm:ApiKey (đặt Llm__ApiKey trong .env): /chatbot/* sẽ trả lỗi LLM_NOT_CONFIGURED.");
+    var cacheProvider = (configuration["Cache:Provider"] ?? "memory").Trim().ToLowerInvariant();
+    var cooldownProvider = (configuration["Cache:CooldownProvider"] ?? "auto").Trim().ToLowerInvariant();
+    logger.LogInformation("[CONFIG] Cache:Provider={CacheProvider}, Cache:CooldownProvider={CooldownProvider}.", cacheProvider, cooldownProvider);
   }
 }

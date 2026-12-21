@@ -2,6 +2,7 @@ using Google.Cloud.Storage.V1;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using RoadMate.Application.Abstractions.Chatbot;
+using RoadMate.Application.Abstractions.Identity;
 using RoadMate.Application.Abstractions.Maps;
 using RoadMate.Application.Abstractions.Messaging;
 using RoadMate.Application.Abstractions.Persistence;
@@ -10,6 +11,7 @@ using RoadMate.Application.Abstractions.Weather;
 using RoadMate.Application.Chatbot;
 using RoadMate.Application.Weather;
 using RoadMate.Infrastructure.Background;
+using RoadMate.Infrastructure.Caching;
 using RoadMate.Infrastructure.Chatbot;
 using RoadMate.Infrastructure.Firebase;
 using RoadMate.Infrastructure.Maps;
@@ -57,15 +59,18 @@ public static class DependencyInjection
     services.AddScoped<IPublicTrackingReadModel, PublicTrackingReadModel>();
     services.AddScoped<IFollowReadModel, NoOpFollowReadModel>();
     services.AddScoped<ITripFeedReadModel, TripFeedReadModel>();
+    services.AddScoped<IAdminAuditLogRepository, AdminAuditLogRepository>();
+    services.AddScoped<IAdminModerationRepository, AdminModerationRepository>();
+    services.AddScoped<IAdminReadModel, AdminReadModel>();
 
     services.AddSingleton<IIsolatedExecutor, ScopedExecutor>();
     services.AddSingleton<IDistributedLock, PostgresAdvisoryLock>();
-    services.AddSingleton<ICooldown, MemoryCooldown>();
-    services.AddMemoryCache(options => options.SizeLimit = 10_000);
+    services.AddAppCaching(configuration);
     services.AddHealthChecks().AddDbContextCheck<AppDbContext>("db", tags: ["ready"]);
 
     // Firebase: one context decides between the real FCM/GCS adapters and the safe log-only/503 ones.
     services.AddSingleton<FirebaseContext>();
+    services.AddSingleton<IAdminClaimsSync, FirebaseAdminClaimsSync>();
     services.AddSingleton<IPushProvider>(serviceProvider => serviceProvider.GetRequiredService<FirebaseContext>().IsConfigured
       ? ActivatorUtilities.CreateInstance<FcmPushSender>(serviceProvider) : ActivatorUtilities.CreateInstance<LogPushSender>(serviceProvider));
     services.AddSingleton<IMediaStorage>(serviceProvider =>
@@ -79,7 +84,7 @@ public static class DependencyInjection
     services.AddSingleton<INotificationChannel, SmsChannel>();
     services.AddSingleton<INotificationChannel, PushChannel>();
 
-    // SMS provider: Sms:Provider=esms → real gateway, log → dev log only, anything else → fail fast.
+    // SMS provider: Sms:Provider=esms|textbee → real gateway, log → dev log only, anything else → fail fast.
     var isProductionRuntime = hostEnvironment is not null && !hostEnvironment.IsDevelopment() && !EF.IsDesignTime;
     var smsProvider = (configuration["Sms:Provider"] ?? "log").Trim().ToLowerInvariant();
     if (smsProvider == "esms")
@@ -91,13 +96,28 @@ public static class DependencyInjection
       }
       services.AddHttpClient<ISmsProvider, ESmsSender>(ConfigureSmsHttpClient).RemoveAllLoggers();
     }
+    else if (smsProvider == "textbee")
+    {
+      if (isProductionRuntime && string.IsNullOrWhiteSpace(configuration["Sms:TextBee:ApiKey"]))
+      {
+        throw new InvalidOperationException("Sms:Provider=textbee yêu cầu cấu hình Sms:TextBee:ApiKey ở môi trường production.");
+      }
+      var textBeeEndpoint = configuration["Sms:TextBee:Endpoint"] ?? "";
+      if (isProductionRuntime &&
+          textBeeEndpoint.Contains("{deviceId}", StringComparison.OrdinalIgnoreCase) &&
+          string.IsNullOrWhiteSpace(configuration["Sms:TextBee:DeviceId"]))
+      {
+        throw new InvalidOperationException("Sms:TextBee:Endpoint chứa {deviceId} nhưng chưa cấu hình Sms:TextBee:DeviceId ở môi trường production.");
+      }
+      services.AddHttpClient<ISmsProvider, TextBeeSmsSender>(ConfigureTextBeeHttpClient).RemoveAllLoggers();
+    }
     else if (smsProvider == "log")
     {
       services.AddSingleton<ISmsProvider, LogSmsSender>();
     }
     else
     {
-      throw new InvalidOperationException($"Sms:Provider '{smsProvider}' không hợp lệ. Giá trị được hỗ trợ: 'esms', 'log'.");
+      throw new InvalidOperationException($"Sms:Provider '{smsProvider}' không hợp lệ. Giá trị được hỗ trợ: 'esms', 'textbee', 'log'.");
     }
 
     // The URL carries api_key: no HTTP logging for these clients.
@@ -141,6 +161,12 @@ public static class DependencyInjection
   private static void ConfigureSmsHttpClient(IServiceProvider serviceProvider, HttpClient httpClient)
   {
     var timeoutSeconds = Math.Clamp(serviceProvider.GetRequiredService<IOptions<SmsOptions>>().Value.ESms.TimeoutSeconds, 2, 60);
+    httpClient.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
+  }
+
+  private static void ConfigureTextBeeHttpClient(IServiceProvider serviceProvider, HttpClient httpClient)
+  {
+    var timeoutSeconds = Math.Clamp(serviceProvider.GetRequiredService<IOptions<SmsOptions>>().Value.TextBee.TimeoutSeconds, 2, 60);
     httpClient.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
   }
 

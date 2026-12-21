@@ -8,7 +8,8 @@ namespace RoadMate.Application.Accounts.Mappers;
 public static class AccountMappers
 {
   public static UserResponse ToResponse(this User user) => new(user.Id, user.Name, user.Email, user.Phone, user.AvatarUrl, user.BloodType, user.MedicalNotes,
-    user.VehicleType, user.PlateNumber, user.IdleMinutes, EnumWire.ToWire(user.CrashSensitivity), user.Language, user.Theme);
+    user.VehicleType, user.PlateNumber, user.IdleMinutes, EnumWire.ToWire(user.CrashSensitivity), user.Language, user.Theme,
+    EnumWire.ToWire(user.Role), user.IsBanned);
 
   /// <summary>Request → domain update (null = keep). Sensitivity was already validated by the request validator.</summary>
   public static ProfileUpdate ToUpdate(this UpdateProfileRequest request) =>

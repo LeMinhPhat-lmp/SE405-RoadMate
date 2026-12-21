@@ -1,28 +1,43 @@
 using System.Collections.Concurrent;
+using Microsoft.Extensions.Options;
+using RoadMate.Application.Abstractions.Caching;
 using RoadMate.Application.Abstractions.Messaging;
 
 namespace RoadMate.Infrastructure.Background;
 
 /// <summary>Thread-safe, bounded per-instance cooldown backed by <see cref="TimeProvider"/>.</summary>
-public sealed class MemoryCooldown(TimeProvider timeProvider) : ICooldown
+public sealed class MemoryCooldown : ICooldown
 {
-  private const int MaxEntries = 10_000;
+  private readonly TimeProvider _timeProvider;
+  private readonly int _maxEntries;
   private readonly ConcurrentDictionary<string, DateTimeOffset> _expirations = new(StringComparer.Ordinal);
 
-  public bool IsActive(string key) =>
+  public MemoryCooldown(TimeProvider timeProvider, IOptions<CacheOptions>? cacheOptions = null)
+  {
+    _timeProvider = timeProvider;
+    _maxEntries = Math.Max(1, cacheOptions?.Value.CooldownMaxEntries ?? 10_000);
+  }
+
+  public ValueTask<bool> IsActiveAsync(string key, CancellationToken cancellationToken = default) =>
+    ValueTask.FromResult(IsActive(key));
+
+  public ValueTask<bool> TryAcquireAsync(string key, TimeSpan duration, CancellationToken cancellationToken = default) =>
+    ValueTask.FromResult(TryAcquire(key, duration));
+
+  private bool IsActive(string key) =>
     !string.IsNullOrEmpty(key) &&
     _expirations.TryGetValue(key, out var existingExpiry) &&
-    existingExpiry > timeProvider.GetUtcNow();
+    existingExpiry > _timeProvider.GetUtcNow();
 
-  public bool TryAcquire(string key, TimeSpan duration)
+  private bool TryAcquire(string key, TimeSpan duration)
   {
     if (string.IsNullOrEmpty(key)) return false;
     if (duration <= TimeSpan.Zero) return true;
 
-    var now = timeProvider.GetUtcNow();
+    var now = _timeProvider.GetUtcNow();
     var newExpiry = now + duration;
 
-    if (_expirations.Count >= MaxEntries) PruneExpired(now);
+    if (_expirations.Count >= _maxEntries) PruneExpired(now);
 
     while (true)
     {

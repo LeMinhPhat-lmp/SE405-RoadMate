@@ -35,6 +35,8 @@ public sealed class ApiFixture : IAsyncLifetime
         ["Sms:Provider"] = "log",
         ["Firebase:CredentialPath"] = "",
         ["Observability:Elasticsearch:Enabled"] = "false",
+        ["Cache:Provider"] = "memory",
+        ["Cache:CooldownProvider"] = "memory",
         ["Alert:MaxRepeats"] = "3"
       }));
       // Background workers are driven explicitly by the tests (deterministic), not by timers.

@@ -45,7 +45,7 @@ public sealed class GroupStragglerCheckService(
       var distanceMeters = Geo.HaversineMeters(leaderMember!.LastLat!.Value, leaderMember.LastLng!.Value, groupMember.LastLat!.Value, groupMember.LastLng!.Value);
       var stragglingSince = group.UpdateStraggling(groupMember.UserId, distanceMeters > settings.StragglerMeters, currentTime);
       if (stragglingSince is null || currentTime - stragglingSince < TimeSpan.FromSeconds(settings.StragglerSeconds)) continue;
-      if (!cooldown.TryAcquire($"group:straggler:{group.Id}:{groupMember.UserId}", TimeSpan.FromMinutes(settings.NotifyCooldownMinutes))) continue;
+      if (!await cooldown.TryAcquireAsync($"group:straggler:{group.Id}:{groupMember.UserId}", TimeSpan.FromMinutes(settings.NotifyCooldownMinutes), cancellationToken)) continue;
       await NotifyAsync(group, leaderMember, groupMember, distanceMeters, cancellationToken);
     }
 

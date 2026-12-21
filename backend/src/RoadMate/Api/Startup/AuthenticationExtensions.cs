@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using RoadMate.Application.Abstractions.Identity;
 using RoadMate.Api.Auth;
+using RoadMate.Domain.Common;
+using RoadMate.Domain.Users;
 
 namespace RoadMate.Api.Startup;
 
@@ -49,8 +51,10 @@ public static class AuthenticationExtensions
         };
       });
     }
-    services.AddAuthorization();
-    services.AddMemoryCache();
+    services.AddAuthorizationBuilder()
+      .AddPolicy(UserClaims.AdminPolicy, policy => policy
+        .RequireAuthenticatedUser()
+        .RequireRole(EnumWire.ToWire(UserRole.Admin)));
     services.AddHttpContextAccessor();
     services.AddScoped<ICurrentUser, HttpCurrentUser>();
     services.AddScoped<IClaimsTransformation, UserContextClaimsTransformation>();

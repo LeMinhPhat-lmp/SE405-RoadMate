@@ -13,6 +13,15 @@ public class UserRepository(AppDbContext dbContext, ICurrentUser currentUser, Ti
   public async Task<Guid?> GetIdByFirebaseUidAsync(string firebaseUid, CancellationToken cancellationToken = default) =>
     await Set.AsNoTracking().Where(user => user.FirebaseUid == firebaseUid).Select(user => (Guid?)user.Id).FirstOrDefaultAsync(cancellationToken);
 
+  public Task<UserAuthContext?> GetAuthContextByFirebaseUidAsync(string firebaseUid, CancellationToken cancellationToken = default) =>
+    Set.AsNoTracking()
+      .Where(user => user.FirebaseUid == firebaseUid)
+      .Select(user => new UserAuthContext(user.Id, user.Role, user.IsBanned, user.BanReason))
+      .FirstOrDefaultAsync(cancellationToken);
+
+  public Task<int> CountActiveAdminsAsync(CancellationToken cancellationToken = default) =>
+    Set.AsNoTracking().CountAsync(user => user.Role == UserRole.Admin && !user.IsBanned, cancellationToken);
+
   public async Task<Guid?> FindIdByVerifiedPhoneAsync(string phoneNumber, CancellationToken cancellationToken = default) =>
     await Set.AsNoTracking().Where(user => user.Phone == phoneNumber).OrderBy(user => user.CreatedAt).ThenBy(user => user.Id).Select(user => (Guid?)user.Id).FirstOrDefaultAsync(cancellationToken);
 

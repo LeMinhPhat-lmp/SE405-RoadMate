@@ -1,5 +1,5 @@
 using System.Globalization;
-using Microsoft.Extensions.Caching.Memory;
+using RoadMate.Application.Abstractions.Caching;
 using RoadMate.Domain.Common;
 using RoadMate.Application.Abstractions.Persistence;
 using RoadMate.Application.Abstractions.Weather;
@@ -10,7 +10,7 @@ using RoadMate.Application.Weather.Interfaces;
 
 namespace RoadMate.Application.Weather.Implements;
 
-public class WeatherService(IWeatherClient weatherClient, IMemoryCache memoryCache, IOptions<WeatherOptions> weatherOptions, ITripRepository tripRepository,
+public class WeatherService(IWeatherClient weatherClient, IAppCache cache, IOptions<WeatherOptions> weatherOptions, ITripRepository tripRepository,
   TimeProvider timeProvider, ILogger<WeatherService> logger) : IWeatherService
 {
   public async Task<Result<WeatherForecast>> GetForecastAsync(double latitude, double longitude, CancellationToken cancellationToken)
@@ -20,7 +20,7 @@ public class WeatherService(IWeatherClient weatherClient, IMemoryCache memoryCac
     var (gridLatitude, gridLongitude) = (Snap(latitude, settings.GridDegrees), Snap(longitude, settings.GridDegrees));
     var cacheKey = $"wx:{gridLatitude.ToString("F2", CultureInfo.InvariantCulture)}:{gridLongitude.ToString("F2", CultureInfo.InvariantCulture)}";
 
-    return await memoryCache.GetOrAddAsync(cacheKey, TimeSpan.FromMinutes(settings.CacheMinutes), async () =>
+    return await cache.GetOrAddAsync(cacheKey, TimeSpan.FromMinutes(settings.CacheMinutes), async () =>
     {
       var forecastResponseResult = await weatherClient.GetForecastAsync(gridLatitude, gridLongitude, cancellationToken);
       return forecastResponseResult.IsFailure ? forecastResponseResult.Error : WeatherParser.Parse(forecastResponseResult.Value, timeProvider.GetUtcNow().UtcDateTime);

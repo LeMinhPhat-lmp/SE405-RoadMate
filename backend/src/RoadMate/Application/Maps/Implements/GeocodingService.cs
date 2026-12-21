@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
-using Microsoft.Extensions.Caching.Memory;
+using RoadMate.Application.Abstractions.Caching;
 using RoadMate.Domain.Common;
 using RoadMate.Application.Common;
 using Microsoft.Extensions.Options;
@@ -10,14 +10,14 @@ using RoadMate.Application.Abstractions.Maps;
 
 namespace RoadMate.Application.Maps.Implements;
 
-public class GeocodingService(IMapGateway mapGateway, IMemoryCache memoryCache, IOptions<MapOptions> mapOptions) : IGeocodingService
+public class GeocodingService(IMapGateway mapGateway, IAppCache cache, IOptions<MapOptions> mapOptions) : IGeocodingService
 {
   public async Task<Result<ReverseResult>> ReverseAsync(double latitude, double longitude, CancellationToken cancellationToken)
   {
     if (!Geo.ValidLatLng(latitude, longitude)) return Errors.InvalidLocation;
     var settings = mapOptions.Value;
     var cacheKey = $"rev:{latitude.ToString("F4", CultureInfo.InvariantCulture)}:{longitude.ToString("F4", CultureInfo.InvariantCulture)}";
-    return await memoryCache.GetOrAddAsync<ReverseResult>(cacheKey, TimeSpan.FromMinutes(settings.ReverseCacheMinutes), async () =>
+    return await cache.GetOrAddAsync<ReverseResult>(cacheKey, TimeSpan.FromMinutes(settings.ReverseCacheMinutes), async () =>
     {
       var mapQuery = new MapQuery().AddLatLng("latlng", latitude, longitude).Add("limit", 1)
         .AddIf(settings.IncludeDeprecatedAdministrativeUnit, "has_deprecated_administrative_unit", "true");
@@ -38,7 +38,7 @@ public class GeocodingService(IMapGateway mapGateway, IMemoryCache memoryCache, 
     var normalizedLimit = Math.Clamp(limit ?? 5, 1, PlaceService.MaxLimit);
     var settings = mapOptions.Value;
     var cacheKey = $"fwd:{address.ToLowerInvariant()}:{normalizedLimit}";
-    return await memoryCache.GetOrAddAsync<List<GeocodeResult>>(cacheKey, TimeSpan.FromMinutes(settings.ReverseCacheMinutes), async () =>
+    return await cache.GetOrAddAsync<List<GeocodeResult>>(cacheKey, TimeSpan.FromMinutes(settings.ReverseCacheMinutes), async () =>
     {
       var mapQuery = new MapQuery().Add("address", address).Add("limit", normalizedLimit)
         .AddIf(settings.IncludeDeprecatedAdministrativeUnit, "has_deprecated_administrative_unit", "true");
@@ -54,7 +54,7 @@ public class GeocodingService(IMapGateway mapGateway, IMemoryCache memoryCache, 
     if (!Geo.ValidLatLng(latitude, longitude)) return Errors.InvalidLocation;
     var settings = mapOptions.Value;
     var cacheKey = $"str:{latitude.ToString("F4", CultureInfo.InvariantCulture)}:{longitude.ToString("F4", CultureInfo.InvariantCulture)}";
-    return await memoryCache.GetOrAddAsync<StreetResult>(cacheKey, TimeSpan.FromMinutes(settings.ReverseCacheMinutes), async () =>
+    return await cache.GetOrAddAsync<StreetResult>(cacheKey, TimeSpan.FromMinutes(settings.ReverseCacheMinutes), async () =>
     {
       var mapQuery = new MapQuery().AddLatLng("latlng", latitude, longitude).AddIf(settings.IncludeDeprecatedAdministrativeUnit, "has_deprecated_administrative_unit", "true");
       var responseResult = await mapGateway.GetAsync("v2/geocode/street", mapQuery, cancellationToken);

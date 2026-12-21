@@ -41,7 +41,7 @@ public class GroupMonitorService(
 
   private async Task PurgeAsync(DateTimeOffset currentTime, CancellationToken cancellationToken)
   {
-    if (!cooldown.TryAcquire("group:purge", TimeSpan.FromHours(1))) return;
+    if (!await cooldown.TryAcquireAsync("group:purge", TimeSpan.FromHours(1), cancellationToken)) return;
     var deletedCount = await groupMessageRepository.PurgeOlderThanAsync(currentTime.AddDays(-groupOptions.Value.MessageRetentionDays), cancellationToken);
     if (deletedCount > 0) logger.LogInformation("Đã xoá {Count} tin nhắn nhóm quá {Days} ngày", deletedCount, groupOptions.Value.MessageRetentionDays);
   }

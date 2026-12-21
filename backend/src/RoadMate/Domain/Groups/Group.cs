@@ -6,7 +6,7 @@ using RoadMate.Domain.ValueObjects;
 
 namespace RoadMate.Domain.Groups;
 
-public sealed class Group : FullAuditedEntity, IAggregateRoot
+public sealed partial class Group : FullAuditedEntity, IAggregateRoot
 {
   public const int DefaultMaxMembers = 10;
   public const int MinAllowedMembers = 2;

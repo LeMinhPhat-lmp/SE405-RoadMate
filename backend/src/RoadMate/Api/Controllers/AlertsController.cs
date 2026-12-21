@@ -8,7 +8,7 @@ namespace RoadMate.Api.Controllers;
 public class AlertsController(IAlertService alertService, IAlertLifecycleService alertLifecycleService) : ApiControllerBase
 {
   /// <remarks> 
-  /// ⚠ CẦN CẤU HÌNH để chạy đúng mục đích: Sms:Provider=esms (+ ApiKey/SecretKey/Brandname) để gửi SMS thật; Firebase:CredentialPath cho push.
+  /// ⚠ CẦN CẤU HÌNH để chạy đúng mục đích: Sms:Provider=textbee (hoặc esms) để gửi SMS thật; Firebase:CredentialPath cho push.
   /// Nếu chưa cấu hình, cảnh báo vẫn được tạo nhưng "gửi" chỉ là ghi log.
   /// </remarks>
   [HttpPost("trips/{tripId:guid}/alerts")]

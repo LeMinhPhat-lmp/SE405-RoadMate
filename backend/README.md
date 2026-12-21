@@ -47,7 +47,7 @@ Optional local-dev settings in `.env.Development`:
 - **Firebase (`Firebase__CredentialPath`)**: Place your Firebase service-account JSON under `src/RoadMate/secrets/` and point `Firebase__CredentialPath` to it (e.g. `./src/RoadMate/secrets/your_credential.json`). If omitted, push notifications are logged only and media pre-signed URL endpoints return `503 STORAGE_NOT_CONFIGURED`.
 - **Goong Maps (`Goong__ApiKey`)**: Optional unless testing `/routes/*`, `/places/*`, or `/trips/{id}/route`.
 - **LLM Chatbot (`Llm__Provider`, `Llm__ApiKey`)**: Set `Llm__Provider=mock` to test chatbot endpoints without an API key, or provide your Gemini/OpenAI key.
-- **SMS (`Sms__Provider`)**: Defaults to `log` in `appsettings.json` (prints SMS to logs instead of calling eSMS).
+- **SMS (`Sms__Provider`)**: Defaults to `log` in `appsettings.json` (prints SMS to logs instead of sending real SMS). Set `Sms__Provider=textbee` with `Sms__TextBee__ApiKey` (and optional `Sms__TextBee__DeviceId`) to send via [TextBee](https://textbee.dev), or `Sms__Provider=esms` for eSMS.
 
 ### 4. Restore & Run
 
@@ -146,7 +146,7 @@ Variables in `.env.Development` are automatically loaded at startup by `EnvLoade
 | `ConnectionStrings__Default` | `Host=localhost;Port=5432;...` | `Host=postgres;Port=5432;...` | Must match your PostgreSQL host & credentials |
 | `Firebase__CredentialPath` | Optional | Optional | Path to Firebase service-account JSON |
 | `Goong__ApiKey` | Optional | Optional | Required for maps/routing endpoints |
-| `Sms__Provider` | `log` (default) or `esms` | `log` (default) or `esms` | Set `Sms__ESms__*` only when using `esms` |
+| `Sms__Provider` | `log` (default), `textbee`, or `esms` | `log` (default), `textbee`, or `esms` | Set `Sms__TextBee__*` for `textbee` or `Sms__ESms__*` for `esms` |
 | `Llm__Provider` / `Llm__ApiKey` | `gemini`, `openai`, or `mock` | `gemini`, `openai`, or `mock` | Use `mock` to test chatbot without an API key |
 
 ---
