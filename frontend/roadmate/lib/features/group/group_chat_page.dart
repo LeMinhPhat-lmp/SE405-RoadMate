@@ -1,0 +1,398 @@
+part of '../../main.dart';
+
+/// RM/26 – group chat: preset quick messages, free text and "share my
+/// location". New messages are polled every few seconds.
+class GroupChatPage extends StatefulWidget {
+  const GroupChatPage({
+    required this.api,
+    required this.group,
+    required this.myUserId,
+    this.runtime,
+    this.pollInterval = const Duration(seconds: 4),
+    super.key,
+  });
+  final RoadMateApi api;
+  final Map<String, dynamic> group;
+  final String? myUserId;
+  final TripRuntime? runtime;
+  final Duration pollInterval;
+
+  @override
+  State<GroupChatPage> createState() => _GroupChatPageState();
+}
+
+class _GroupChatPageState extends State<GroupChatPage> {
+  final text = TextEditingController();
+  final scroll = ScrollController();
+  final List<Map<String, dynamic>> messages = [];
+  Timer? _poll;
+  bool loading = true;
+  bool sending = false;
+  bool _polling = false;
+  String? error;
+
+  String get groupId => widget.group['id'] as String;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_fetch());
+    _poll = Timer.periodic(widget.pollInterval, (_) => unawaited(_fetch()));
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    text.dispose();
+    scroll.dispose();
+    super.dispose();
+  }
+
+  DateTime? get _latest {
+    DateTime? latest;
+    for (final message in messages) {
+      final at = parseTime(message['createdAt']);
+      if (at != null && (latest == null || at.isAfter(latest))) latest = at;
+    }
+    return latest;
+  }
+
+  Future<void> _fetch() async {
+    if (_polling) return;
+    _polling = true;
+    try {
+      final fresh = await widget.api.getGroupMessages(groupId, since: _latest);
+      if (!mounted) return;
+      final known = messages.map((message) => message['id']).toSet();
+      final added = fresh.where((message) => !known.contains(message['id']));
+      setState(() {
+        messages
+          ..addAll(added)
+          ..sort(
+            (a, b) => (parseTime(a['createdAt']) ?? DateTime(0)).compareTo(
+              parseTime(b['createdAt']) ?? DateTime(0),
+            ),
+          );
+        error = null;
+        loading = false;
+      });
+      if (added.isNotEmpty) _scrollToEnd();
+    } on Object catch (exception) {
+      if (mounted) {
+        setState(() {
+          error = '$exception';
+          loading = false;
+        });
+      }
+    } finally {
+      _polling = false;
+    }
+  }
+
+  void _scrollToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (scroll.hasClients) {
+        scroll.animateTo(
+          scroll.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  Future<void> _send({
+    required String type,
+    String? quickType,
+    String? body,
+    double? lat,
+    double? lng,
+  }) async {
+    if (sending) return;
+    setState(() => sending = true);
+    try {
+      final message = await widget.api.sendGroupMessage(
+        groupId,
+        type: type,
+        clientId: '$type-${DateTime.now().microsecondsSinceEpoch}',
+        quickType: quickType,
+        text: body,
+        lat: lat,
+        lng: lng,
+      );
+      if (!mounted) return;
+      setState(() {
+        if (!messages.any((item) => item['id'] == message['id'])) {
+          messages.add(message);
+        }
+      });
+      if (type == 'text') text.clear();
+      _scrollToEnd();
+    } on Object catch (exception) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Không gửi được: $exception')));
+      }
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  Future<void> _sendLocation() async {
+    LatLng? point = widget.runtime?.latestPoint;
+    if (point == null) {
+      try {
+        final position = await currentPositionWithPermission();
+        point = LatLng(position.latitude, position.longitude);
+      } on Object catch (exception) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text('$exception')));
+        }
+        return;
+      }
+    }
+    await _send(type: 'location', lat: point.latitude, lng: point.longitude);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final members = groupMembers(widget.group);
+    final now = DateTime.now();
+    final online = members.where((m) => GroupRules.isFresh(m, now)).length;
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.group['name'] as String? ?? 'Nhóm'),
+            Text(
+              '${members.length} thành viên · $online đang chia sẻ vị trí',
+              style: const TextStyle(fontSize: 13, color: RoadMateColors.muted),
+            ),
+          ],
+        ),
+      ),
+      body: Column(
+        children: [
+          if (error != null && messages.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: ErrorBanner(error!),
+            ),
+          Expanded(
+            child: loading
+                ? const Center(child: CircularProgressIndicator())
+                : messages.isEmpty
+                ? const EmptyState(
+                    text:
+                        'Chưa có tin nhắn. Gửi "Dừng nghỉ" hay "Hết xăng" '
+                        'cho cả đoàn chỉ với 1 chạm.',
+                  )
+                : ListView.builder(
+                    controller: scroll,
+                    padding: const EdgeInsets.all(16),
+                    itemCount: messages.length,
+                    itemBuilder: (context, index) => _MessageBubble(
+                      message: messages[index],
+                      mine: messages[index]['senderId'] == widget.myUserId,
+                    ),
+                  ),
+          ),
+          SafeArea(
+            top: false,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              color: Theme.of(context).colorScheme.surface,
+              child: Column(
+                children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final quick in QuickMessage.all)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ActionChip(
+                              label: Text('${quick.emoji} ${quick.label}'),
+                              onPressed: sending
+                                  ? null
+                                  : () => _send(
+                                      type: 'quick',
+                                      quickType: quick.type,
+                                    ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Gửi vị trí của tôi',
+                        onPressed: sending ? null : _sendLocation,
+                        icon: const Icon(Icons.my_location),
+                      ),
+                      Expanded(
+                        child: TextField(
+                          controller: text,
+                          minLines: 1,
+                          maxLines: 3,
+                          textInputAction: TextInputAction.send,
+                          onSubmitted: (value) {
+                            if (value.trim().isNotEmpty) {
+                              unawaited(
+                                _send(type: 'text', body: value.trim()),
+                              );
+                            }
+                          },
+                          decoration: const InputDecoration(
+                            hintText: 'Nhắn cho cả đoàn…',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      IconButton.filled(
+                        tooltip: 'Gửi',
+                        onPressed: sending
+                            ? null
+                            : () {
+                                final value = text.text.trim();
+                                if (value.isNotEmpty) {
+                                  unawaited(_send(type: 'text', body: value));
+                                }
+                              },
+                        icon: const Icon(Icons.send),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MessageBubble extends StatelessWidget {
+  const _MessageBubble({required this.message, required this.mine});
+  final Map<String, dynamic> message;
+  final bool mine;
+
+  @override
+  Widget build(BuildContext context) {
+    final time = parseTime(message['createdAt']);
+    final type = message['type'] as String?;
+    final quick = QuickMessage.of(message['quickType'] as String?);
+    final deleted = message['isDeleted'] == true;
+    final lat = asDouble(message['lat']);
+    final lng = asDouble(message['lng']);
+    final highlight = quick?.type == 'need_help';
+
+    Widget content;
+    if (deleted) {
+      content = const Text(
+        'Tin nhắn đã bị xoá',
+        style: TextStyle(fontStyle: FontStyle.italic),
+      );
+    } else if (type == 'location' && lat != null && lng != null) {
+      content = InkWell(
+        onTap: () => launchUrl(
+          Uri.parse(googleMapsLink(lat, lng)),
+          mode: LaunchMode.externalApplication,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.place, size: 18),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                message['placeName'] as String? ??
+                    'Đã chia sẻ vị trí · mở bản đồ',
+                style: const TextStyle(decoration: TextDecoration.underline),
+              ),
+            ),
+          ],
+        ),
+      );
+    } else if (type == 'image' && message['mediaUrl'] != null) {
+      content = ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Image.network(
+          message['mediaUrl'] as String,
+          width: 200,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => const Icon(Icons.broken_image),
+        ),
+      );
+    } else if (quick != null) {
+      content = Text(
+        '${quick.emoji} ${quick.label}',
+        style: const TextStyle(fontWeight: FontWeight.w700),
+      );
+    } else {
+      content = Text(message['text'] as String? ?? '');
+    }
+
+    final bubbleColor = highlight
+        ? RoadMateColors.danger.withValues(alpha: 0.18)
+        : mine
+        ? RoadMateColors.primarySoft
+        : Theme.of(context).colorScheme.surfaceContainerHighest;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: mine
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (!mine) ...[
+            InitialAvatar(message['senderName'] as String?, radius: 15),
+            const SizedBox(width: 8),
+          ],
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: bubbleColor,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (!mine)
+                    Text(
+                      message['senderName'] as String? ?? '',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: RoadMateColors.primaryDeep,
+                      ),
+                    ),
+                  DefaultTextStyle.merge(
+                    style: TextStyle(color: mine ? RoadMateColors.ink : null),
+                    child: content,
+                  ),
+                  if (time != null)
+                    Text(
+                      formatClock(time),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: mine ? RoadMateColors.muted : null,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

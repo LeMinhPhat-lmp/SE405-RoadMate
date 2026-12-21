@@ -37,6 +37,7 @@ class _FakeBackend extends http.BaseClient {
     Object body = <String, Object>{};
     if (path.endsWith('/trips')) body = [trip];
     if (path.endsWith('/emergency-contacts')) body = <Object>[];
+    if (path.endsWith('/groups')) body = <Object>[];
     if (path.endsWith('/memories')) body = <Object>[];
     if (path.endsWith('/me')) body = {'name': 'Minh Khang', 'idleMinutes': 15};
     if (path.endsWith('/summary')) {
@@ -95,8 +96,8 @@ void main() {
     await openTab('Nhật ký');
     expect(find.text('Chuyến đã đi'.toUpperCase()), findsOneWidget);
 
-    await openTab('Liên hệ');
-    expect(find.text('Liên hệ khẩn cấp'), findsOneWidget);
+    await openTab('Nhóm');
+    expect(find.text('Đi nhóm'), findsOneWidget);
     expect(find.text('Nhật ký'), findsOneWidget, reason: 'only the tab label');
 
     await openTab('Tôi');

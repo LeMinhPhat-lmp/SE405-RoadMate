@@ -576,6 +576,115 @@ class RoadMateApi {
   Future<Map<String, dynamic>> reverseGeocode(double lat, double lng) async =>
       _map(await _request('GET', '/places/reverse?lat=$lat&lng=$lng'));
 
+  // ---------- Groups (doc 3.7)
+
+  Future<List<Map<String, dynamic>>> getGroups() async =>
+      _list(await _request('GET', '/groups'));
+
+  /// Full room: code, members with last positions, meeting point.
+  Future<Map<String, dynamic>> getGroup(String id) async =>
+      _map(await _request('GET', '/groups/$id'));
+
+  Future<Map<String, dynamic>> createGroup({
+    required String name,
+    String? meetingName,
+    double? meetingLat,
+    double? meetingLng,
+    DateTime? departAt,
+  }) async => _map(
+    await _request(
+      'POST',
+      '/groups',
+      body: {
+        'name': name,
+        'meetingName': meetingName,
+        'meetingLat': meetingLat,
+        'meetingLng': meetingLng,
+        'departAt': departAt?.toUtc().toIso8601String(),
+      },
+    ),
+  );
+
+  /// Joins with the 6-character invite code.
+  Future<Map<String, dynamic>> joinGroup(String code) async =>
+      _map(await _request('POST', '/groups/join', body: {'code': code}));
+
+  Future<void> leaveGroup(String id) => _request('POST', '/groups/$id/leave');
+
+  Future<void> removeGroupMember(String id, String memberUserId) =>
+      _request('DELETE', '/groups/$id/members/$memberUserId');
+
+  Future<dynamic> setMeetingPoint(
+    String id, {
+    String? name,
+    required double lat,
+    required double lng,
+    DateTime? departAt,
+  }) => _request(
+    'PUT',
+    '/groups/$id/meeting-point',
+    body: {
+      'name': name,
+      'lat': lat,
+      'lng': lng,
+      'departAt': departAt?.toUtc().toIso8601String(),
+    },
+  );
+
+  /// Leader starts riding: straggler alerts turn on.
+  Future<dynamic> startGroup(String id) =>
+      _request('POST', '/groups/$id/start');
+
+  Future<dynamic> closeGroup(String id) =>
+      _request('POST', '/groups/$id/close');
+
+  Future<dynamic> regenerateGroupCode(String id) =>
+      _request('POST', '/groups/$id/code');
+
+  /// Messages newer than [since] (all recent ones when null).
+  Future<List<Map<String, dynamic>>> getGroupMessages(
+    String id, {
+    DateTime? since,
+  }) async => _list(
+    await _request(
+      'GET',
+      since == null
+          ? '/groups/$id/messages'
+          : '/groups/$id/messages?since=${Uri.encodeQueryComponent(since.toUtc().toIso8601String())}',
+    ),
+  );
+
+  /// [type] is quick | text | location. The same [clientId] on a retry
+  /// never posts the message twice.
+  Future<Map<String, dynamic>> sendGroupMessage(
+    String id, {
+    required String type,
+    required String clientId,
+    String? quickType,
+    String? text,
+    double? lat,
+    double? lng,
+    String? placeName,
+  }) async => _map(
+    await _request(
+      'POST',
+      '/groups/$id/messages',
+      body: {
+        'type': type,
+        'clientId': clientId,
+        'quickType': quickType,
+        'text': text,
+        'lat': lat,
+        'lng': lng,
+        'placeName': placeName,
+      },
+    ),
+  );
+
+  /// Shares the trip's live position with the group (null detaches).
+  Future<dynamic> attachTripToGroup(String tripId, String? groupId) =>
+      _request('PUT', '/trips/$tripId/group', body: {'groupId': groupId});
+
   // ---------- Telemetry
 
   Future<void> addPoints(String tripId, List<Map<String, dynamic>> points) =>
