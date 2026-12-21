@@ -46,12 +46,13 @@ class RoadMateApi {
     );
   }
 
-  Future<Map<String, String>> _headers() async {
-    _prefs ??= await SharedPreferences.getInstance();
+  Future<Map<String, String>> _headers({bool includeCredentials = true}) async {
     final headers = {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
     };
+    if (!includeCredentials) return headers;
+    _prefs ??= await SharedPreferences.getInstance();
     if (FirebaseBridge.available) {
       final token = await FirebaseAuth.instance.currentUser?.getIdToken();
       if (token != null) headers['Authorization'] = 'Bearer $token';
@@ -61,10 +62,15 @@ class RoadMateApi {
     return headers;
   }
 
-  Future<dynamic> _request(String method, String path, {Object? body}) async {
+  Future<dynamic> _request(
+    String method,
+    String path, {
+    Object? body,
+    bool anonymous = false,
+  }) async {
     final uri = _uri(path);
     final request = http.Request(method, uri);
-    request.headers.addAll(await _headers());
+    request.headers.addAll(await _headers(includeCredentials: !anonymous));
     if (body != null) request.body = jsonEncode(body);
     final http.StreamedResponse response;
     try {
@@ -363,6 +369,10 @@ class RoadMateApi {
   Future<Map<String, dynamic>> getTripSummary(String id) async =>
       _map(await _request('GET', '/trips/$id/summary'));
 
+  /// Returns weather for the origin, waypoints and destination of a trip.
+  Future<Map<String, dynamic>> getTripWeather(String id) async =>
+      _map(await _request('GET', '/trips/$id/weather'));
+
   Future<void> setRest(String tripId, int minutes) =>
       _request('POST', '/trips/$tripId/rest', body: {'minutes': minutes});
 
@@ -576,6 +586,142 @@ class RoadMateApi {
   Future<Map<String, dynamic>> reverseGeocode(double lat, double lng) async =>
       _map(await _request('GET', '/places/reverse?lat=$lat&lng=$lng'));
 
+  // ---------- Groups (doc 3.7)
+
+  Future<List<Map<String, dynamic>>> getGroups() async =>
+      _list(await _request('GET', '/groups'));
+
+  /// Full room: code, members with last positions, meeting point.
+  Future<Map<String, dynamic>> getGroup(String id) async =>
+      _map(await _request('GET', '/groups/$id'));
+
+  Future<Map<String, dynamic>> createGroup({
+    required String name,
+    String? meetingName,
+    double? meetingLat,
+    double? meetingLng,
+    DateTime? departAt,
+  }) async => _map(
+    await _request(
+      'POST',
+      '/groups',
+      body: {
+        'name': name,
+        'meetingName': meetingName,
+        'meetingLat': meetingLat,
+        'meetingLng': meetingLng,
+        'departAt': departAt?.toUtc().toIso8601String(),
+      },
+    ),
+  );
+
+  /// Joins with the 6-character invite code.
+  Future<Map<String, dynamic>> joinGroup(String code) async =>
+      _map(await _request('POST', '/groups/join', body: {'code': code}));
+
+  Future<void> leaveGroup(String id) => _request('POST', '/groups/$id/leave');
+
+  Future<void> removeGroupMember(String id, String memberUserId) =>
+      _request('DELETE', '/groups/$id/members/$memberUserId');
+
+  Future<dynamic> setMeetingPoint(
+    String id, {
+    String? name,
+    required double lat,
+    required double lng,
+    DateTime? departAt,
+  }) => _request(
+    'PUT',
+    '/groups/$id/meeting-point',
+    body: {
+      'name': name,
+      'lat': lat,
+      'lng': lng,
+      'departAt': departAt?.toUtc().toIso8601String(),
+    },
+  );
+
+  /// Leader starts riding: straggler alerts turn on.
+  Future<dynamic> startGroup(String id) =>
+      _request('POST', '/groups/$id/start');
+
+  Future<dynamic> closeGroup(String id) =>
+      _request('POST', '/groups/$id/close');
+
+  Future<dynamic> regenerateGroupCode(String id) =>
+      _request('POST', '/groups/$id/code');
+
+  Future<Map<String, dynamic>> groupMessagePage(
+    String id, {
+    String? cursor,
+  }) async {
+    final query = Uri(queryParameters: {'limit': '50', 'cursor': ?cursor})
+        .query;
+    return _map(await _request('GET', '/groups/$id/messages/paged?$query'));
+  }
+
+  /// Messages newer than [since] (all recent ones when null).
+  Future<List<Map<String, dynamic>>> getGroupMessages(
+    String id, {
+    DateTime? since,
+  }) async => _list(
+    await _request(
+      'GET',
+      since == null
+          ? '/groups/$id/messages'
+          : '/groups/$id/messages?since=${Uri.encodeQueryComponent(since.toUtc().toIso8601String())}',
+    ),
+  );
+
+  /// [type] is quick | text | location. The same [clientId] on a retry
+  /// never posts the message twice.
+  Future<Map<String, dynamic>> sendGroupMessage(
+    String id, {
+    required String type,
+    required String clientId,
+    String? quickType,
+    String? text,
+    double? lat,
+    double? lng,
+    String? placeName,
+  }) async => _map(
+    await _request(
+      'POST',
+      '/groups/$id/messages',
+      body: {
+        'type': type,
+        'clientId': clientId,
+        'quickType': quickType,
+        'text': text,
+        'lat': lat,
+        'lng': lng,
+        'placeName': placeName,
+      },
+    ),
+  );
+
+  /// Shares the trip's live position with the group (null detaches).
+  Future<dynamic> attachTripToGroup(String tripId, String? groupId) =>
+      _request('PUT', '/trips/$tripId/group', body: {'groupId': groupId});
+  Future<List<Map<String, dynamic>>> getNearbyPlaces({
+    required double lat,
+    required double lng,
+    required String type,
+    int radiusMeters = 5000,
+    int limit = 10,
+  }) async {
+    final query = Uri(
+      queryParameters: {
+        'lat': '$lat',
+        'lng': '$lng',
+        'type': type,
+        'radius': '$radiusMeters',
+        'limit': '$limit',
+      },
+    ).query;
+    return _list(await _request('GET', '/places/nearby?$query'));
+  }
+
   // ---------- Telemetry
 
   Future<void> addPoints(String tripId, List<Map<String, dynamic>> points) =>
@@ -602,4 +748,21 @@ class RoadMateApi {
 
   Future<Map<String, dynamic>> createTrackingLink(String tripId) async =>
       _map(await _request('POST', '/trips/$tripId/tracking-link'));
+
+  Future<Map<String, dynamic>> getPublicTracking(String token) async => _map(
+    await _request(
+      'GET',
+      '/public/track/${Uri.encodeComponent(token)}',
+      anonymous: true,
+    ),
+  );
+
+  Future<Map<String, dynamic>> getPublicTrackingRoute(String token) async =>
+      _map(
+        await _request(
+          'GET',
+          '/public/track/${Uri.encodeComponent(token)}/route',
+          anonymous: true,
+        ),
+      );
 }

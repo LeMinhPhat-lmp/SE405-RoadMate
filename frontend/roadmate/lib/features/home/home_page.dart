@@ -163,39 +163,81 @@ class _HomePageState extends State<HomePage> with RefreshableTab<HomePage> {
             ),
             const SizedBox(height: 16),
             Material(
-              color: Theme.of(context).colorScheme.surface,
-              borderRadius: BorderRadius.circular(18),
+              color: RoadMateColors.rideHeader,
+              borderRadius: BorderRadius.circular(20),
+              clipBehavior: Clip.antiAlias,
               child: InkWell(
-                borderRadius: BorderRadius.circular(18),
                 onTap: () => _plan(),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 18, vertical: 22),
                   child: Row(
                     children: [
-                      const Icon(Icons.search, color: RoadMateColors.muted),
-                      const SizedBox(width: 10),
-                      const Expanded(
-                        child: Text(
-                          'Bạn muốn phượt đi đâu?',
-                          style: TextStyle(color: RoadMateColors.muted),
+                      Icon(Icons.route_rounded, size: 34, color: Colors.white),
+                      SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Bạn muốn đi đâu?',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 20,
+                                color: Colors.white,
+                              ),
+                            ),
+                            SizedBox(height: 4),
+                            Text(
+                              'Lập chuyến đi mới',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white70,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      FilledButton(
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size(0, 38),
-                        ),
-                        onPressed: () => _plan(),
-                        child: const Text('Chuyến mới'),
-                      ),
+                      Icon(Icons.arrow_forward_rounded, color: Colors.white),
                     ],
                   ),
                 ),
               ),
             ),
+            const SizedBox(height: 12),
+            Row(
+              spacing: 10,
+              children: [
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => UtilityPage(
+                          api: widget.api,
+                          runtime: widget.runtime,
+                        ),
+                      ),
+                    ),
+                    icon: const Icon(Icons.explore_outlined),
+                    label: const Text('Tiện ích'),
+                  ),
+                ),
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => SharedTripPage(api: widget.api),
+                      ),
+                    ),
+                    icon: const Icon(Icons.share_location),
+                    label: const Text('Theo dõi'),
+                  ),
+                ),
+              ],
+            ),
             if (widget.runtime.isTracking) ...[
               const SectionLabel('Đang đi'),
               Card(
-                color: RoadMateColors.primaryDeep,
+                color: RoadMateColors.rideHeader,
                 child: ListTile(
                   leading: const Icon(Icons.navigation, color: Colors.white),
                   title: Text(
@@ -278,6 +320,18 @@ class _HomePageState extends State<HomePage> with RefreshableTab<HomePage> {
                             ),
                           ),
                           const SizedBox(width: 10),
+                          IconButton(
+                            tooltip: 'Thời tiết trên tuyến',
+                            icon: const Icon(Icons.cloud_outlined),
+                            onPressed: () => Navigator.of(context).push<void>(
+                              MaterialPageRoute(
+                                builder: (_) => TripWeatherPage(
+                                  api: widget.api,
+                                  tripId: trip['id'] as String,
+                                ),
+                              ),
+                            ),
+                          ),
                           OutlinedButton(
                             onPressed: () => _plan(trip),
                             child: const Text('Sửa'),
@@ -327,7 +381,7 @@ class _HomePageState extends State<HomePage> with RefreshableTab<HomePage> {
                                 children: [
                                   const Icon(
                                     Icons.landscape_outlined,
-                                    color: RoadMateColors.primaryDeep,
+                                    color: RoadMateColors.rideHeader,
                                   ),
                                   const Spacer(),
                                   Text(

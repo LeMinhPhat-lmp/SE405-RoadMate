@@ -13,6 +13,7 @@ class _AuthPageState extends State<AuthPage> {
   final password = TextEditingController();
   final name = TextEditingController();
   bool registering = false;
+  bool revealPassword = false;
   bool loading = false;
   bool acceptedTerms = false;
   String? error;
@@ -26,6 +27,7 @@ class _AuthPageState extends State<AuthPage> {
   }
 
   Future<void> submit() async {
+    if (loading) return;
     final emailValue = email.text.trim();
     final passwordValue = password.text;
     final minLength = registering ? 8 : 6;
@@ -77,6 +79,7 @@ class _AuthPageState extends State<AuthPage> {
   }
 
   Future<void> resetPassword() async {
+    if (loading) return;
     final emailValue = email.text.trim();
     if (emailValue.isEmpty) {
       setState(() => error = 'Nhập email để nhận link đặt lại mật khẩu.');
@@ -113,7 +116,7 @@ class _AuthPageState extends State<AuthPage> {
                     width: 56,
                     height: 56,
                     decoration: BoxDecoration(
-                      color: RoadMateColors.primary,
+                      color: RoadMateColors.rideHeader,
                       borderRadius: BorderRadius.circular(18),
                     ),
                     child: const Icon(Icons.navigation, color: Colors.white),
@@ -152,10 +155,22 @@ class _AuthPageState extends State<AuthPage> {
                 const SizedBox(height: 12),
                 TextField(
                   controller: password,
-                  obscureText: true,
+                  obscureText: !revealPassword,
+                  enableSuggestions: false,
+                  autocorrect: false,
                   onSubmitted: (_) => submit(),
                   decoration: InputDecoration(
                     labelText: 'Mật khẩu',
+                    suffixIcon: IconButton(
+                      tooltip: revealPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu',
+                      icon: Icon(
+                        revealPassword
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                      ),
+                      onPressed: () =>
+                          setState(() => revealPassword = !revealPassword),
+                    ),
                     helperText: registering ? 'Ít nhất 8 ký tự' : null,
                   ),
                 ),
@@ -200,6 +215,7 @@ class _AuthPageState extends State<AuthPage> {
                       ? null
                       : () => setState(() {
                           registering = !registering;
+                          revealPassword = false;
                           error = null;
                         }),
                   child: Text(
@@ -208,6 +224,16 @@ class _AuthPageState extends State<AuthPage> {
                         : 'Chưa có tài khoản? Đăng ký',
                   ),
                 ),
+                if (!registering)
+                  OutlinedButton.icon(
+                    onPressed: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => SharedTripPage(api: widget.api),
+                      ),
+                    ),
+                    icon: const Icon(Icons.share_location),
+                    label: const Text('Theo dõi bằng liên kết'),
+                  ),
               ],
             ),
           ),

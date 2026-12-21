@@ -1,6 +1,37 @@
-# RoadMate Android frontend
+# RoadMate frontend
 
-The app runs in development mode without a Firebase cloud project. It uses
+## Testing the integrated ride features
+
+Run these commands from `frontend/roadmate` on `p1-final`. The Android app needs the Firebase client file described below. For a deployed API, supply its HTTPS URL including `/api/v1` as `ROAD_MATE_API_URL` in your shell. Use a test account and consented test contacts. A live backend can persist telemetry and send real SMS or push alerts, including automatic low-battery alerts.
+
+```bash
+flutter pub get
+flutter test --no-pub --concurrency=1
+flutter run --dart-define="ROAD_MATE_API_URL=${ROAD_MATE_API_URL:?Set the target API first}"
+```
+
+| Where | Check |
+|---|---|
+| Trang chủ | Open **Tiện ích**. Grant location access, change categories and open a marker. Tap **Theo dõi** to paste a shared link. |
+| Chuyến đi | Tap the weather icon on a draft before starting. Compare hourly times and warnings at each stop. |
+| Navigation | Tap **Thêm** or swipe up on the ETA. Open weather, nearby places or a group. Return to check the map orientation, voice guidance, recenter and night mode. |
+| Nhóm | Create a room, join from a second test account, exchange messages and attach a running trip to share location. |
+| Tôi | Manage emergency contacts. Use a staging API with delivery sinks for crash, SOS and low-battery tests. |
+
+## Preview the public tracking viewer
+
+Set `ROAD_MATE_API_URL` to the deployed HTTPS API including `/api/v1` and export it in your shell. The viewer works without signing in. The local server binds to loopback and only forwards public trip and route reads to that host. No change to the deployed CORS policy is needed.
+
+```bash
+flutter build web --no-web-resources-cdn --dart-define=ROAD_MATE_TRACKING_ONLY=true --dart-define=ROAD_MATE_API_URL=/api/v1
+python3 tool/preview_tracking.py
+```
+
+Open http://127.0.0.1:8080/ and paste a test sharing link. Stop with Ctrl+C. Rebuild with an absolute API URL before deploying to separate hosting.
+
+## Development login
+
+For a local development API, the app can run without a Firebase cloud project. It uses
 the ASP.NET Core API with `X-Dev-Uid: user1`, matching the backend's
 development authentication mode. The UI also opens when the backend is offline;
 API-backed screens show their request error until the backend is available.
@@ -23,6 +54,41 @@ flutter run --dart-define=ROAD_MATE_API_URL=http://192.168.1.10:5000/api/v1
 
 Make sure the backend listens on the LAN interface, Windows Firewall allows
 port `5000`, and the phone and computer are on the same network.
+
+## Parent tracking website (Flutter Web)
+
+The public share page opens at `/track/<token>` without requiring a RoadMate
+account. It reads live trip data from the backend; publishing a new website
+build is only needed when the Flutter app itself changes.
+
+Run locally in Chrome from `frontend/roadmate`:
+
+```bash
+flutter run -d chrome --dart-define=ROAD_MATE_TRACKING_ONLY=true --dart-define=ROAD_MATE_API_URL=http://localhost:5027/api/v1
+```
+
+To publish through Firebase Hosting:
+
+1. Select the Firebase project with `firebase use --add` (the existing project
+   is `se405-roadmate`).
+2. Build the web app with the deployed API URL:
+
+   ```bash
+   flutter build web --release --dart-define=ROAD_MATE_TRACKING_ONLY=true --dart-define=ROAD_MATE_API_URL=https://<API_HOST>/api/v1
+   ```
+
+3. Deploy the generated `build/web` files:
+
+   ```bash
+   firebase deploy --only hosting
+   ```
+
+`firebase.json` includes a single-page-app rewrite so direct `/track/<token>`
+links load Flutter. Configure the backend with `Tracking__BaseUrl` set to
+`https://<SITE_HOST>/track` and `Cors__AllowedOrigins__0` set to
+`https://<SITE_HOST>` (origin only, no `/track` path). Use the same host in both
+settings. Keep the Firebase Admin service-account key on the
+backend. Keep this key out of the web build.
 
 ## Firebase setup
 
@@ -103,6 +169,4 @@ the app re-syncs a restored Firebase session with `/api/v1/auth/sync` before
 showing the authenticated shell.
 
 Telemetry points that cannot be uploaded immediately are persisted locally and
-retried when tracking resumes. The current tracker flushes on app lifecycle
-changes; a true Android foreground service is still required for guaranteed
-recording after the operating system suspends the Flutter process.
+retried when tracking resumes. The tracker flushes on lifecycle changes and requests an Android foreground service while recording. Test background operation on your device before relying on it.

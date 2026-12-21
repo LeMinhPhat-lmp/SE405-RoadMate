@@ -184,8 +184,8 @@ class _NavigationPageState extends State<NavigationPage> {
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await runtime.stopTracking();
       await widget.api.finishTrip(id);
+      await runtime.stopTracking();
       runtime.markDataChanged();
       unawaited(
         navigator.pushReplacement(
@@ -219,107 +219,245 @@ class _NavigationPageState extends State<NavigationPage> {
     }
   }
 
+  ThemeData get _rideTheme => (_night ?? (_now.hour < 6 || _now.hour >= 18))
+      ? RoadMateTheme.dark()
+      : RoadMateTheme.light();
+
+  void _openTool(Widget page) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => Theme(data: _rideTheme, child: page),
+      ),
+    );
+  }
+
   Future<void> _more() async {
     final tripId = runtime.activeTripId;
     if (tripId == null) return;
-    final action = await showModalBottomSheet<VoidCallback>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
-      isScrollControlled: true,
-      builder: (context) {
-        Widget item(IconData icon, String title, VoidCallback run) => ListTile(
-          leading: Icon(icon),
-          title: Text(title),
-          onTap: () => Navigator.pop(context, run),
-        );
-        return SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    for (final (value, label) in [
-                      ('${runtime.averageSpeedKmh.round()}', 'TB km/h'),
-                      (formatDistance(runtime.distanceMeters), 'Đã đi'),
-                      (formatMinutes(runtime.movingSeconds / 60), 'Di chuyển'),
-                      (formatMinutes(runtime.restSeconds / 60), 'Nghỉ'),
-                    ])
-                      Expanded(
-                        child: MetricTile(value: value, label: label),
-                      ),
-                  ],
-                ),
-                item(Icons.local_cafe_outlined, 'Nghỉ chân', _rest),
-                item(
-                  Icons.photo_camera_outlined,
-                  'Chụp ảnh',
-                  () => MemoryCapture.photo(
-                    this.context,
-                    widget.api,
-                    tripId,
-                    runtime,
-                  ),
-                ),
-                item(
-                  Icons.edit_note,
-                  'Ghi chú',
-                  () => MemoryCapture.note(
-                    this.context,
-                    widget.api,
-                    tripId,
-                    runtime,
-                  ),
-                ),
-                item(
-                  Icons.share_outlined,
-                  trackingUrl == null
-                      ? 'Chia sẻ link theo dõi'
-                      : 'Đang chia sẻ với ${runtime.recipients.length} người',
-                  _share,
-                ),
-                const Divider(),
-                const Text(
-                  'Giao diện bản đồ',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 10),
-                FittedBox(
-                  child: SegmentedButton<bool?>(
-                    segments: const [
-                      ButtonSegment(value: null, label: Text('Tự động')),
-                      ButtonSegment(value: false, label: Text('Ngày')),
-                      ButtonSegment(value: true, label: Text('Đêm')),
-                    ],
-                    selected: {_night},
-                    onSelectionChanged: (modes) {
-                      setState(() => _night = modes.first);
-                      Navigator.pop(context);
-                    },
-                  ),
-                ),
-              ],
+    final tools = <(IconData, String, VoidCallback)>[
+      (
+        Icons.cloud_outlined,
+        'Thời tiết',
+        () => _openTool(TripWeatherPage(api: widget.api, tripId: tripId)),
+      ),
+      (
+        Icons.explore_outlined,
+        'Tiện ích',
+        () => _openTool(UtilityPage(api: widget.api, runtime: runtime)),
+      ),
+      (
+        Icons.groups_outlined,
+        'Đi nhóm',
+        () => _openTool(
+          Scaffold(
+            appBar: AppBar(title: const Text('Nhóm của bạn')),
+            body: GroupsPage(
+              api: widget.api,
+              runtime: runtime,
+              showTitle: false,
             ),
           ),
-        );
-      },
+        ),
+      ),
+      (Icons.local_cafe_outlined, 'Nghỉ chân', _rest),
+      (
+        Icons.photo_camera_outlined,
+        'Chụp ảnh',
+        () => MemoryCapture.photo(context, widget.api, tripId, runtime),
+      ),
+      (
+        Icons.edit_note,
+        'Ghi chú',
+        () => MemoryCapture.note(context, widget.api, tripId, runtime),
+      ),
+    ];
+    final action = await showModalBottomSheet<VoidCallback>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheet) => Theme(
+        data: _rideTheme,
+        child: Builder(
+          builder: (context) {
+            final colors = Theme.of(context).colorScheme;
+            return Material(
+              color: colors.surface,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(24),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: SafeArea(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        color: RoadMateColors.rideHeader,
+                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                        child: Column(
+                          children: [
+                            Container(
+                              width: 36,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: Colors.white54,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              spacing: 4,
+                              children: [
+                                for (final (value, label) in [
+                                  (
+                                    '${runtime.averageSpeedKmh.round()}',
+                                    'TB km/h',
+                                  ),
+                                  (
+                                    formatDistance(runtime.distanceMeters),
+                                    'Đã đi',
+                                  ),
+                                  (
+                                    formatMinutes(runtime.movingSeconds / 60),
+                                    'Di chuyển',
+                                  ),
+                                  (
+                                    formatMinutes(runtime.restSeconds / 60),
+                                    'Nghỉ',
+                                  ),
+                                ])
+                                  Expanded(
+                                    child: MetricTile(
+                                      value: value,
+                                      label: label,
+                                      inverted: true,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: LayoutBuilder(
+                          builder: (_, box) {
+                            final columns =
+                                box.maxWidth < 280 ||
+                                    MediaQuery.textScalerOf(context).scale(14) >
+                                        18
+                                ? 2
+                                : 3;
+                            return Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final (icon, title, run) in tools)
+                                  SizedBox(
+                                    width:
+                                        (box.maxWidth - 8 * (columns - 1)) /
+                                        columns,
+                                    child: FilledButton.tonal(
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor:
+                                            colors.surfaceContainerLow,
+                                        foregroundColor: colors.onSurface,
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 12,
+                                          horizontal: 3,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            16,
+                                          ),
+                                        ),
+                                      ),
+                                      onPressed: () =>
+                                          Navigator.pop(sheet, run),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            icon,
+                                            color: colors.primary,
+                                            size: 26,
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            title,
+                                            textAlign: TextAlign.center,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 14,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                      ListTile(
+                        leading: Icon(
+                          Icons.share_outlined,
+                          color: colors.primary,
+                        ),
+                        title: Text(
+                          trackingUrl == null
+                              ? 'Chia sẻ link theo dõi'
+                              : 'Chia sẻ lại link theo dõi',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.pop(sheet, _share),
+                      ),
+                      const Divider(height: 1),
+                      const SectionLabel('Giao diện bản đồ'),
+                      FittedBox(
+                        child: SegmentedButton<bool?>(
+                          segments: const [
+                            ButtonSegment(value: null, label: Text('Tự động')),
+                            ButtonSegment(value: false, label: Text('Ngày')),
+                            ButtonSegment(value: true, label: Text('Đêm')),
+                          ],
+                          selected: {_night},
+                          onSelectionChanged: (modes) {
+                            if (mounted) setState(() => _night = modes.first);
+                            Navigator.pop(sheet);
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
     );
     if (mounted && runtime.activeTripId == tripId) action?.call();
   }
 
   @override
   Widget build(BuildContext context) {
-    final night = _night ?? (_now.hour < 6 || _now.hour >= 18);
+    final night = _rideTheme.brightness == Brightness.dark;
     return Theme(
-      data: night ? RoadMateTheme.dark() : RoadMateTheme.light(),
+      data: _rideTheme,
       child: AnimatedBuilder(
         animation: runtime,
         builder: (context, _) {
           final ride = runtime.guidance;
           final eta = runtime.eta;
           final status = switch (true) {
+            _ when runtime.alerts.active =>
+              runtime.alerts.queued
+                  ? 'Đang chờ gửi cảnh báo khẩn cấp'
+                  : 'Cảnh báo khẩn cấp đang hoạt động',
             _ when ride.rerouting => 'Đang tìm tuyến đường mới…',
             _ when ride.accuracy > 40 => 'GPS yếu · Đang chờ vị trí chính xác',
             _ when ride.offRoute => 'Đã lệch tuyến · Đang chờ cập nhật',
@@ -493,7 +631,7 @@ class _TurnCard extends StatelessWidget {
         ? 'Đang cập nhật chỉ đường'
         : step?['instruction']?.toString() ?? 'Đi theo tuyến màu xanh';
     return Material(
-      color: const Color(0xff075342),
+      color: RoadMateColors.rideHeader,
       child: Padding(
         padding: EdgeInsets.symmetric(vertical: compact ? 2 : 10),
         child: Row(

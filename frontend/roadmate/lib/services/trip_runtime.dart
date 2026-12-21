@@ -1,13 +1,105 @@
 part of '../main.dart';
 
-enum SafetyEventType { crash, idle, restEnded }
+enum SafetyEventType { crash, idle, restEnded, offRoute, lowBattery }
 
 class SafetyEvent {
-  const SafetyEvent(this.type, {this.crash, this.stoppedFor});
+  const SafetyEvent(this.type, {this.crash, this.stoppedFor, this.isOffRoute});
   final SafetyEventType type;
   final CrashEvent? crash;
   final Duration? stoppedFor;
+  final bool? isOffRoute;
 }
+
+class RouteDeviationMonitor {
+  static const triggerDistanceMeters = 100.0;
+  static const recoveryDistanceMeters = 50.0;
+  static const requiredDuration = Duration(seconds: 30);
+  static const maxSampleGap = Duration(seconds: 15);
+
+  DateTime? _outsideSince;
+  DateTime? _insideSince;
+  DateTime? _lastSampleAt;
+  bool isOffRoute = false;
+
+  /// Returns true on sustained deviation, false on sustained recovery.
+  bool? update(double distanceMeters, DateTime sampleAt) {
+    final previousSampleAt = _lastSampleAt;
+    if (previousSampleAt != null &&
+        (sampleAt.isBefore(previousSampleAt) ||
+            sampleAt.difference(previousSampleAt) > maxSampleGap)) {
+      _outsideSince = null;
+      _insideSince = null;
+    }
+    _lastSampleAt = sampleAt;
+
+    if (!isOffRoute) {
+      if (distanceMeters <= triggerDistanceMeters) {
+        _outsideSince = null;
+        return null;
+      }
+      _outsideSince ??= sampleAt;
+      if (sampleAt.difference(_outsideSince!) >= requiredDuration) {
+        isOffRoute = true;
+        _outsideSince = null;
+        return true;
+      }
+      return null;
+    }
+
+    if (distanceMeters >= recoveryDistanceMeters) {
+      _insideSince = null;
+      return null;
+    }
+    _insideSince ??= sampleAt;
+    if (sampleAt.difference(_insideSince!) >= requiredDuration) {
+      isOffRoute = false;
+      _insideSince = null;
+      return false;
+    }
+    return null;
+  }
+
+  void reset() {
+    _outsideSince = null;
+    _insideSince = null;
+    _lastSampleAt = null;
+    isOffRoute = false;
+  }
+}
+
+double distanceFromRouteMeters(LatLng point, List<LatLng> route) {
+  if (route.isEmpty) return double.infinity;
+  if (route.length == 1) return metersBetween(point, route.single);
+
+  const metersPerDegree = 111320.0;
+  final longitudeScale =
+      metersPerDegree * math.cos(point.latitude * math.pi / 180);
+  var nearestDistance = double.infinity;
+  for (var index = 1; index < route.length; index++) {
+    final start = route[index - 1];
+    final end = route[index];
+    final startX = (start.longitude - point.longitude) * longitudeScale;
+    final startY = (start.latitude - point.latitude) * metersPerDegree;
+    final deltaX = (end.longitude - start.longitude) * longitudeScale;
+    final deltaY = (end.latitude - start.latitude) * metersPerDegree;
+    final segmentLengthSquared = deltaX * deltaX + deltaY * deltaY;
+    final projection = segmentLengthSquared == 0
+        ? 0.0
+        : (-(startX * deltaX + startY * deltaY) / segmentLengthSquared).clamp(
+            0.0,
+            1.0,
+          );
+    final distance = math.sqrt(
+      math.pow(startX + projection * deltaX, 2) +
+          math.pow(startY + projection * deltaY, 2),
+    );
+    if (distance < nearestDistance) nearestDistance = distance;
+  }
+  return nearestDistance;
+}
+
+bool isLowBatteryLevel(int? batteryLevel) =>
+    batteryLevel != null && batteryLevel < 15;
 
 /// Everything that runs while a trip is active: GPS recording, crash and
 /// idle detection, emergency alerts, navigation progress and live stats.
@@ -15,12 +107,17 @@ class SafetyEvent {
 class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
   TripRuntime(this.api) {
     WidgetsBinding.instance.addObserver(this);
-    alerts = SafetyAlertController(
+    SafetyAlertController controller(String key) => SafetyAlertController(
+      storageKey: key,
       api: api,
       positionProvider: _currentPosition,
       batteryProvider: () async => _tracker?.readBattery(),
       onLog: log,
     )..addListener(notifyListeners);
+    // Advisory retries must never occupy the emergency queue or silence crash detection.
+    alerts = controller('active_safety_alert');
+    routeAlerts = controller('active_route_alert');
+    batteryAlerts = controller('active_battery_alert');
     crashDetector = CrashDetector(onLog: log);
   }
 
@@ -33,6 +130,9 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
   Map<String, dynamic>? trip;
   RideGuidance guidance = RideGuidance();
   final List<LatLng> traveled = [];
+  final RouteDeviationMonitor _routeDeviationMonitor = RouteDeviationMonitor();
+  bool _offRouteAlertPending = false;
+  bool _batteryAlertCheckInProgress = false;
 
   // Live stats
   DateTime? startedAt;
@@ -46,7 +146,7 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
   LatLng? _lastPoint;
 
   // Safety
-  late final SafetyAlertController alerts;
+  late final SafetyAlertController alerts, routeAlerts, batteryAlerts;
   late final CrashDetector crashDetector;
   final IdleDetector idleDetector = IdleDetector();
   SafetyProfile profile = const SafetyProfile();
@@ -61,6 +161,28 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
   // Voice guidance
   final FlutterTts _tts = FlutterTts();
   bool voiceEnabled = true;
+
+  /// Group the active trip shares its live position with, if any.
+  String? get tripGroupId => trip?['groupId'] as String?;
+
+  /// Records that the active trip was attached to (or detached from) a
+  /// group, so the group screens show the right state without a reload.
+  void setTripGroup(String? groupId) {
+    final current = trip;
+    if (current == null) return;
+    trip = {...current, 'groupId': groupId};
+    final id = activeTripId;
+    if (id != null) {
+      unawaited(
+        SharedPreferences.getInstance().then((prefs) {
+          if (id == activeTripId) {
+            prefs.setString('active_trip_$id', jsonEncode(trip));
+          }
+        }),
+      );
+    }
+    notifyListeners();
+  }
 
   /// Bumped after a trip starts or finishes so screens reload their data.
   int dataVersion = 0;
@@ -112,8 +234,23 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> restore() async {
     unawaited(_loadVoicePreference());
-    await alerts.restore();
     final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(alerts.storageKey);
+    if (saved != null) {
+      final target = switch (jsonDecode(saved)['type']) {
+        'lowBattery' => batteryAlerts,
+        'offroute' => routeAlerts,
+        _ => null,
+      };
+      if (target != null && await prefs.setString(target.storageKey, saved)) {
+        await prefs.remove(alerts.storageKey);
+      }
+    }
+    await Future.wait([
+      alerts.restore(),
+      routeAlerts.restore(),
+      batteryAlerts.restore(),
+    ]);
     final tripId = prefs.getString('active_trip_id');
     if (tripId == null || isTracking) return;
     try {
@@ -159,6 +296,10 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     Map<String, dynamic>? tripData,
   }) async {
     await _tracker?.stop();
+    _routeDeviationMonitor.reset();
+    _routeDeviationMonitor.isOffRoute =
+        routeAlerts.tripId == tripId && !routeAlerts.resolutionPending;
+    _offRouteAlertPending = false;
     final tracker = TripTracker(
       api: api,
       tripId: tripId,
@@ -387,7 +528,101 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     if (guidance.shouldReroute(now) && guidance._time == position.timestamp) {
       unawaited(_reroute(guidance, point, now));
     }
+    if (position.accuracy <= 40 && guidance._time == position.timestamp) {
+      _checkRouteDeviation(point, position.timestamp);
+    }
     notifyListeners();
+  }
+
+  void _checkRouteDeviation(LatLng point, DateTime sampleAt) {
+    final routePoints = guidance.points;
+    if (!isTracking || routePoints.length < 2) return;
+    final distance = distanceFromRouteMeters(point, routePoints);
+    final changed = _routeDeviationMonitor.update(distance, sampleAt);
+    if (changed == null) return;
+
+    _offRouteAlertPending = changed;
+    if (changed) {
+      log('route deviation sustained at ${distance.round()} m');
+      unawaited(
+        NotificationService.show(
+          1005,
+          'Đang lệch lộ trình',
+          'Bạn đang cách tuyến dự kiến ${distance.round()} m. Hãy kiểm tra bản đồ.',
+        ),
+      );
+    } else {
+      log('route deviation cleared');
+      unawaited(
+        NotificationService.show(
+          1005,
+          'Đã trở lại lộ trình',
+          'Cảnh báo lệch tuyến đã được đóng.',
+        ),
+      );
+      if (routeAlerts.type == 'offroute') {
+        unawaited(_resolveOffRouteAlert());
+      }
+    }
+    _events.add(SafetyEvent(SafetyEventType.offRoute, isOffRoute: changed));
+    if (changed) unawaited(_ensureOffRouteAlert());
+  }
+
+  Future<void> _resolveOffRouteAlert() async {
+    try {
+      await routeAlerts.resolve();
+    } on Object catch (exception) {
+      log('off-route alert resolution failed: $exception');
+    }
+  }
+
+  Future<void> _ensureOffRouteAlert() async {
+    final id = activeTripId;
+    if (!_routeDeviationMonitor.isOffRoute ||
+        !_offRouteAlertPending ||
+        id == null ||
+        routeAlerts.active) {
+      return;
+    }
+    try {
+      await routeAlerts.raise(id, 'offroute');
+      if (routeAlerts.active && routeAlerts.type == 'offroute') {
+        _offRouteAlertPending = false;
+      }
+    } on Object catch (exception) {
+      log('off-route alert failed: $exception');
+    }
+  }
+
+  Future<void> _checkLowBatteryAlert() async {
+    final id = activeTripId;
+    if (!isTracking || id == null || _batteryAlertCheckInProgress) return;
+    _batteryAlertCheckInProgress = true;
+    try {
+      final battery = await _tracker?.readBattery();
+      if (!isTracking || activeTripId != id || !isLowBatteryLevel(battery)) {
+        return;
+      }
+      final prefs = await SharedPreferences.getInstance();
+      final key = 'low_battery_alerted_$id';
+      if (prefs.getBool(key) == true) return;
+
+      if (activeTripId != id || batteryAlerts.active) return;
+      unawaited(
+        NotificationService.show(
+          1006,
+          'Pin yếu · $battery%',
+          'Hãy sạc pin để tiếp tục chia sẻ vị trí.',
+        ),
+      );
+      _events.add(const SafetyEvent(SafetyEventType.lowBattery));
+      await batteryAlerts.raise(id, 'lowBattery');
+      if (batteryAlerts.tripId == id) await prefs.setBool(key, true);
+    } on Object catch (exception) {
+      log('low-battery check failed: $exception');
+    } finally {
+      _batteryAlertCheckInProgress = false;
+    }
   }
 
   void _accumulate(LatLng point, double speedKmh, DateTime now) {
@@ -423,6 +658,8 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
 
   void _tick() {
     final now = DateTime.now();
+    unawaited(_checkLowBatteryAlert());
+    if (_offRouteAlertPending) unawaited(_ensureOffRouteAlert());
     if (simulatedSpeedKmh != null) {
       crashDetector.addSpeed(simulatedSpeedKmh!, now);
       idleDetector.update(simulatedSpeedKmh!, now);
@@ -519,15 +756,32 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     maxSpeedKmh = asDouble(json['max']) ?? 0;
   }
 
+  Future<void> finishRide(String id) async {
+    final tracker = _tracker;
+    if (tracker == null || activeTripId != id) {
+      throw StateError('Chuyến đi đã thay đổi.');
+    }
+    await tracker.finish();
+    await stopTracking();
+    await clearFinishedTripAlert(id);
+    markDataChanged();
+  }
+
   Future<void> stopTracking() async {
     final id = activeTripId;
     await _tracker?.stop();
     _tracker = null;
     _stopSafetyMonitoring();
-    await _tts.stop();
+    try {
+      await _tts.stop();
+    } on Object {
+      /* Speech may be unavailable. */
+    }
     activeTripId = null;
     trip = null;
     guidance = RideGuidance();
+    _routeDeviationMonitor.reset();
+    _offRouteAlertPending = false;
     idleDetector.restUntil = null;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('active_trip_id');
@@ -538,6 +792,15 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
       await prefs.remove('active_trip_$id');
     }
     notifyListeners();
+  }
+
+  Future<void> clearFinishedTripAlert(String finishedTripId) async {
+    await Future.wait([
+      for (final controller in [alerts, routeAlerts, batteryAlerts])
+        controller.clearAfterTripFinished(finishedTripId),
+    ]);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('low_battery_alerted_$finishedTripId');
   }
 
   // ---------- Rider actions
@@ -557,7 +820,8 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
         ),
       );
     } on Object {
-      return latest ?? await Geolocator.getLastKnownPosition();
+      return latest ??
+          (kIsWeb ? null : await Geolocator.getLastKnownPosition());
     }
   }
 
@@ -567,7 +831,12 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     if (id == null) throw Exception('Hãy bắt đầu một chuyến đi trước.');
     _crashPromptOpen = false;
     _idlePromptOpen = false;
-    await alerts.raise(id, type);
+    final controller = switch (type) {
+      'lowBattery' => batteryAlerts,
+      'offroute' => routeAlerts,
+      _ => alerts,
+    };
+    await controller.raise(id, type);
   }
 
   /// "Tôi ổn" on the crash countdown: false alarm, nothing is sent.
@@ -692,9 +961,11 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     _tracker = null;
     unawaited(tracker?.stop());
     unawaited(_events.close());
-    alerts
-      ..removeListener(notifyListeners)
-      ..dispose();
+    for (final controller in [alerts, routeAlerts, batteryAlerts]) {
+      controller
+        ..removeListener(notifyListeners)
+        ..dispose();
+    }
     super.dispose();
   }
 }

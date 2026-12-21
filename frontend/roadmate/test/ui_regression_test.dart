@@ -41,6 +41,7 @@ class _FakeBackend extends http.BaseClient {
     Object body = <String, Object>{};
     if (path.endsWith('/trips')) body = [trip];
     if (path.endsWith('/emergency-contacts')) body = <Object>[];
+    if (path.endsWith('/groups')) body = <Object>[];
     if (path.endsWith('/memories')) body = <Object>[];
     if (path.endsWith('/me')) body = {'name': 'Minh Khang', 'idleMinutes': 15};
     if (path.endsWith('/summary')) {
@@ -99,8 +100,8 @@ void main() {
     await openTab('Nhật ký');
     expect(find.text('Chuyến đã đi'.toUpperCase()), findsOneWidget);
 
-    await openTab('Liên hệ');
-    expect(find.text('Liên hệ khẩn cấp'), findsOneWidget);
+    await openTab('Nhóm');
+    expect(find.text('Đi nhóm'), findsOneWidget);
     expect(find.text('Nhật ký'), findsOneWidget, reason: 'only the tab label');
 
     await openTab('Tôi');
@@ -230,7 +231,15 @@ void main() {
     await tester.tap(find.byTooltip('Thêm'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('Ghi chú'), findsOneWidget);
+    for (final action in [
+      'Ghi chú',
+      'Đi nhóm',
+      'Thời tiết',
+      'Tiện ích',
+      'Nghỉ chân',
+    ]) {
+      expect(find.text(action), findsOneWidget);
+    }
     await tester.tap(find.text('Đêm'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));

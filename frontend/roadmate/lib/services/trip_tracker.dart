@@ -25,7 +25,7 @@ class TripTracker {
   StreamSubscription<Position>? _subscription;
   Timer? _heartbeatTimer;
   final List<Map<String, dynamic>> _pending = [];
-  bool _flushInProgress = false;
+  Future<void>? _upload;
   SharedPreferences? _prefs;
   Position? latest;
   bool running = false;
@@ -70,7 +70,7 @@ class TripTracker {
   /// Android keeps a foreground service (persistent notification) so GPS is
   /// still recorded while the screen is locked.
   static LocationSettings _locationSettings() {
-    if (Platform.isAndroid) {
+    if (!kIsWeb && Platform.isAndroid) {
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
         distanceFilter: 2,
@@ -84,7 +84,7 @@ class TripTracker {
         ),
       );
     }
-    if (Platform.isIOS) {
+    if (!kIsWeb && Platform.isIOS) {
       return AppleSettings(
         accuracy: LocationAccuracy.high,
         distanceFilter: 2,
@@ -132,10 +132,11 @@ class TripTracker {
     if (_pending.length >= 15) await flush();
   }
 
-  Future<void> flush() async {
-    if (_pending.isEmpty || _flushInProgress) return;
-    if (simulatedOffline) return;
-    _flushInProgress = true;
+  Future<void> flush() =>
+      _upload ??= _flush().whenComplete(() => _upload = null);
+
+  Future<void> _flush() async {
+    if (_pending.isEmpty || simulatedOffline) return;
     try {
       final connectivity = await Connectivity().checkConnectivity();
       final network = !connectivity.contains(ConnectivityResult.none);
@@ -162,8 +163,6 @@ class TripTracker {
       }
     } catch (exception) {
       onError(exception);
-    } finally {
-      _flushInProgress = false;
     }
   }
 
@@ -172,6 +171,25 @@ class TripTracker {
   Future<void> _persistPending() async {
     _prefs ??= await SharedPreferences.getInstance();
     await _prefs!.setStringList(_storageKey, _pending.map(jsonEncode).toList());
+  }
+
+  /// Pause new samples until finish is acknowledged. A failed request
+  /// leaves the recording and safety monitors running.
+  Future<void> finish() async {
+    _subscription?.pause();
+    try {
+      await _upload;
+      await flush();
+      if (_pending.isNotEmpty) {
+        throw Exception(
+          'Chưa đồng bộ hết lộ trình. Hãy kiểm tra kết nối và thử lại.',
+        );
+      }
+      await api.finishTrip(tripId);
+    } on Object {
+      _subscription?.resume();
+      rethrow;
+    }
   }
 
   Future<void> stop() async {

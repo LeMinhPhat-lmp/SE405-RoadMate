@@ -14,7 +14,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:battery_plus/battery_plus.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show kIsWeb, ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -43,8 +43,11 @@ part 'features/trips/place_search_page.dart';
 part 'features/trips/trip_safety_page.dart';
 part 'features/home/home_page.dart';
 part 'features/trips/trips_page.dart';
+part 'features/trips/shared_trip_page.dart';
 part 'features/navigation/navigation_page.dart';
 part 'features/navigation/ride_map.dart';
+part 'features/weather/trip_weather_page.dart';
+part 'features/navigation/utility_page.dart';
 part 'features/safety/crash_alert_page.dart';
 part 'features/safety/alert_active_page.dart';
 part 'features/safety/sos_page.dart';
@@ -55,6 +58,10 @@ part 'features/journal/journal_page.dart';
 part 'features/journal/journal_detail_page.dart';
 part 'features/journal/trip_summary_page.dart';
 part 'features/journal/memory_capture.dart';
+part 'features/group/group_logic.dart';
+part 'features/group/groups_page.dart';
+part 'features/group/group_room_page.dart';
+part 'features/group/group_chat_page.dart';
 part 'features/contacts/contacts_page.dart';
 part 'features/contacts/contact_form_page.dart';
 part 'features/profile/profile_page.dart';
@@ -62,9 +69,13 @@ part 'features/profile/medical_info_page.dart';
 part 'features/profile/settings_page.dart';
 part 'widgets/common_widgets.dart';
 
-void main() {
+const trackingOnly = bool.fromEnvironment('ROAD_MATE_TRACKING_ONLY');
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  unawaited(FirebaseBridge.initialize());
+  if (!trackingOnly && trackingTokenFromUri(Uri.base) == null) {
+    await FirebaseBridge.initialize();
+  }
   unawaited(RoadMateApp.loadThemeMode());
   runApp(RoadMateApp(api: RoadMateApi(http.Client())));
 }

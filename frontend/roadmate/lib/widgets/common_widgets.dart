@@ -207,6 +207,7 @@ class RoadMap extends StatelessWidget {
     this.current,
     this.heading,
     this.extraMarkers = const [],
+    this.fitPoints = const [],
     this.interactive = true,
     this.initialZoom = 13,
     super.key,
@@ -221,12 +222,13 @@ class RoadMap extends StatelessWidget {
   final LatLng? current;
   final double? heading;
   final List<Marker> extraMarkers;
+  final List<LatLng> fitPoints;
   final bool interactive;
   final double initialZoom;
 
   @override
   Widget build(BuildContext context) {
-    final points = [...route, ...stops, ?current];
+    final points = [...route, ...stops, ...fitPoints, ?current];
     final fit = points.length >= 2
         ? CameraFit.coordinates(
             coordinates: points,
@@ -245,19 +247,16 @@ class RoadMap extends StatelessWidget {
         ),
       ),
       children: [
-        TileLayer(
-          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-          userAgentPackageName: 'com.example.roadmate',
-        ),
+        const _RoadTiles(),
         PolylineLayer(
           polylines: [
             if (route.length >= 2)
               Polyline(
                 points: route,
                 strokeWidth: 6,
-                color: RoadMateColors.primary,
+                color: const Color(0xff1867f6),
                 borderStrokeWidth: 2,
-                borderColor: RoadMateColors.primaryDeep,
+                borderColor: Colors.white,
               ),
             if (traveled.length >= 2)
               Polyline(
@@ -297,7 +296,7 @@ class RoadMap extends StatelessWidget {
                   angle: (heading ?? 0) * math.pi / 180,
                   child: Container(
                     decoration: BoxDecoration(
-                      color: RoadMateColors.sky,
+                      color: const Color(0xff1261ed),
                       shape: BoxShape.circle,
                       border: Border.all(color: Colors.white, width: 3),
                       boxShadow: const [
@@ -456,4 +455,20 @@ mixin RefreshableTab<T extends StatefulWidget> on State<T> {
     refreshSignal?.removeListener(_onRefresh);
     super.dispose();
   }
+}
+
+class _RoadTiles extends StatelessWidget {
+  const _RoadTiles();
+
+  @override
+  Widget build(BuildContext context) => ColorFiltered(
+    colorFilter: Theme.of(context).brightness == Brightness.dark
+        ? _RideMapState._nightTiles
+        : _RideMapState._dayTiles,
+    child: TileLayer(
+      urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      userAgentPackageName: 'com.example.roadmate',
+      maxNativeZoom: 19,
+    ),
+  );
 }
