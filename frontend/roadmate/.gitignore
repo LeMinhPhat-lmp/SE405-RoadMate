@@ -47,3 +47,8 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Gradle reports written next to the Android project
+/android/build/
+# Golden test failure images
+/test/failures/

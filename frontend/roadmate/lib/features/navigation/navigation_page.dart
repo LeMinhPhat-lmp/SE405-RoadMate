@@ -363,7 +363,11 @@ class _NavigationPageState extends State<NavigationPage> {
                       onClose: () => Navigator.of(context).maybePop(),
                     ),
                     const SizedBox(height: 8),
-                    Row(
+                    // Wrap: on narrow phones the chips flow onto a second
+                    // line instead of overflowing.
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
                       children: [
                         ActionChip(
                           avatar: const Icon(Icons.share, size: 16),
@@ -374,7 +378,6 @@ class _NavigationPageState extends State<NavigationPage> {
                           ),
                           onPressed: _share,
                         ),
-                        const Spacer(),
                         ActionChip(
                           avatar: const Icon(Icons.cloud_outlined, size: 16),
                           label: const Text('Thời tiết'),
