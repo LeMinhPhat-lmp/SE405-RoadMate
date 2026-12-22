@@ -2,7 +2,7 @@ part of '../main.dart';
 
 const apiBaseUrl = String.fromEnvironment(
   'ROAD_MATE_API_URL',
-  defaultValue: 'http://10.0.2.2:5000/api/v1',
+  defaultValue: 'https://se405--roadmate-api--ljblxjftqwc2.code.run/api/v1',
 );
 
 class RoadMateApiException implements Exception {

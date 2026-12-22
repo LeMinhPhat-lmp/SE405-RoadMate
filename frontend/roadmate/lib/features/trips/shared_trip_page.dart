@@ -11,8 +11,33 @@ String? trackingTokenFromUri(Uri uri) {
   return _trackingTokenPattern.hasMatch(token) ? token.toLowerCase() : null;
 }
 
+/// A hosted viewer can use its own domain even if the API still returns
+/// a placeholder URL. Only the share token is carried across.
+String trackingShareUrl(
+  String url, {
+  String viewer = const String.fromEnvironment('ROAD_MATE_TRACKING_ORIGIN'),
+}) {
+  if (viewer.isEmpty) return url;
+  final origin = Uri.tryParse(viewer);
+  if (origin == null ||
+      origin.scheme != 'https' ||
+      origin.host.isEmpty ||
+      origin.userInfo.isNotEmpty ||
+      origin.hasQuery ||
+      origin.hasFragment ||
+      (origin.path.isNotEmpty && origin.path != '/')) {
+    throw const FormatException('Địa chỉ web theo dõi phải là tên miền HTTPS.');
+  }
+  return '${origin.origin}/track/${extractTrackingToken(url)}';
+}
+
+const trackingSharePrefix = 'Theo dõi chuyến đi RoadMate của mình:';
+
 String extractTrackingToken(String input) {
-  final value = input.trim();
+  final text = input.trim();
+  final value = text.startsWith(trackingSharePrefix)
+      ? text.substring(trackingSharePrefix.length).trim()
+      : text;
   if (_trackingTokenPattern.hasMatch(value)) return value.toLowerCase();
 
   final uri = Uri.tryParse(value);

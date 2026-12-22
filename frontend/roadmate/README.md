@@ -24,16 +24,25 @@ Open **Tôi → Thông tin cá nhân** or the pencil. The name syncs to the acco
 
 The editable phone number stays in local app preferences under your account ID. Clear the field to delete it. It is unverified, sends no SMS and does not change Firebase, the server phone or emergency contact matching. A server phone, if present, is shown separately. Use **Thông tin y tế & xe** for medical and vehicle details.
 
-## Preview the public tracking viewer
+## Try the web viewer without an account
 
-Set `ROAD_MATE_API_URL` to the deployed HTTPS API including `/api/v1` and export it in your shell. The viewer works without signing in. The local server binds to loopback and only forwards public trip and route reads to that host. No change to the deployed CORS policy is needed.
+Run **one** command from this directory. The first build needs the Flutter SDK, Python 3 and dependencies. Stop the local viewer with Ctrl+C.
 
 ```bash
-flutter build web --no-web-resources-cdn --dart-define=ROAD_MATE_TRACKING_ONLY=true --dart-define=ROAD_MATE_API_URL=/api/v1
-python3 tool/preview_tracking.py
+bash tool/tracking.sh demo
 ```
 
-Open http://127.0.0.1:8080/ and paste a test sharing link. Stop with Ctrl+C. Rebuild with an absolute API URL before deploying to separate hosting.
+Open [the simulated ride](http://127.0.0.1:8080/track/00000000000000000000000000000000). The viewer refreshes every ten seconds. Demo mode generates the position locally and rejects other tokens. The browser still requests map tiles.
+
+To use a real test link instead, stop the demo and run
+
+```bash
+bash tool/tracking.sh live
+```
+
+This uses the deployed RoadMate API by default. Optionally export `ROAD_MATE_API_URL` with a different HTTPS API ending in `/api/v1`. Use a test account with controlled contacts, since the live app can trigger alerts. On the phone start a ride, open **Thêm → Chia sẻ link theo dõi** and copy the message. Paste it at [the local viewer](http://127.0.0.1:8080/). You can also open `http://127.0.0.1:8080/track/<token>` in a private browser window. Treat a real link as private.
+
+The preview server only listens on the same computer. It forwards anonymous reads of the public trip and route, so no deployed API changes are needed. For a previously built relative-URL bundle, skip the rebuild with `python3 tool/preview_tracking.py --demo` or set `ROAD_MATE_API_URL` and run `python3 tool/preview_tracking.py`.
 
 ## Development login
 
@@ -73,7 +82,20 @@ Run locally in Chrome from `frontend/roadmate`:
 flutter run -d chrome --dart-define=ROAD_MATE_TRACKING_ONLY=true --dart-define=ROAD_MATE_API_URL=http://localhost:5027/api/v1
 ```
 
-To publish through Firebase Hosting:
+### Hosting without changing the API
+
+Run `bash tool/tracking.sh build`. Serve `build/web` at the root of a dedicated HTTPS host. Rewrite `/track/<token>` to `/index.html` and reverse proxy only GET requests for `/api/v1/public/track/<token>` and its `/route` suffix to the same paths on the API host. Tokens are 32 hexadecimal characters. Disable caching and request-path logging on these routes. Do not forward cookies or authorization headers. The Python preview server is for local use.
+
+To point app-generated shares at that host while leaving the backend configuration alone, build the **mobile app** with the viewer origin (no path). This changes links shared from navigation. Server-generated SMS links still use the backend configuration.
+
+```bash
+flutter run --dart-define="ROAD_MATE_API_URL=${ROAD_MATE_API_URL:?Set the target API first}" \
+  --dart-define=ROAD_MATE_TRACKING_ORIGIN=https://viewer.example.com
+```
+
+Replace the example origin with the actual viewer host. Test a direct link in an incognito browser before sharing it.
+
+### Firebase Hosting with API CORS configuration
 
 1. Select the Firebase project with `firebase use --add` (the existing project
    is `se405-roadmate`).

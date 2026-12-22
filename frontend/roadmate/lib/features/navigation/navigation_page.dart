@@ -204,11 +204,14 @@ class _NavigationPageState extends State<NavigationPage> {
     final id = runtime.activeTripId;
     if (id == null) return;
     try {
-      trackingUrl ??=
-          (await widget.api.createTrackingLink(id))['url'] as String?;
-      if (trackingUrl == null) return;
+      if (trackingUrl == null) {
+        final link = await widget.api.createTrackingLink(id);
+        trackingUrl = link['url'] as String? ?? link['token'] as String?;
+      }
+      if (trackingUrl == null) throw Exception('Chưa tạo được link theo dõi.');
+      final url = trackingShareUrl(trackingUrl!);
       await SharePlus.instance.share(
-        ShareParams(text: 'Theo dõi chuyến đi RoadMate của mình: $trackingUrl'),
+        ShareParams(text: '$trackingSharePrefix $url'),
       );
       if (mounted) setState(() {});
     } on Object catch (exception) {

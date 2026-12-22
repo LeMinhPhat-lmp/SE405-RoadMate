@@ -112,4 +112,21 @@ void main() {
       expect(methods.toSet(), {'GET'});
     },
   );
+
+  test('public tracking host changes only when explicitly configured', () {
+    const url = 'https://roadmate.app/track/0123456789abcdef0123456789abcdef';
+    expect(
+      extractTrackingToken('$trackingSharePrefix $url'),
+      url.split('/').last,
+    );
+    expect(trackingShareUrl(url, viewer: ''), url);
+    expect(
+      trackingShareUrl(url, viewer: 'https://viewer.example/'),
+      url.replaceFirst('roadmate.app', 'viewer.example'),
+    );
+    expect(
+      () => trackingShareUrl(url, viewer: 'http://viewer.example'),
+      throwsFormatException,
+    );
+  });
 }
