@@ -36,6 +36,13 @@ class GroupRules {
   static bool hasLocation(Map<String, dynamic> member) =>
       member['lat'] != null && member['lng'] != null;
 
+  static bool isVisible(Map<String, dynamic> member, DateTime now) {
+    final updated = locationTime(member);
+    return hasLocation(member) &&
+        updated != null &&
+        now.difference(updated) <= const Duration(minutes: 5);
+  }
+
   /// Position known and recent enough to trust.
   static bool isFresh(Map<String, dynamic> member, DateTime now) {
     final updated = locationTime(member);

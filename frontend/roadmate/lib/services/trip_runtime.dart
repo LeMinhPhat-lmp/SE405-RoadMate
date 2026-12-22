@@ -165,11 +165,80 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
   /// Group the active trip shares its live position with, if any.
   String? get tripGroupId => trip?['groupId'] as String?;
 
+  Map<String, dynamic>? groupSnapshot;
+  DateTime? _lastGroupUpdate;
+  int _groupRevision = 0;
+  bool _detachingClosed = false;
+
+  Future<void> _detachClosedGroup(String groupId) async {
+    if (_detachingClosed) return;
+    final tripId = activeTripId;
+    if (tripId == null) {
+      setTripGroup(null);
+      return;
+    }
+    _detachingClosed = true;
+    try {
+      await api.attachTripToGroup(tripId, null);
+      if (tripId == activeTripId && tripGroupId == groupId) setTripGroup(null);
+    } on Object {
+      // Retry on the next group refresh. Never display closed-room locations.
+    } finally {
+      _detachingClosed = false;
+    }
+  }
+
+  void _clearGroup() {
+    _groupRevision++;
+    groupSnapshot = null;
+    _lastGroupUpdate = null;
+  }
+
+  void receiveGroup(Map<String, dynamic> value) {
+    final id = tripGroupId;
+    if (id == null || (value['groupId'] ?? value['id']) != id) return;
+    if (value['status'] == 'closed') {
+      _clearGroup();
+      groupSnapshot = {'status': 'closed'};
+      notifyListeners();
+      unawaited(_detachClosedGroup(id));
+      return;
+    }
+    _groupRevision++;
+    groupSnapshot = value;
+    _lastGroupUpdate = DateTime.now();
+    notifyListeners();
+  }
+
+  // Heartbeats include group positions, but can be infrequent when stopped.
+  // Keep the map current without letting an older GET replace a heartbeat.
+  Future<void> refreshRideGroup() async {
+    final id = tripGroupId;
+    final last = _lastGroupUpdate;
+    if (id == null ||
+        (last != null &&
+            DateTime.now().difference(last) < const Duration(seconds: 8))) {
+      return;
+    }
+    final revision = ++_groupRevision;
+    try {
+      final data = await api.getGroup(id);
+      if (revision == _groupRevision) receiveGroup(data);
+    } on RoadMateApiException catch (e) {
+      if (revision == _groupRevision && [403, 404].contains(e.statusCode)) {
+        setTripGroup(null);
+      }
+    } on Object {
+      // Retain the timestamped positions until they age out.
+    }
+  }
+
   /// Records that the active trip was attached to (or detached from) a
   /// group, so the group screens show the right state without a reload.
   void setTripGroup(String? groupId) {
     final current = trip;
     if (current == null) return;
+    _clearGroup();
     trip = {...current, 'groupId': groupId};
     final id = activeTripId;
     if (id != null) {
@@ -310,6 +379,8 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
       },
     );
     await tracker.start();
+    _clearGroup();
+    trip = tripData;
     _tracker = tracker;
     activeTripId = tripId;
     final prefs = await SharedPreferences.getInstance();
@@ -778,6 +849,7 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
       /* Speech may be unavailable. */
     }
     activeTripId = null;
+    _clearGroup();
     trip = null;
     guidance = RideGuidance();
     _routeDeviationMonitor.reset();
@@ -954,6 +1026,8 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    activeTripId = null;
+    _clearGroup();
     guidance = RideGuidance();
     WidgetsBinding.instance.removeObserver(this);
     _stopSafetyMonitoring();

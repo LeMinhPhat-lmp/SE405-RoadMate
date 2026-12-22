@@ -117,7 +117,9 @@ class _GroupsPageState extends State<GroupsPage>
     final created = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _CreateGroupSheet(api: widget.api),
+      builder: (_) => SafeArea(
+        child: SingleChildScrollView(child: _CreateGroupSheet(api: widget.api)),
+      ),
     );
     if (created == null || !mounted) return;
     await _openRoom(created['id'] as String);
@@ -357,7 +359,17 @@ class _GroupCard extends StatelessWidget {
                     ],
                   ),
                 ),
-              if (meeting != null)
+              if (group['destName'] != null)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.route),
+                  title: Text(
+                    "${meeting?['name'] ?? group['originName'] ?? 'Điểm hẹn'} → ${group['destName']}",
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                )
+              else if (meeting != null)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.flag_outlined),
@@ -418,7 +430,8 @@ class _CreateGroupSheet extends StatefulWidget {
 
 class _CreateGroupSheetState extends State<_CreateGroupSheet> {
   final name = TextEditingController();
-  Map<String, dynamic>? meeting;
+  Map<String, dynamic>? meeting, destination, created;
+  final stops = <Map<String, dynamic>>[];
   DateTime? departAt;
   bool saving = false;
   String? error;
@@ -429,7 +442,30 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
     super.dispose();
   }
 
+  Future<void> _pickStop({bool last = false}) async {
+    FocusScope.of(context).unfocus();
+    final place = await PlaceSearchPage.pick(
+      context,
+      widget.api,
+      last ? 'Điểm đến' : 'Điểm dừng',
+    );
+    if (place == null ||
+        place['lat'] == null ||
+        place['lng'] == null ||
+        !mounted) {
+      return;
+    }
+    setState(() {
+      if (last) {
+        destination = place;
+      } else {
+        stops.add(place);
+      }
+    });
+  }
+
   Future<void> _pickMeeting() async {
+    FocusScope.of(context).unfocus();
     final place = await PlaceSearchPage.pick(
       context,
       widget.api,
@@ -446,21 +482,39 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
       setState(() => error = 'Đặt tên cho phòng.');
       return;
     }
+    if (destination != null && meeting == null) {
+      setState(() => error = 'Chọn điểm tập trung cho lộ trình.');
+      return;
+    }
     setState(() {
       saving = true;
       error = null;
     });
     try {
-      final group = await widget.api.createGroup(
+      created ??= await widget.api.createGroup(
         name: value,
         meetingName: meeting?['name'] as String?,
         meetingLat: asDouble(meeting?['lat']),
         meetingLng: asDouble(meeting?['lng']),
         departAt: departAt,
       );
-      if (mounted) Navigator.pop(context, group);
+      if (destination != null) {
+        await widget.api.setGroupRoute(
+          created!['id'] as String,
+          destination!,
+          origin: meeting,
+          description: groupItinerary(stops),
+        );
+      }
+      if (mounted) Navigator.pop(context, created);
     } on Object catch (exception) {
-      if (mounted) setState(() => error = '$exception');
+      if (mounted) {
+        setState(
+          () => error = created == null
+              ? '$exception'
+              : 'Đã tạo phòng nhưng chưa lưu được lộ trình. Hãy thử lại. $exception',
+        );
+      }
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -491,7 +545,7 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
         const SizedBox(height: 12),
         TextField(
           controller: name,
-          autofocus: true,
+          enabled: !saving && created == null,
           textCapitalization: TextCapitalization.sentences,
           decoration: const InputDecoration(
             labelText: 'Tên phòng',
@@ -505,8 +559,45 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
           title: const Text('Điểm tập trung'),
           subtitle: Text(meeting?['name'] as String? ?? 'Không bắt buộc'),
           trailing: const Icon(Icons.chevron_right),
-          onTap: _pickMeeting,
+          onTap: saving || created != null ? null : _pickMeeting,
         ),
+        for (var i = 0; i < stops.length; i++)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.more_vert),
+            title: Text('${i + 1}. ${stops[i]['name']}'),
+            trailing: IconButton(
+              tooltip: 'Bỏ điểm dừng',
+              icon: const Icon(Icons.close),
+              onPressed: saving
+                  ? null
+                  : () => setState(() => stops.removeAt(i)),
+            ),
+          ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.location_on_outlined),
+          title: const Text('Điểm đến'),
+          subtitle: Text(
+            destination?['name'] as String? ?? 'Chọn để cùng đi một tuyến',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: saving ? null : () => _pickStop(last: true),
+        ),
+        if (meeting != null && destination != null) ...[
+          if (stops.length < 8)
+            TextButton.icon(
+              onPressed: saving ? null : _pickStop,
+              icon: const Icon(Icons.add),
+              label: const Text('Thêm điểm dừng'),
+            ),
+          if (stops.isNotEmpty)
+            const Text('Tên và toạ độ điểm dừng sẽ được ghi trong mô tả nhóm.'),
+          _GroupRoutePreview(
+            widget.api,
+            GroupRoutePlan(meeting!, List.of(stops), destination!),
+          ),
+        ],
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.schedule),
@@ -517,17 +608,30 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
                 : '${formatClock(departAt!)} ${formatDate(departAt!)}',
           ),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () async {
-            final picked = await pickDepartTime(context, departAt);
-            if (mounted) setState(() => departAt = picked);
-          },
+          onTap: saving || created != null
+              ? null
+              : () async {
+                  final picked = await pickDepartTime(context, departAt);
+                  if (mounted) setState(() => departAt = picked);
+                },
         ),
         if (error != null) ErrorBanner(error!),
         const SizedBox(height: 8),
         FilledButton(
           onPressed: saving ? null : _save,
-          child: Text(saving ? 'Đang tạo…' : 'Tạo phòng'),
+          child: Text(
+            saving
+                ? 'Đang lưu…'
+                : created != null
+                ? 'Thử lưu lại lộ trình'
+                : 'Tạo phòng',
+          ),
         ),
+        if (created != null && !saving)
+          TextButton(
+            onPressed: () => Navigator.pop(context, created),
+            child: const Text('Vào phòng để chỉnh sau'),
+          ),
       ],
     ),
   );

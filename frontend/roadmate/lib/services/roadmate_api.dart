@@ -640,7 +640,30 @@ class RoadMateApi {
     ),
   );
 
-  /// Joins with the 6-character invite code.
+  /// Leader-only route update. Other room settings are preserved.
+  Future<Map<String, dynamic>> setGroupRoute(
+    String id,
+    Map<String, dynamic> destination, {
+    Map<String, dynamic>? origin,
+    String? description,
+  }) async => _map(
+    await _request(
+      'PATCH',
+      '/groups/$id/settings',
+      body: {
+        if (origin != null) ...{
+          'originName': origin['name'],
+          'originLat': origin['lat'],
+          'originLng': origin['lng'],
+        },
+        'destName': destination['name'],
+        'destLat': destination['lat'],
+        'destLng': destination['lng'],
+        'description': ?description,
+      },
+    ),
+  );
+
   Future<Map<String, dynamic>> joinGroup(String code) async =>
       _map(await _request('POST', '/groups/join', body: {'code': code}));
 

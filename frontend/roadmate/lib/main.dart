@@ -59,6 +59,7 @@ part 'features/journal/journal_detail_page.dart';
 part 'features/journal/trip_summary_page.dart';
 part 'features/journal/memory_capture.dart';
 part 'features/group/group_logic.dart';
+part 'features/group/group_route.dart';
 part 'features/group/groups_page.dart';
 part 'features/group/group_room_page.dart';
 part 'features/group/group_chat_page.dart';

@@ -26,11 +26,79 @@ class GroupRoomPage extends StatefulWidget {
 class _GroupRoomPageState extends State<GroupRoomPage> {
   Map<String, dynamic>? group;
   String? myUserId;
+  GroupRoutePlan? plan;
+  TripDraft? draft;
+  List<LatLng> routeLine = const [];
+  bool routeFailed = false;
   String? error;
   bool busy = false;
   int _request = 0;
   Timer? _poll;
   Timer? _clock;
+
+  Future<void> _calculate(GroupRoutePlan route) async {
+    try {
+      final result = await route.calculate(widget.api);
+      if (mounted && plan == route) {
+        setState(() {
+          draft = result;
+          routeLine = decodePolyline(result.route['polyline'] as String?);
+        });
+      }
+    } on Object {
+      if (mounted && plan == route) setState(() => routeFailed = true);
+    }
+  }
+
+  void _updatePlan(GroupRoutePlan? next) {
+    if (plan?.signature == next?.signature) return;
+    plan = next;
+    draft = null;
+    routeLine = const [];
+    routeFailed = false;
+    if (next != null) unawaited(_calculate(next));
+  }
+
+  Future<void> _setDestination() async {
+    final dest = await PlaceSearchPage.pick(context, widget.api, 'Điểm đến');
+    if (!mounted ||
+        dest == null ||
+        dest['lat'] == null ||
+        dest['lng'] == null) {
+      return;
+    }
+    await _run(
+      () => widget.api.setGroupRoute(
+        widget.groupId,
+        dest,
+        origin: group?['meeting'] as Map<String, dynamic>?,
+      ),
+      done: 'Đã cập nhật điểm đến',
+    );
+  }
+
+  void _joinRide() {
+    final runtime = widget.runtime;
+    final selected = draft;
+    if (runtime == null ||
+        runtime.activeTripId != null ||
+        selected == null ||
+        group?['status'] != 'riding') {
+      return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => TripSafetyPage(
+          api: widget.api,
+          runtime: runtime,
+          draft: selected,
+          groupId: widget.groupId,
+          groupName: group?['name'] as String?,
+        ),
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -59,6 +127,11 @@ class _GroupRoomPageState extends State<GroupRoomPage> {
       if (mounted && request == _request) {
         setState(() {
           group = value;
+          _updatePlan(GroupRoutePlan.fromGroup(value));
+          if (value['status'] == 'closed' &&
+              widget.runtime?.tripGroupId == widget.groupId) {
+            widget.runtime?.receiveGroup(value);
+          }
           error = null;
         });
       }
@@ -70,6 +143,7 @@ class _GroupRoomPageState extends State<GroupRoomPage> {
               [403, 404].contains(exception.statusCode);
           if (revoked) {
             group = null;
+            _updatePlan(null);
             _poll?.cancel();
             if (widget.runtime?.tripGroupId == widget.groupId) {
               widget.runtime?.setTripGroup(null);
@@ -148,7 +222,7 @@ class _GroupRoomPageState extends State<GroupRoomPage> {
   Future<void> _start() async {
     if (!await _confirm(
       'Cả đoàn xuất phát?',
-      'RoadMate sẽ bật cảnh báo tụt đoàn cho trưởng đoàn.',
+      'RoadMate sẽ bật cảnh báo tụt đoàn. Mỗi thành viên tự bắt đầu chuyến và chọn chia sẻ vị trí.',
     )) {
       return;
     }
@@ -238,7 +312,7 @@ class _GroupRoomPageState extends State<GroupRoomPage> {
         }
       },
       done: attached
-          ? 'Đã ngừng chia sẻ vị trí'
+          ? 'Đã dừng cập nhật. Vị trí cuối có thể còn hiển thị tối đa 5 phút.'
           : 'Đã bật chia sẻ cho các lần cập nhật tiếp theo',
     );
   }
@@ -282,7 +356,8 @@ class _GroupRoomPageState extends State<GroupRoomPage> {
     final members = groupMembers(value);
     final stragglers = GroupRules.distantRiders(members, now, value['status']);
     final wide = MediaQuery.sizeOf(context).width >= 650;
-    final meeting = value['meeting'] as Map?;
+    final meeting = value['meeting'] as Map? ?? _groupPlace(value, 'origin');
+    final destination = _groupPlace(value, 'dest');
     final departAt = parseTime(value['departAt']);
     final countdown = value['status'] == 'open'
         ? departCountdown(departAt, now)
@@ -371,14 +446,19 @@ class _GroupRoomPageState extends State<GroupRoomPage> {
                   flex: 5,
                   child: _GroupMap(
                     distant: stragglers,
-                    members: members,
+                    members: closed ? const [] : members,
+                    route: routeLine,
+                    destination: destination == null
+                        ? null
+                        : _coordinate(destination),
+                    stops: plan?.stops.map(_coordinate).toList() ?? const [],
                     meeting: meeting == null
                         ? null
                         : LatLng(
                             asDouble(meeting['lat'])!,
                             asDouble(meeting['lng'])!,
                           ),
-                    me: runtime?.latestPoint,
+                    me: closed ? null : runtime?.latestPoint,
                     myUserId: myUserId,
                     now: now,
                   ),
@@ -432,7 +512,64 @@ class _GroupRoomPageState extends State<GroupRoomPage> {
                               : null,
                         ),
                       ),
-                      if (!closed) _shareLocationCard(runtime),
+                      Card(
+                        child: ListTile(
+                          leading: const Icon(Icons.location_on_outlined),
+                          title: Text(
+                            destination == null
+                                ? 'Chưa có điểm đến'
+                                : "Điểm đến: ${destination['name'] ?? 'Đã chọn trên bản đồ'}",
+                          ),
+                          subtitle: plan == null
+                              ? null
+                              : Text(
+                                  [
+                                    if (plan!.stops.isNotEmpty)
+                                      plan!.stops
+                                          .map((s) => s['name'])
+                                          .join(' → '),
+                                    if (draft != null)
+                                      _routeSummary(draft!.route)
+                                    else if (routeFailed)
+                                      'Không tải được lộ trình'
+                                    else
+                                      'Đang tìm đường…',
+                                  ].join('\n'),
+                                ),
+                          trailing: isLeader && !closed
+                              ? IconButton(
+                                  tooltip: 'Đặt điểm đến',
+                                  onPressed: busy ? null : _setDestination,
+                                  icon: const Icon(
+                                    Icons.edit_location_alt_outlined,
+                                  ),
+                                )
+                              : null,
+                        ),
+                      ),
+                      if (routeFailed)
+                        TextButton.icon(
+                          onPressed: () {
+                            setState(() => routeFailed = false);
+                            unawaited(_calculate(plan!));
+                          },
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Thử lại lộ trình'),
+                        ),
+                      if (status == 'riding' &&
+                          plan != null &&
+                          runtime != null &&
+                          runtime.activeTripId == null)
+                        FilledButton.icon(
+                          onPressed: draft == null || busy || error != null
+                              ? null
+                              : _joinRide,
+                          icon: const Icon(Icons.navigation),
+                          label: const Text('Bắt đầu chuyến đi cùng đoàn'),
+                        )
+                      else if (!closed &&
+                          (runtime?.isTracking == true || plan == null))
+                        _shareLocationCard(runtime),
                       if (isLeader && status == 'open')
                         Padding(
                           padding: const EdgeInsets.only(top: 8),
@@ -662,43 +799,82 @@ class _GroupMap extends StatelessWidget {
     required this.members,
     required this.distant,
     required this.meeting,
+    required this.route,
+    required this.destination,
+    required this.stops,
     required this.me,
     required this.myUserId,
     required this.now,
   });
   final List<Map<String, dynamic>> members, distant;
-  final LatLng? meeting;
+  final LatLng? meeting, destination;
+  final List<LatLng> route, stops;
   final LatLng? me;
   final String? myUserId;
   final DateTime now;
 
   @override
   Widget build(BuildContext context) {
-    final located = members.where(GroupRules.hasLocation).toList();
+    final located = members
+        .where(
+          (m) =>
+              (me == null || m['userId'] != myUserId) &&
+              GroupRules.isVisible(m, now),
+        )
+        .toList();
     final points = [
       for (final member in located)
         LatLng(asDouble(member['lat'])!, asDouble(member['lng'])!),
       ?meeting,
-      if (located.isEmpty) ?me,
+      ...stops,
+      ?destination,
+      ...route,
+      ?me,
     ];
     return FlutterMap(
       // Refit the camera when the set of visible riders changes.
-      key: ValueKey('group-map-${points.length}'),
+      key: ValueKey('group-map-$meeting-$destination-${points.length}'),
       options: MapOptions(
         initialCenter: points.isEmpty ? defaultMapCenter : points.first,
         initialZoom: 14,
         initialCameraFit: points.length >= 2
             ? CameraFit.coordinates(
                 coordinates: points,
-                padding: const EdgeInsets.all(56),
+                padding: const EdgeInsets.all(32),
                 maxZoom: 16,
               )
             : null,
       ),
       children: [
         const _RoadTiles(),
+        if (route.length > 1)
+          PolylineLayer(
+            polylines: [
+              Polyline(
+                points: route,
+                strokeWidth: 5,
+                color: const Color(0xff1867f6),
+              ),
+            ],
+          ),
         MarkerLayer(
           markers: [
+            if (destination != null)
+              Marker(
+                point: destination!,
+                width: 36,
+                height: 36,
+                child: const Icon(
+                  Icons.location_on,
+                  color: RoadMateColors.danger,
+                  size: 36,
+                ),
+              ),
+            for (var i = 0; i < stops.length; i++)
+              Marker(
+                point: stops[i],
+                child: MapPin(label: '${i + 1}', color: RoadMateColors.violet),
+              ),
             if (meeting != null)
               Marker(
                 point: meeting!,
@@ -709,6 +885,13 @@ class _GroupMap extends StatelessWidget {
                   color: RoadMateColors.violet,
                   size: 36,
                 ),
+              ),
+            if (me != null)
+              Marker(
+                point: me!,
+                width: 36,
+                height: 36,
+                child: const MapPin(label: 'Bạn', color: RoadMateColors.sky),
               ),
             for (final member in located)
               Marker(
@@ -750,7 +933,9 @@ class _RiderMarker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = straggler
+    final color = stale
+        ? Colors.blueGrey
+        : straggler
         ? RoadMateColors.amber
         : isMe
         ? RoadMateColors.sky

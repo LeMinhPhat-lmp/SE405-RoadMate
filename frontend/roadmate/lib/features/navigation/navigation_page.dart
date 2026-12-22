@@ -10,6 +10,7 @@ Future<bool> startTripAndNavigate(
   DateTime? expectedReturnTime,
   List<String>? alertContactIds,
   bool? liveShare,
+  String? shareWithGroupId,
 }) async {
   final messenger = ScaffoldMessenger.of(context);
   final navigator = Navigator.of(context);
@@ -20,6 +21,22 @@ Future<bool> startTripAndNavigate(
     liveShare: liveShare,
   );
   final trip = Map<String, dynamic>.from(result['trip'] as Map);
+  // Attach only an active trip. A failed link must not strand a running
+  // trip without navigation or safety monitoring.
+  if (shareWithGroupId != null) {
+    try {
+      await api.attachTripToGroup(tripId, shareWithGroupId);
+      trip['groupId'] = shareWithGroupId;
+    } on Object {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Chưa xác nhận được chia sẻ vị trí. Kiểm tra lại trong Thêm → Đi nhóm.',
+          ),
+        ),
+      );
+    }
+  }
   try {
     await runtime.startTracking(tripId, tripData: trip);
     runtime.markDataChanged();

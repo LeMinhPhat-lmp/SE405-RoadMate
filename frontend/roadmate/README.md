@@ -2,7 +2,7 @@
 
 ## Testing the integrated ride features
 
-Run these commands from `frontend/roadmate` on `p1-final`. The Android app needs the Firebase client file described below. For a deployed API, supply its HTTPS URL including `/api/v1` as `ROAD_MATE_API_URL` in your shell. Use a test account and consented test contacts. A live backend can persist telemetry and send real SMS or push alerts, including automatic low-battery alerts.
+Run these commands from `frontend/roadmate` on the group rides feature branch. The Android app needs the Firebase client file described below. For a deployed API, supply its HTTPS URL including `/api/v1` as `ROAD_MATE_API_URL` in your shell. Use a test account and consented test contacts. A live backend can persist telemetry and send real SMS or push alerts, including automatic low-battery alerts.
 
 ```bash
 flutter pub get
@@ -15,7 +15,7 @@ flutter run --dart-define="ROAD_MATE_API_URL=${ROAD_MATE_API_URL:?Set the target
 | Trang chủ | Open **Tiện ích**. Grant location access, change categories and open a marker. Tap **Theo dõi** to paste a shared link. |
 | Chuyến đi | Tap the weather icon on a draft before starting. Compare hourly times and warnings at each stop. |
 | Navigation | Tap **Thêm** or swipe up on the ETA. Open weather, nearby places or a group. Return to check the map orientation, voice guidance, recenter and night mode. |
-| Nhóm | Create a room, join from a second test account, exchange messages and attach a running trip to share location. |
+| Nhóm | Create a route, join from a second account, then follow the group ride steps below. |
 | Tôi | Manage emergency contacts. Use a staging API with delivery sinks for crash, SOS and low-battery tests. |
 
 ## Profile and personal phone
@@ -23,6 +23,16 @@ flutter run --dart-define="ROAD_MATE_API_URL=${ROAD_MATE_API_URL:?Set the target
 Open **Tôi → Thông tin cá nhân** or the pencil. The name syncs to the account. An old email-as-name is repaired automatically when the Firebase account provides a display name. Use the editor when that name is unavailable.
 
 The editable phone number stays in local app preferences under your account ID. Clear the field to delete it. It is unverified, sends no SMS and does not change Firebase, the server phone or emergency contact matching. A server phone, if present, is shown separately. Use **Thông tin y tế & xe** for medical and vehicle details.
+
+## Start a group ride
+
+1. On the leader's phone, choose **Nhóm → Tạo nhóm**. Enter a name, select **Điểm tập trung** and **Điểm đến**, then add any stops in order. The preview shows the route, distance and estimated time. A room can also start without a route. The leader can set both endpoints in the room.
+2. Share the invitation code. Join from another account. The leader taps **Cả đoàn xuất phát**.
+3. Each rider opens the room and taps **Bắt đầu chuyến đi cùng đoàn**. Review the safety settings and enable the group switch to share GPS and battery. Public tracking is a separate switch. Both start off for group rides.
+4. Tap **Bắt đầu ngay**. Each rider has a personal trip and their own safety settings.
+5. To change sharing on a running trip, use **Thêm → Đi nhóm**, open the room and toggle **Chia sẻ vị trí chuyến đang đi**.
+
+Each phone calculates directions from the same meeting point, destination and ordered stops. Directions may vary with traffic or rerouting. Group settings store endpoints. New rooms with stops also store a readable itinerary in the group description, up to eight stops with abbreviated names and coordinates. Editing that text outside the app can remove the shared stops. Keep the room private if the itinerary is sensitive.
 
 ## Try the web viewer without an account
 
