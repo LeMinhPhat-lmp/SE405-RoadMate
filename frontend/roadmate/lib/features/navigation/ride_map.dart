@@ -31,6 +31,23 @@ class _RideMapState extends State<_RideMap> with TickerProviderStateMixin {
   double _fromZoom = 17, _toZoom = 17;
   MapCamera? _start, _overview;
 
+  String? _groupId;
+  Timer? _groupTimer;
+
+  void _watchGroup() {
+    final id = widget.runtime.tripGroupId;
+    if (_groupId == id) return;
+    _groupId = id;
+    _groupTimer?.cancel();
+    if (id == null) return;
+    unawaited(widget.runtime.refreshRideGroup());
+    _groupTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (ModalRoute.of(context)?.isCurrent == false) return;
+      setState(() {}); // Age the last known positions even during an outage.
+      unawaited(widget.runtime.refreshRideGroup());
+    });
+  }
+
   RideGuidance get ride => widget.runtime.guidance;
   LatLng? get _point =>
       _from == null ? _to : _between(_from!, _to!, _motion.value);
@@ -41,12 +58,14 @@ class _RideMapState extends State<_RideMap> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    _watchGroup();
     _updateTarget();
   }
 
   @override
   void didUpdateWidget(_RideMap oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _watchGroup();
     _updateTarget();
   }
 
@@ -114,9 +133,14 @@ class _RideMapState extends State<_RideMap> with TickerProviderStateMixin {
 
   void _showRoute() {
     if (!_ready || ride.points.length < 2) return;
+    _fitPoints([...ride.points, ?_point]);
+  }
+
+  void _fitPoints(List<LatLng> points) {
+    if (!_ready || points.isEmpty) return;
     final camera = _map.camera;
     final fit = CameraFit.coordinates(
-      coordinates: [...ride.points, ?_point],
+      coordinates: points,
       padding: EdgeInsets.all(
         math.min(54, camera.nonRotatedSize.shortestSide / 5),
       ),
@@ -129,6 +153,7 @@ class _RideMapState extends State<_RideMap> with TickerProviderStateMixin {
   @override
   void dispose() {
     _ready = false;
+    _groupTimer?.cancel();
     _motion.dispose();
     _transition.dispose();
     _map.dispose();
@@ -195,7 +220,7 @@ class _RideMapState extends State<_RideMap> with TickerProviderStateMixin {
     },
   );
 
-  Widget _mapLayers(bool dark) {
+  Widget _mapLayers(bool dark, RideMembers riders) {
     final trip = widget.runtime.trip;
     final behind = ride.behind;
     final ahead = ride.ahead;
@@ -297,6 +322,20 @@ class _RideMapState extends State<_RideMap> with TickerProviderStateMixin {
               ),
           ],
         ),
+        if (riders.others.isNotEmpty)
+          MarkerLayer(
+            rotate: true,
+            markers: [
+              for (final member in riders.others)
+                Marker(
+                  point: _coordinate(member),
+                  width: 110,
+                  height: 62,
+                  alignment: Alignment.topCenter,
+                  child: _NamedRider(member, riders),
+                ),
+            ],
+          ),
         _rider(),
       ],
     );
@@ -359,6 +398,11 @@ class _RideMapState extends State<_RideMap> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final follow = _view == _View.follow;
+    final riders = RideMembers(
+      widget.runtime.groupSnapshot,
+      widget.runtime.profile.me['id'] as String?,
+      DateTime.now(),
+    );
     return LayoutBuilder(
       builder: (context, box) {
         final compact = box.maxHeight < 320;
@@ -398,7 +442,7 @@ class _RideMapState extends State<_RideMap> with TickerProviderStateMixin {
               child: TweenAnimationBuilder<double>(
                 tween: Tween(end: follow && _tilted ? 1.0 : 0.0),
                 duration: const Duration(milliseconds: 360),
-                child: _mapLayers(dark),
+                child: _mapLayers(dark, riders),
                 builder: (_, tilt, child) => Transform(
                   alignment: Alignment.center,
                   transform: Matrix4.identity()
@@ -418,6 +462,47 @@ class _RideMapState extends State<_RideMap> with TickerProviderStateMixin {
                 children: left,
               ),
             ),
+            if (_groupId != null)
+              Positioned(
+                top: 10,
+                left: compact ? 124 : 68,
+                right: compact || box.maxHeight <= 410 ? 10 : 68,
+                child: Center(
+                  child: Material(
+                    elevation: 3,
+                    color: riders.distant.isEmpty
+                        ? Theme.of(context).colorScheme.surface
+                        : RoadMateColors.amber,
+                    borderRadius: BorderRadius.circular(18),
+                    child: TextButton.icon(
+                      style: riders.distant.isEmpty
+                          ? null
+                          : TextButton.styleFrom(
+                              foregroundColor: RoadMateColors.ink,
+                            ),
+                      onPressed: () => _fitPoints([
+                        ?_point,
+                        ...riders.others.map(_coordinate),
+                      ]),
+                      icon: Icon(
+                        riders.distant.isEmpty
+                            ? Icons.groups
+                            : Icons.warning_amber_rounded,
+                      ),
+                      label: Text(
+                        riders.summary,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             if (!compact && box.maxHeight > 410)
               Positioned(
                 right: 10,
@@ -489,6 +574,58 @@ class _RideMapState extends State<_RideMap> with TickerProviderStateMixin {
           ],
         );
       },
+    );
+  }
+}
+
+class _NamedRider extends StatelessWidget {
+  const _NamedRider(this.member, this.riders);
+  final Map<String, dynamic> member;
+  final RideMembers riders;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = member['name'] as String? ?? 'Thành viên';
+    final stale = !GroupRules.isFresh(member, riders.now);
+    final leader = GroupRules.isLeader(member);
+    return Tooltip(
+      message:
+          '$name${leader ? " · trưởng đoàn" : ""} · ${formatAgo(GroupRules.locationTime(member), riders.now)}',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: stale ? Colors.blueGrey : RoadMateColors.ink,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              child: Text(
+                stale ? '$name · cũ' : name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 5),
+          SizedBox.square(
+            dimension: 34,
+            child: _RiderMarker(
+              name: name,
+              leader: leader,
+              straggler: riders.distant.contains(member),
+              stale: stale,
+              isMe: false,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

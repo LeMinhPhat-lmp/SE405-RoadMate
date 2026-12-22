@@ -114,3 +114,34 @@ List<Map<String, dynamic>> groupMembers(Map<String, dynamic>? group) =>
 String groupInviteText(Map<String, dynamic> group) =>
     'Tham gia nhóm "${group['name']}" trên RoadMate: mở tab Nhóm và nhập mã '
     '${group['code']}';
+
+/// Both the GET and heartbeat return the same member DTOs. A last known
+/// position does not imply a rider is still sharing.
+class RideMembers {
+  RideMembers(Map<String, dynamic>? snapshot, String? myId, this.now) {
+    members = groupMembers(snapshot);
+    distant = GroupRules.distantRiders(members, now, snapshot?['status']);
+    others = members
+        .where(
+          (m) =>
+              myId != null &&
+              m['userId'] != myId &&
+              GroupRules.isVisible(m, now),
+        )
+        .toList();
+    closed = snapshot?['status'] == 'closed';
+  }
+
+  late final bool closed;
+  final DateTime now;
+  late final List<Map<String, dynamic>> members, others, distant;
+  String get summary {
+    if (closed) return 'Đoàn đã kết thúc · Đang ngắt chia sẻ';
+    if (members.isEmpty) return 'Cả đoàn · Đang kết nối';
+    final recent = members.where((m) => GroupRules.isFresh(m, now)).length;
+    final warning = distant.isEmpty
+        ? ''
+        : '\n${distant.first['name']} cách trưởng đoàn > 2 km';
+    return 'Cả đoàn · $recent/${members.length} vị trí mới$warning';
+  }
+}

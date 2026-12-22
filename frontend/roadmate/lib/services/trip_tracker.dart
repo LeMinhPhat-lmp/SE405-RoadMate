@@ -6,12 +6,14 @@ class TripTracker {
     required this.tripId,
     required this.onError,
     this.onPosition,
+    this.onGroup,
   });
 
   final RoadMateApi api;
   final String tripId;
   final ValueChanged<Object> onError;
   final ValueChanged<Position>? onPosition;
+  final ValueChanged<Map<String, dynamic>>? onGroup;
   final Battery _battery = Battery();
   int? batteryLevel;
   DateTime? _batteryReadAt;
@@ -152,7 +154,7 @@ class TripTracker {
       }
       if (latest != null) {
         final battery = await readBattery();
-        await api.heartbeat(
+        final group = await api.heartbeat(
           tripId,
           lat: latest!.latitude,
           lng: latest!.longitude,
@@ -160,6 +162,7 @@ class TripTracker {
           battery: battery,
           networkOk: network,
         );
+        if (running && group != null) onGroup?.call(group);
       }
     } catch (exception) {
       onError(exception);

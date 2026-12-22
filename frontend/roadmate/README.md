@@ -29,10 +29,12 @@ The editable phone number stays in local app preferences under your account ID. 
 1. On the leader's phone, choose **Nhóm → Tạo nhóm**. Enter a name, select **Điểm tập trung** and **Điểm đến**, then add any stops in order. The preview shows the route, distance and estimated time. A room can also start without a route. The leader can set both endpoints in the room.
 2. Share the invitation code. Join from another account. The leader taps **Cả đoàn xuất phát**.
 3. Each rider opens the room and taps **Bắt đầu chuyến đi cùng đoàn**. Review the safety settings and enable the group switch to share GPS and battery. Public tracking is a separate switch. Both start off for group rides.
-4. Tap **Bắt đầu ngay**. Each rider has a personal trip and their own safety settings.
+4. Tap **Bắt đầu ngay**. Each rider has a personal trip and their own safety settings. On the navigation map, tap **Cả đoàn** to frame the riders, then **Định tâm** to follow yourself again.
 5. To change sharing on a running trip, use **Thêm → Đi nhóm**, open the room and toggle **Chia sẻ vị trí chuyến đang đi**.
 
 Each phone calculates directions from the same meeting point, destination and ordered stops. Directions may vary with traffic or rerouting. Group settings store endpoints. New rooms with stops also store a readable itinerary in the group description, up to eight stops with abbreviated names and coordinates. Editing that text outside the app can remove the shared stops. Keep the room private if the itinerary is sensitive.
+
+Positions come from trip uploads. The map checks for updates every ten seconds when heartbeats are sparse. The API supplies last known positions without a per-member sharing flag. The app marks positions older than two minutes as stale and removes them from the map after five minutes. Position updates are not instantaneous.
 
 ## Try the web viewer without an account
 

@@ -425,6 +425,88 @@ void main() {
     revoked.dispose();
   });
 
+  testWidgets(
+    'heartbeat positions on navigation exclude self, expire and detach',
+    (tester) async {
+      const channel =
+          'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle';
+      tester.binding.defaultBinaryMessenger.setMockMessageHandler(
+        channel,
+        (_) async => const StandardMessageCodec().encodeMessage([null]),
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMessageHandler(
+          channel,
+          null,
+        ),
+      );
+      final now = DateTime.now().toUtc();
+      final snapshot = {
+        'groupId': 'g',
+        'status': 'riding',
+        'members': [
+          for (final name in ['me', 'An', 'Bình', 'Huy'])
+            {
+              'userId': name,
+              'name': name,
+              'role': name == 'An' ? 'leader' : 'member',
+              'lat': 10.0001,
+              'lng': 106,
+              'locationUpdatedAt': now
+                  .subtract(
+                    Duration(
+                      minutes: name == 'Huy'
+                          ? 6
+                          : name == 'Bình'
+                          ? 3
+                          : 0,
+                    ),
+                  )
+                  .toIso8601String(),
+            },
+        ],
+      };
+      final api = RoadMateApi(
+        MockClient((r) async => response({'group': snapshot})),
+      );
+      final runtime = _Riding(api)
+        ..activeTripId = 't'
+        ..trip = {
+          'groupId': 'g',
+          'origin': {'lat': 10, 'lng': 106},
+          'destination': end,
+        }
+        ..profile = const SafetyProfile(me: {'id': 'me'});
+      final heartbeat = await api.heartbeat(
+        't',
+        lat: 10,
+        lng: 106,
+        networkOk: true,
+      );
+      runtime.receiveGroup(heartbeat!);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: NavigationPage(api: api, runtime: runtime),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('An'), findsOneWidget);
+      expect(find.text('Bình · cũ'), findsOneWidget);
+      expect(find.text('me'), findsNothing);
+      expect(find.textContaining('Huy'), findsNothing);
+      await tester.tap(find.textContaining('Cả đoàn'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Định tâm'), findsOneWidget);
+      runtime.setTripGroup(null);
+      await tester.pump();
+      expect(find.text('An'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      runtime.dispose();
+    },
+  );
+
   test('public tracking host changes only when explicitly configured', () {
     const url = 'https://roadmate.app/track/0123456789abcdef0123456789abcdef';
     expect(

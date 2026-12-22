@@ -775,24 +775,29 @@ class RoadMateApi {
   Future<void> addPoints(String tripId, List<Map<String, dynamic>> points) =>
       _request('POST', '/trips/$tripId/points', body: {'points': points});
 
-  Future<void> heartbeat(
+  Future<Map<String, dynamic>?> heartbeat(
     String tripId, {
     required double lat,
     required double lng,
     double? speed,
     int? battery,
     required bool networkOk,
-  }) => _request(
-    'POST',
-    '/trips/$tripId/heartbeat',
-    body: {
-      'lat': lat,
-      'lng': lng,
-      'speed': speed,
-      'battery': battery,
-      'networkOk': networkOk,
-    },
-  );
+  }) async {
+    final response = await _request(
+      'POST',
+      '/trips/$tripId/heartbeat',
+      body: {
+        'lat': lat,
+        'lng': lng,
+        'speed': speed,
+        'battery': battery,
+        'networkOk': networkOk,
+      },
+    );
+    return response is Map && response['group'] is Map
+        ? _map(response['group'])
+        : null;
+  }
 
   Future<Map<String, dynamic>> createTrackingLink(String tripId) async =>
       _map(await _request('POST', '/trips/$tripId/tracking-link'));

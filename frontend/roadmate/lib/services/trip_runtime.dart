@@ -373,6 +373,9 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
       api: api,
       tripId: tripId,
       onPosition: _onPosition,
+      onGroup: (value) {
+        if (_tracker != null && activeTripId == tripId) receiveGroup(value);
+      },
       onError: (exception) {
         lastError = exception.toString();
         notifyListeners();
