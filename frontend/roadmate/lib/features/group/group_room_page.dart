@@ -728,9 +728,7 @@ class _GroupMap extends StatelessWidget {
               ),
           ],
         ),
-        const RichAttributionWidget(
-          attributions: [TextSourceAttribution('OpenStreetMap contributors')],
-        ),
+        const _MapCredit(),
       ],
     );
   }

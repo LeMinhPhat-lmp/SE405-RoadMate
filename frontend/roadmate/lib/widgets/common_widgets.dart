@@ -313,9 +313,7 @@ class RoadMap extends StatelessWidget {
               ),
           ],
         ),
-        const RichAttributionWidget(
-          attributions: [TextSourceAttribution('OpenStreetMap contributors')],
-        ),
+        const _MapCredit(),
       ],
     );
   }
@@ -465,10 +463,58 @@ class _RoadTiles extends StatelessWidget {
     colorFilter: Theme.of(context).brightness == Brightness.dark
         ? _RideMapState._nightTiles
         : _RideMapState._dayTiles,
-    child: TileLayer(
-      urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-      userAgentPackageName: 'com.example.roadmate',
-      maxNativeZoom: 19,
+    child: const _MapTiles(),
+  );
+}
+
+/// Keep one provider per mounted layer. Browsers supply their own User-Agent
+/// and send the viewer origin via the page's referrer policy.
+class _MapTiles extends StatefulWidget {
+  const _MapTiles();
+
+  @override
+  State<_MapTiles> createState() => _MapTilesState();
+}
+
+class _MapTilesState extends State<_MapTiles> {
+  final layer = TileLayer(
+    urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    maxNativeZoom: 19,
+    panBuffer: 0,
+    tileProvider: NetworkTileProvider(
+      headers: {
+        if (!kIsWeb) 'User-Agent': 'RoadMate (com.example.roadmate; +https://github.com/LeMinhPhat-lmp/SE405-RoadMate)',
+      },
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => layer;
+}
+
+class _MapCredit extends StatelessWidget {
+  const _MapCredit();
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.bottomRight,
+    child: Material(
+      color: Colors.white,
+      child: InkWell(
+        onTap: () =>
+            launchUrl(Uri.https('www.openstreetmap.org', '/copyright')),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          child: Text(
+            '© OpenStreetMap contributors',
+            style: TextStyle(
+              fontSize: 11,
+              color: Color(0xff11466e),
+              decoration: TextDecoration.underline,
+            ),
+          ),
+        ),
+      ),
     ),
   );
 }

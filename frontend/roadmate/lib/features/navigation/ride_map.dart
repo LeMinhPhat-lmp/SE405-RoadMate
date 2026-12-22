@@ -13,12 +13,6 @@ class _RideMap extends StatefulWidget {
 
 class _RideMapState extends State<_RideMap> with TickerProviderStateMixin {
   final _map = MapController();
-  // Retain the network provider across GPS updates.
-  final _tiles = TileLayer(
-    urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    userAgentPackageName: 'com.example.roadmate',
-    maxNativeZoom: 19,
-  );
   late final _motion = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 950),
@@ -236,7 +230,7 @@ class _RideMapState extends State<_RideMap> with TickerProviderStateMixin {
       children: [
         ColorFiltered(
           colorFilter: dark ? _nightTiles : _dayTiles,
-          child: _tiles,
+          child: const _MapTiles(),
         ),
         PolylineLayer(
           polylines: [
@@ -491,17 +485,7 @@ class _RideMapState extends State<_RideMap> with TickerProviderStateMixin {
                   onPressed: () => _switch(_View.follow),
                 ),
               ),
-            const Positioned(
-              bottom: 0,
-              right: 0,
-              child: ColoredBox(
-                color: Colors.white,
-                child: Text(
-                  ' © OpenStreetMap contributors ',
-                  style: TextStyle(fontSize: 11, color: Colors.black87),
-                ),
-              ),
-            ),
+            const _MapCredit(),
           ],
         );
       },

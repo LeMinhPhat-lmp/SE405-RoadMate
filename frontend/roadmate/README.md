@@ -42,6 +42,8 @@ bash tool/tracking.sh live
 
 This uses the deployed RoadMate API by default. Optionally export `ROAD_MATE_API_URL` with a different HTTPS API ending in `/api/v1`. Use a test account with controlled contacts, since the live app can trigger alerts. On the phone start a ride, open **Thêm → Chia sẻ link theo dõi** and copy the message. Paste it at [the local viewer](http://127.0.0.1:8080/). You can also open `http://127.0.0.1:8080/track/<token>` in a private browser window. Treat a real link as private.
 
+Keep the viewer's referrer policy set to `strict-origin` in HTML and on the web host. This lets OpenStreetMap identify the site without receiving the private tracking path. If map tiles show a blocked notice after an update, restart the preview server and open the demo in a fresh browser tab. See the [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/).
+
 The preview server only listens on the same computer. It forwards anonymous reads of the public trip and route, so no deployed API changes are needed. For a previously built relative-URL bundle, skip the rebuild with `python3 tool/preview_tracking.py --demo` or set `ROAD_MATE_API_URL` and run `python3 tool/preview_tracking.py`.
 
 ## Development login

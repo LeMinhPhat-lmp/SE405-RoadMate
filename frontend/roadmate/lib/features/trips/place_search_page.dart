@@ -321,12 +321,7 @@ class _MapPickerPageState extends State<_MapPickerPage> {
             initialZoom: 15,
             onPositionChanged: (camera, _) => center = camera.center,
           ),
-          children: [
-            TileLayer(
-              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-              userAgentPackageName: 'com.example.roadmate',
-            ),
-          ],
+          children: const [_MapTiles(), _MapCredit()],
         ),
         const IgnorePointer(
           child: Center(

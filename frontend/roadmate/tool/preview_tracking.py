@@ -44,7 +44,8 @@ class Viewer(SimpleHTTPRequestHandler):
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Referrer-Policy", "no-referrer")
+        # Tile requests need the viewer origin, never its private /track/<token>.
+        self.send_header("Referrer-Policy", "strict-origin")
         super().end_headers()
 
     def do_GET(self):

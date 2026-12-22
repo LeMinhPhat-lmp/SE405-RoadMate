@@ -1,6 +1,8 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:roadmate/main.dart';
@@ -116,6 +118,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Evening ride'), findsOneWidget);
+    expect(
+      find.text('© OpenStreetMap contributors').hitTestable(),
+      findsOneWidget,
+    );
+    final tiles = tester.widget<TileLayer>(find.byType(TileLayer));
+    expect(tiles.panBuffer, 0);
+    expect(
+      tiles.tileProvider.headers['User-Agent'],
+      kIsWeb ? isNull : startsWith('RoadMate '),
+    );
+    expect(tiles.tileProvider.headers.containsKey('Referer'), isFalse);
     expect(find.text('Pin: 80%'), findsOneWidget);
     expect(find.text('Có sóng'), findsOneWidget);
     expect(find.text('Mất tín hiệu'), findsOneWidget);
