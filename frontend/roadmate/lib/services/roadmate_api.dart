@@ -138,12 +138,37 @@ class RoadMateApi {
 
   // ---------- Account
 
-  Future<void> syncUser(String name, {String? fcmToken}) async {
-    await _request(
+  Future<void> syncUser(
+    String? displayName, {
+    String? fcmToken,
+    bool repairEmailName = false,
+  }) async {
+    final name = displayName?.trim();
+    final result = await _request(
       'POST',
       '/auth/sync',
-      body: {'name': name, 'fcmToken': fcmToken},
+      body: {
+        'name': name == null || name.isEmpty ? null : name,
+        'fcmToken': fcmToken,
+      },
     );
+    // The server preserves existing profile names. Only repair the old
+    // email fallback when we have an actual display name for this user.
+    if (!repairEmailName ||
+        result is! Map ||
+        name == null ||
+        name.isEmpty ||
+        name.length > 200) {
+      return;
+    }
+    final email = (result['email'] as String?)?.trim().toLowerCase();
+    final stored = (result['name'] as String?)?.trim().toLowerCase();
+    if (email != null &&
+        email.isNotEmpty &&
+        stored == email &&
+        name.toLowerCase() != email) {
+      await updateMe(name: name);
+    }
   }
 
   Future<Map<String, dynamic>> getMe() async =>

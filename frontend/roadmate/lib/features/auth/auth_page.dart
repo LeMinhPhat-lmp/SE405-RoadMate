@@ -1,8 +1,9 @@
 part of '../../main.dart';
 
 class AuthPage extends StatefulWidget {
-  const AuthPage({required this.api, super.key});
+  const AuthPage({required this.api, required this.onRegistration, super.key});
   final RoadMateApi api;
+  final void Function(String email, String? name) onRegistration;
 
   @override
   State<AuthPage> createState() => _AuthPageState();
@@ -51,24 +52,29 @@ class _AuthPageState extends State<AuthPage> {
       error = null;
     });
     try {
-      final credential = registering
-          ? await FirebaseAuth.instance.createUserWithEmailAndPassword(
-              email: emailValue,
-              password: passwordValue,
-            )
-          : await FirebaseAuth.instance.signInWithEmailAndPassword(
-              email: emailValue,
-              password: passwordValue,
-            );
+      final auth = FirebaseAuth.instance;
       if (registering) {
-        await credential.user?.updateDisplayName(name.text.trim());
+        // authStateChanges may fire before createUser returns. Capture the
+        // text before the form and its controllers can be disposed.
+        final enteredName = name.text.trim();
+        final notify = widget.onRegistration;
+        notify(emailValue, enteredName);
+        try {
+          final result = await auth.createUserWithEmailAndPassword(
+            email: emailValue,
+            password: passwordValue,
+          );
+          await result.user?.updateDisplayName(enteredName);
+        } on Object {
+          notify(emailValue, null);
+          rethrow;
+        }
+      } else {
+        await auth.signInWithEmailAndPassword(
+          email: emailValue,
+          password: passwordValue,
+        );
       }
-      final user = FirebaseAuth.instance.currentUser;
-      await widget.api.syncUser(
-        user?.displayName?.trim().isNotEmpty == true
-            ? user!.displayName!
-            : emailValue,
-      );
     } on FirebaseAuthException catch (exception) {
       if (mounted) setState(() => error = exception.message ?? exception.code);
     } on Object catch (exception) {
@@ -141,6 +147,7 @@ class _AuthPageState extends State<AuthPage> {
                 if (registering)
                   TextField(
                     controller: name,
+                    maxLength: 200,
                     textInputAction: TextInputAction.next,
                     textCapitalization: TextCapitalization.words,
                     decoration: const InputDecoration(labelText: 'Họ và tên'),

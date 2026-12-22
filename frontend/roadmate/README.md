@@ -18,6 +18,12 @@ flutter run --dart-define="ROAD_MATE_API_URL=${ROAD_MATE_API_URL:?Set the target
 | Nhóm | Create a room, join from a second test account, exchange messages and attach a running trip to share location. |
 | Tôi | Manage emergency contacts. Use a staging API with delivery sinks for crash, SOS and low-battery tests. |
 
+## Profile and personal phone
+
+Open **Tôi → Thông tin cá nhân** or the pencil. The name syncs to the account. An old email-as-name is repaired automatically when the Firebase account provides a display name. Use the editor when that name is unavailable.
+
+The editable phone number stays in local app preferences under your account ID. Clear the field to delete it. It is unverified, sends no SMS and does not change Firebase, the server phone or emergency contact matching. A server phone, if present, is shown separately. Use **Thông tin y tế & xe** for medical and vehicle details.
+
 ## Preview the public tracking viewer
 
 Set `ROAD_MATE_API_URL` to the deployed HTTPS API including `/api/v1` and export it in your shell. The viewer works without signing in. The local server binds to loopback and only forwards public trip and route reads to that host. No change to the deployed CORS policy is needed.

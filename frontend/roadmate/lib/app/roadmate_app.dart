@@ -68,31 +68,62 @@ class _RoadMateAppState extends State<RoadMateApp> {
   }
 }
 
-class FirebaseAuthGate extends StatelessWidget {
+class FirebaseAuthGate extends StatefulWidget {
   const FirebaseAuthGate({required this.api, super.key});
   final RoadMateApi api;
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<User?>(
-    stream: FirebaseAuth.instance.authStateChanges(),
+  State<FirebaseAuthGate> createState() => _FirebaseAuthGateState();
+}
+
+class _FirebaseAuthGateState extends State<FirebaseAuthGate> {
+  String? pendingEmail, pendingName;
+  late final changes = FirebaseAuth.instance.authStateChanges().map((user) {
+    final name = user?.email?.toLowerCase() == pendingEmail
+        ? pendingName
+        : null;
+    pendingEmail = pendingName = null;
+    return (user, name);
+  });
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<(User?, String?)>(
+    stream: changes,
     builder: (context, snapshot) {
       if (snapshot.connectionState == ConnectionState.waiting) {
         return const Scaffold(body: Center(child: CircularProgressIndicator()));
       }
-      final user = snapshot.data;
+      final user = snapshot.data?.$1;
       return user == null
-          ? AuthPage(api: api)
-          : AuthenticatedShell(api: api, user: user);
+          ? AuthPage(
+              api: widget.api,
+              onRegistration: (email, name) {
+                pendingEmail = email.toLowerCase();
+                pendingName = name;
+              },
+            )
+          : AuthenticatedShell(
+              key: ValueKey(user.uid),
+              api: widget.api,
+              user: user,
+              registrationName: snapshot.data?.$2,
+            );
     },
   );
 }
 
 class AuthenticatedShell extends StatefulWidget {
-  const AuthenticatedShell({required this.api, this.user, super.key});
+  const AuthenticatedShell({
+    required this.api,
+    this.user,
+    this.registrationName,
+    super.key,
+  });
   final RoadMateApi api;
 
   /// Null in development mode (backend dev auth, no Firebase).
   final User? user;
+  final String? registrationName;
 
   @override
   State<AuthenticatedShell> createState() => _AuthenticatedShellState();
@@ -109,8 +140,12 @@ class _AuthenticatedShellState extends State<AuthenticatedShell> {
   @override
   void initState() {
     super.initState();
-    unawaited(_syncUser());
-    if (FirebaseBridge.available) {
+    unawaited(_initialize());
+  }
+
+  Future<void> _initialize() async {
+    await _syncUser();
+    if (mounted && FirebaseBridge.available) {
       _tokenSubscription = FirebaseBridge.tokenRefresh.listen((token) {
         unawaited(_syncUser(fcmToken: token));
       });
@@ -135,14 +170,13 @@ class _AuthenticatedShellState extends State<AuthenticatedShell> {
           );
         }
       }
+      if (!mounted) return;
       final user = widget.user;
+      final name = (widget.registrationName ?? user?.displayName)?.trim();
       await widget.api.syncUser(
-        user == null
-            ? 'RoadMate rider'
-            : user.displayName?.trim().isNotEmpty == true
-            ? user.displayName!
-            : user.email ?? 'RoadMate rider',
+        user == null ? 'RoadMate rider' : name,
         fcmToken: token,
+        repairEmailName: user != null && fcmToken == null,
       );
       if (mounted) setState(() => error = null);
     } catch (exception) {
