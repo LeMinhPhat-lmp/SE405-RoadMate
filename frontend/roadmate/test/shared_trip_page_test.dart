@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -5,11 +6,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
 import 'package:roadmate/main.dart';
 
 class _TrackingClient extends http.BaseClient {
   int requestCount = 0;
   bool failRoute = false;
+  double latitude = 10.1;
+  Completer<void>? waitForRoute;
+  String? polyline;
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
@@ -17,15 +22,17 @@ class _TrackingClient extends http.BaseClient {
     if (failRoute && request.url.path.endsWith('/route')) {
       return http.StreamedResponse(const Stream.empty(), 503, request: request);
     }
-    final body = request.url.path.endsWith('/route')
-        ? {'plannedPolyline': null, 'points': []}
+    final route = request.url.path.endsWith('/route');
+    if (route && waitForRoute != null) await waitForRoute!.future;
+    final body = route
+        ? {'plannedPolyline': polyline, 'points': []}
         : {
             'ownerName': 'R. Rider',
             'title': 'Evening ride',
             'status': 'active',
             'destination': {'name': 'Home', 'lat': 10.2, 'lng': 106.2},
             'live': {
-              'lat': 10.1,
+              'lat': latitude,
               'lng': 106.1,
               'speed': 5.5,
               'battery': 80,
@@ -166,6 +173,94 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     api.dispose();
   });
+  testWidgets(
+    'direct link stays on rider when a late route arrives and preserves manual camera',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _TrackingClient()
+        ..waitForRoute = Completer<void>()
+        ..polyline = r'_p~iF~ps|U_ulLnnqC_mqNvxq`@';
+      final api = RoadMateApi(client);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SharedTripPage(
+            api: api,
+            initialToken: 'abcdef0123456789abcdef0123456789',
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+      final map = find.byType(FlutterMap);
+      final controller = tester.widget<FlutterMap>(map).mapController!;
+      expect(controller.camera.center, const LatLng(10.1, 106.1));
+      expect(controller.camera.zoom, 16);
+      expect(tester.getSize(map).height, greaterThan(360));
+      client.waitForRoute!.complete();
+      await tester.pumpAndSettle();
+      expect(tester.widget<FlutterMap>(map).mapController, same(controller));
+      expect(controller.camera.zoom, 16);
+      expect(controller.camera.center, const LatLng(10.1, 106.1));
+
+      await tester.drag(map, const Offset(0, -75));
+      await tester.pumpAndSettle();
+      expect(find.text('Về vị trí'), findsOneWidget);
+      final manual = controller.camera.center;
+      expect(manual.latitude, isNot(closeTo(10.1, .0001)));
+      await tester.tap(find.byTooltip('Phóng to'));
+      await tester.pumpAndSettle();
+      expect(controller.camera.zoom, 17);
+      client.latitude = 10.11;
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(client.requestCount, 4);
+      expect(controller.camera.center, manual);
+      expect(controller.camera.zoom, 17);
+
+      await tester.tap(find.byTooltip('Thu nhỏ'));
+      await tester.pumpAndSettle();
+      expect(controller.camera.zoom, 16);
+      await tester.tap(find.text('Toàn tuyến'));
+      await tester.pumpAndSettle();
+      expect(controller.camera.zoom, lessThan(16));
+      expect(controller.camera.zoom, greaterThanOrEqualTo(4));
+      await tester.tap(find.text('Về vị trí'));
+      await tester.pumpAndSettle();
+      expect(controller.camera.center, const LatLng(10.11, 106.1));
+      expect(controller.camera.zoom, 16);
+      client.latitude = 10.12;
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(controller.camera.center, const LatLng(10.12, 106.1));
+      expect(controller.camera.zoom, 16);
+
+      final center = tester.getCenter(map);
+      final first = await tester.startGesture(center - const Offset(28, 0));
+      final second = await tester.startGesture(center + const Offset(28, 0));
+      await tester.pump();
+      for (var i = 0; i < 6; i++) {
+        await first.moveBy(const Offset(-10, 0));
+        await second.moveBy(const Offset(10, 0));
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+      await first.up();
+      await second.up();
+      await tester.pumpAndSettle();
+      expect(controller.camera.zoom, greaterThan(16));
+      expect(find.text('Về vị trí'), findsOneWidget);
+
+      tester.view.physicalSize = const Size(740, 360);
+      await tester.pumpAndSettle();
+      expect(tester.widget<FlutterMap>(map).mapController, same(controller));
+      expect(controller.camera.zoom, greaterThan(16));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      api.dispose();
+    },
+  );
+
   testWidgets('route outage keeps live alerts and clearing cancels refresh', (
     tester,
   ) async {

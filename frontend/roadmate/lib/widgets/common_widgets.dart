@@ -201,6 +201,7 @@ class MapPin extends StatelessWidget {
 class RoadMap extends StatelessWidget {
   const RoadMap({
     this.controller,
+    this.options,
     this.route = const [],
     this.traveled = const [],
     this.stops = const [],
@@ -214,6 +215,9 @@ class RoadMap extends StatelessWidget {
   });
 
   final MapController? controller;
+
+  /// Interactive viewers can own the camera instead of fitting every point.
+  final MapOptions? options;
   final List<LatLng> route;
   final List<LatLng> traveled;
 
@@ -226,8 +230,7 @@ class RoadMap extends StatelessWidget {
   final bool interactive;
   final double initialZoom;
 
-  @override
-  Widget build(BuildContext context) {
+  MapOptions _defaultOptions() {
     final points = [...route, ...stops, ...fitPoints, ?current];
     final fit = points.length >= 2
         ? CameraFit.coordinates(
@@ -236,16 +239,21 @@ class RoadMap extends StatelessWidget {
             maxZoom: 16,
           )
         : null;
+    return MapOptions(
+      initialCenter: points.isEmpty ? defaultMapCenter : points.first,
+      initialZoom: initialZoom,
+      initialCameraFit: fit,
+      interactionOptions: InteractionOptions(
+        flags: interactive ? InteractiveFlag.all : InteractiveFlag.none,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return FlutterMap(
       mapController: controller,
-      options: MapOptions(
-        initialCenter: points.isEmpty ? defaultMapCenter : points.first,
-        initialZoom: initialZoom,
-        initialCameraFit: fit,
-        interactionOptions: InteractionOptions(
-          flags: interactive ? InteractiveFlag.all : InteractiveFlag.none,
-        ),
-      ),
+      options: options ?? _defaultOptions(),
       children: [
         const _RoadTiles(),
         PolylineLayer(

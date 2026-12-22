@@ -125,6 +125,7 @@ class _SharedTripPageState extends State<SharedTripPage> {
   }
 
   Future<void> _trackToken(String token) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final generation = ++_generation;
     _refreshTimer?.cancel();
     setState(() {
@@ -196,30 +197,32 @@ class _SharedTripPageState extends State<SharedTripPage> {
     }
   }
 
+  static bool _validPoint(LatLng point) =>
+      point.latitude.abs() <= 85.051129 && point.longitude.abs() <= 180;
+
+  static LatLng? _point(Map? data) {
+    final lat = data?['lat'];
+    final lng = data?['lng'];
+    if (lat is! num || lng is! num) return null;
+    final point = LatLng(lat.toDouble(), lng.toDouble());
+    return _validPoint(point) ? point : null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final trip = _trip;
     final live = trip?['live'] as Map<String, dynamic>?;
     final destination = trip?['destination'] as Map<String, dynamic>?;
-    final route = _route;
-    final planned = decodePolyline(route?['plannedPolyline'] as String?);
-    final traveled = ((route?['points'] as List?) ?? const [])
+    final planned = decodePolyline(_route?['plannedPolyline'] as String?)
+        .where(_validPoint)
+        .toList();
+    final traveled = ((_route?['points'] as List?) ?? const [])
         .whereType<Map>()
-        .map((point) {
-          final lat = asDouble(point['lat']);
-          final lng = asDouble(point['lng']);
-          return lat == null || lng == null ? null : LatLng(lat, lng);
-        })
+        .map(_point)
         .whereType<LatLng>()
         .toList();
-    final lat = asDouble(live?['lat']);
-    final lng = asDouble(live?['lng']);
-    final current = lat == null || lng == null ? null : LatLng(lat, lng);
-    final destLat = asDouble(destination?['lat']);
-    final destLng = asDouble(destination?['lng']);
-    final destinationPoint = destLat == null || destLng == null
-        ? null
-        : LatLng(destLat, destLng);
+    final current = _point(live);
+    final destinationPoint = _point(destination);
     final alerts = (trip?['openAlerts'] as List?) ?? const [];
     final hasMap = current != null || planned.isNotEmpty || traveled.isNotEmpty;
     final status = switch (trip?['status']) {
@@ -236,7 +239,12 @@ class _SharedTripPageState extends State<SharedTripPage> {
         (updated == null ||
             DateTime.now().difference(updated) > const Duration(minutes: 2) ||
             _error != null);
-    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final finished = trip?['status'] == 'finished';
+    final statusColor = stale
+        ? RoadMateColors.warningText(context)
+        : finished || current == null
+        ? colors.onSurfaceVariant
+        : colors.primary;
     final panel = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -283,61 +291,6 @@ class _SharedTripPageState extends State<SharedTripPage> {
         ],
         if (_error != null) ErrorBanner('$_error'),
         if (trip != null) ...[
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: RoadMateColors.rideHeader,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: DefaultTextStyle.merge(
-              style: const TextStyle(color: Colors.white, fontSize: 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.route, color: Colors.white, size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          '${trip['ownerName'] ?? 'Người thân'} · $status',
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Cập nhật vị trí',
-                        onPressed: _loading ? null : _refresh,
-                        icon: const Icon(Icons.refresh, color: Colors.white),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    trip['title'] as String? ?? 'Chuyến đi',
-                    style: const TextStyle(
-                      fontSize: 23,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.flag_outlined,
-                        color: Colors.white70,
-                        size: 18,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          destination?['name']?.toString() ??
-                              'Chưa có điểm đến',
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
           if (alerts.isNotEmpty) ...[
             const SectionLabel('Cảnh báo đang hoạt động'),
             for (final alert in alerts.whereType<Map>())
@@ -358,56 +311,109 @@ class _SharedTripPageState extends State<SharedTripPage> {
                 ),
               ),
           ],
-          if (live == null)
+          Row(
+            children: [
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: .1),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 5,
+                    horizontal: 10,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.circle, color: statusColor, size: 8),
+                      const SizedBox(width: 6),
+                      Text(
+                        status,
+                        style: TextStyle(
+                          color: statusColor,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  trip['ownerName'] as String? ?? 'Người thân',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            trip['title'] as String? ?? 'Chuyến đi',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleLarge
+                ?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 5),
+          Row(
+            children: [
+              Icon(Icons.location_on_outlined, size: 18, color: colors.primary),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  destination?['name']?.toString() ?? 'Chưa có điểm đến',
+                  style: TextStyle(color: colors.onSurfaceVariant),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          if (current == null)
             const ListTile(
+              contentPadding: EdgeInsets.zero,
               leading: Icon(Icons.location_off),
               title: Text('Chưa nhận được vị trí trực tiếp.'),
             )
           else ...[
-            const SizedBox(height: 12),
+            const Divider(height: 24),
+            Wrap(
+              spacing: 16,
+              runSpacing: 8,
+              children: [
+                if (live?['speed'] != null)
+                  _metric(
+                    Icons.speed_rounded,
+                    '${(asDouble(live?['speed']) ?? 0).round()} km/h',
+                  ),
+                _metric(
+                  Icons.battery_std_rounded,
+                  live?['battery'] == null
+                      ? 'Pin: --'
+                      : 'Pin: ${live?['battery']}%',
+                ),
+                _metric(
+                  live?['networkOk'] == true ? Icons.wifi : Icons.wifi_off,
+                  live?['networkOk'] == true ? 'Có sóng' : 'Mất sóng',
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
             Text(
-              stale
-                  ? 'Vị trí cũ · Cập nhật lúc ${_formatUpdatedAt(live['updatedAt'])}'
-                  : 'Cập nhật lúc ${_formatUpdatedAt(live['updatedAt'])}',
+              '${stale ? 'Vị trí cũ · ' : ''}Cập nhật lúc ${_formatUpdatedAt(live?['updatedAt'])}',
               style: TextStyle(
-                fontWeight: FontWeight.w700,
+                fontSize: 13,
                 color: stale ? colors.error : colors.onSurfaceVariant,
               ),
             ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                Chip(
-                  avatar: const Icon(Icons.battery_full, size: 18),
-                  label: Text(
-                    live['battery'] == null
-                        ? 'Pin: --'
-                        : 'Pin: ${live['battery']}%',
-                  ),
-                ),
-                Chip(
-                  avatar: Icon(
-                    live['networkOk'] == true ? Icons.wifi : Icons.wifi_off,
-                    size: 18,
-                  ),
-                  label: Text(
-                    live['networkOk'] == true ? 'Có sóng' : 'Mất sóng',
-                  ),
-                ),
-                if (live['speed'] != null)
-                  Chip(
-                    avatar: const Icon(Icons.speed, size: 18),
-                    label: Text(
-                      '${(asDouble(live['speed']) ?? 0).round()} km/h',
-                    ),
-                  ),
-              ],
-            ),
           ],
           if (_routeFailed) const Text('Chưa cập nhật được đường đi.'),
-          if (trip['status'] == 'finished')
+          if (finished)
             const ListTile(
               leading: Icon(Icons.flag_outlined),
               title: Text('Chuyến đi đã kết thúc.'),
@@ -415,71 +421,88 @@ class _SharedTripPageState extends State<SharedTripPage> {
         ],
       ],
     );
-    final map = ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: RoadMap(
-        key: ValueKey((_token, planned.isNotEmpty, current != null)),
-        route: planned,
-        traveled: traveled,
-        current: current,
-        fitPoints: [if (planned.isEmpty) ...traveled, ?destinationPoint],
-        extraMarkers: [
-          if (destinationPoint != null)
-            Marker(
-              point: destinationPoint,
-              width: 36,
-              height: 36,
-              child: const MapPin(label: 'Đ', color: RoadMateColors.coral),
-            ),
-        ],
-      ),
-    );
     return Scaffold(
       appBar: AppBar(
         title: const Text('Theo dõi chuyến đi'),
         actions: [
-          if (trip != null)
+          if (trip != null) ...[
+            IconButton(
+              tooltip: 'Cập nhật vị trí',
+              onPressed: _loading ? null : _refresh,
+              icon: const Icon(Icons.refresh),
+            ),
             IconButton(
               tooltip: 'Xoá link',
               onPressed: _clear,
               icon: const Icon(Icons.link_off),
             ),
+          ],
         ],
       ),
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: wide && hasMap
-              ? Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(
-                      width: 360,
-                      child: SingleChildScrollView(child: panel),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(child: map),
-                  ],
-                )
-              : Align(
-                  alignment: Alignment.topCenter,
+        child: !hasMap
+            ? Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 640),
-                    child: ListView(
-                      children: [
-                        panel,
-                        if (hasMap) ...[
-                          const SizedBox(height: 12),
-                          SizedBox(height: 360, child: map),
-                        ],
-                      ],
-                    ),
+                    constraints: const BoxConstraints(maxWidth: 480),
+                    child: panel,
                   ),
                 ),
-        ),
+              )
+            : LayoutBuilder(
+                builder: (context, box) {
+                  final sideBySide =
+                      box.maxWidth >= 840 ||
+                      (box.maxWidth >= 580 && box.maxWidth > box.maxHeight);
+                  // Only the trip info scrolls. The map owns all gestures in its viewport.
+                  return Flex(
+                    direction: sideBySide ? Axis.horizontal : Axis.vertical,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: _TrackingMap(
+                          key: ValueKey(_token),
+                          current: current,
+                          destination: destinationPoint,
+                          planned: planned,
+                          traveled: traveled,
+                          stale: stale,
+                        ),
+                      ),
+                      ConstrainedBox(
+                        constraints: sideBySide
+                            ? BoxConstraints.tightFor(
+                                width: math.min(360, box.maxWidth * .44),
+                              )
+                            : BoxConstraints(maxHeight: box.maxHeight * .43),
+                        child: Material(
+                          color: colors.surface,
+                          child: SingleChildScrollView(
+                            padding: EdgeInsets.all(sideBySide ? 22 : 16),
+                            child: panel,
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
       ),
     );
   }
+
+  Widget _metric(IconData icon, String value) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(icon, size: 18, color: Theme.of(context).colorScheme.primary),
+      const SizedBox(width: 5),
+      Text(
+        value,
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+      ),
+    ],
+  );
 
   static String _formatUpdatedAt(Object? value) {
     final date = DateTime.tryParse(value?.toString() ?? '');

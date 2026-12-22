@@ -44,6 +44,7 @@ part 'features/trips/trip_safety_page.dart';
 part 'features/home/home_page.dart';
 part 'features/trips/trips_page.dart';
 part 'features/trips/shared_trip_page.dart';
+part 'features/trips/tracking_map.dart';
 part 'features/navigation/navigation_page.dart';
 part 'features/navigation/ride_map.dart';
 part 'features/weather/trip_weather_page.dart';
