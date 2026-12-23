@@ -161,6 +161,10 @@ class _AckPageState extends State<AckPage> {
                             ? 'Vị trí ghi nhận trong cảnh báo'
                             : 'Vị trí cập nhật lúc ${formatClock(fix)} · ${formatDate(fix)}',
                       ),
+                      SelectableText(
+                        '${lat.toStringAsFixed(6)}, ${lng.toStringAsFixed(6)}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     ],
                     const Divider(height: 32),
                     const Text(

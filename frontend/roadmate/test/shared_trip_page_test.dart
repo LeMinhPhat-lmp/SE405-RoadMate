@@ -325,6 +325,8 @@ void _ackTests() {
       await tester.pump(const Duration(seconds: 16));
       await tester.pumpAndSettle();
       expect(requests.map((r) => r.method), ['GET', 'GET']);
+      expect(find.text('Đang theo dõi'), findsNothing);
+      expect(find.text('10.700000, 106.700000'), findsOneWidget);
       final confirm = find.text('Đã liên lạc được');
       await tester.ensureVisible(confirm);
       await tester.tap(confirm);

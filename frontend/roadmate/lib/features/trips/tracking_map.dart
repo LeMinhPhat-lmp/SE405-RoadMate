@@ -206,9 +206,9 @@ class _TrackingMapState extends State<_TrackingMap> {
             bottom: 28,
             child: _mapButton(
               _following ? Icons.gps_fixed : Icons.my_location,
-              _following ? 'Đang theo dõi' : 'Về vị trí',
+              _following && !widget.stale ? 'Đang theo dõi' : 'Về vị trí',
               _follow,
-              selected: _following,
+              selected: _following && !widget.stale,
             ),
           ),
       ],
