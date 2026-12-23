@@ -28,6 +28,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 part 'services/firebase_bridge.dart';
 part 'services/roadmate_api.dart';
+part 'services/mobile_config.dart';
 part 'services/geo_utils.dart';
 part 'services/ride_guidance.dart';
 part 'services/trip_tracker.dart';
@@ -77,11 +78,41 @@ const trackingOnly = bool.fromEnvironment('ROAD_MATE_TRACKING_ONLY');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  MobileConfig? config;
+  if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+    try {
+      config = await MobileConfig.load(rootBundle);
+    } on FormatException catch (error) {
+      runApp(
+        MaterialApp(
+          home: Scaffold(
+            body: SafeArea(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text('Kiểm tra config/.env\n${error.message}'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+  }
   if (!trackingOnly &&
       trackingTokenFromUri(Uri.base) == null &&
       !isAckLink(Uri.base)) {
     await FirebaseBridge.initialize();
   }
   unawaited(RoadMateApp.loadThemeMode());
-  runApp(RoadMateApp(api: RoadMateApi(http.Client())));
+  runApp(
+    RoadMateApp(
+      api: RoadMateApi(
+        http.Client(),
+        baseUrl: config?.apiUrl ?? apiBaseUrl,
+        trackingOrigin: config?.trackingOrigin,
+      ),
+    ),
+  );
 }

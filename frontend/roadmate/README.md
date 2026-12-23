@@ -1,13 +1,29 @@
 # RoadMate frontend
 
+## Mobile configuration
+
+Open `frontend/roadmate` in your IDE, select Android or iOS, and press **Run**. Plain `flutter run` also works. With no local configuration, RoadMate uses the deployed Northflank API and the tracking links it returns.
+
+To customize the URLs, copy [config/.env.example](config/.env.example) to `config/.env` once and edit it in your IDE.
+
+```dotenv
+ROAD_MATE_API_URL=https://se405--roadmate-api--ljblxjftqwc2.code.run/api/v1
+ROAD_MATE_TRACKING_ORIGIN=
+```
+
+- Keep `/api/v1` at the end of the API URL.
+- Leave the second value blank to use server-generated links, or supply the HTTPS origin of the tracking Worker without `/track`. This changes links shared from navigation. The backend controls SMS links.
+- Stop and run the app again after editing. Already installed builds require a rebuild. Explicit `--dart-define` values take precedence over the file.
+- The local file is Git-ignored. Flutter packages the contents of `config/` on Android and iOS, so keep only public settings there. Never include credentials or tokens. The web viewer uses its own build settings.
+
 ## Testing the integrated ride features
 
-Run these commands from `frontend/roadmate` on the group rides feature branch. The Android app needs the Firebase client file described below. For a deployed API, supply its HTTPS URL including `/api/v1` as `ROAD_MATE_API_URL` in your shell. Use a test account and consented test contacts. A live backend can persist telemetry and send real SMS or push alerts, including automatic low-battery alerts.
+The Android app needs the Firebase client file described below. Use a test account and consented test contacts. A live backend can persist telemetry and send real SMS or push alerts, including automatic low-battery alerts.
 
 ```bash
 flutter pub get
 flutter test --no-pub --concurrency=1
-flutter run --dart-define="ROAD_MATE_API_URL=${ROAD_MATE_API_URL:?Set the target API first}"
+flutter run
 ```
 
 | Where | Check |
@@ -69,19 +85,7 @@ API-backed screens show their request error until the backend is available.
 
 ## Run against the local backend
 
-From `frontend/roadmate`:
-
-```bash
-flutter pub get
-flutter run --dart-define=ROAD_MATE_API_URL=http://10.0.2.2:5000/api/v1
-```
-
-`10.0.2.2` is the Android emulator alias for the host machine. For a physical
-Android device, replace it with the computer's LAN IP, for example:
-
-```bash
-flutter run --dart-define=ROAD_MATE_API_URL=http://192.168.1.10:5000/api/v1
-```
+Set `ROAD_MATE_API_URL` in `config/.env` to `http://10.0.2.2:5000/api/v1` for the Android emulator. For a physical Android device use the computer's LAN address, for example `http://192.168.1.10:5000/api/v1`. Then stop the app and press **Run** again.
 
 Make sure the backend listens on the LAN interface, Windows Firewall allows
 port `5000`, and the phone and computer are on the same network.
@@ -102,14 +106,7 @@ flutter run -d chrome --dart-define=ROAD_MATE_TRACKING_ONLY=true --dart-define=R
 
 Run `bash tool/tracking.sh build`. Serve `build/web` at the root of a dedicated HTTPS host. Rewrite `/track/<token>` and `/ack/<token>` to `/index.html`. Reverse proxy GET and POST for `/api/v1/public/ack/<token>` and GET for `/api/v1/public/track/<token>` and its `/route` suffix to the same paths on the API host. Tokens are 32 hexadecimal characters. Disable caching and request-path logging on these routes. Do not forward cookies or authorization headers. The Python preview server is for local use.
 
-To point app-generated shares at that host while leaving the backend configuration alone, build the **mobile app** with the viewer origin (no path). This changes links shared from navigation. Server-generated SMS links still use the backend configuration.
-
-```bash
-flutter run --dart-define="ROAD_MATE_API_URL=${ROAD_MATE_API_URL:?Set the target API first}" \
-  --dart-define=ROAD_MATE_TRACKING_ORIGIN=https://viewer.example.com
-```
-
-Replace the example origin with the actual viewer host. Test a direct link in an incognito browser before sharing it.
+To change mobile share links, see [Mobile configuration](#mobile-configuration).
 
 ### Deploy tracking and ACK to Cloudflare Workers
 

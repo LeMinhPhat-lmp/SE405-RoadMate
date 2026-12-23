@@ -25,11 +25,12 @@ class RoadMateApiException implements Exception {
 }
 
 class RoadMateApi {
-  RoadMateApi(this._client, {String baseUrl = apiBaseUrl})
+  RoadMateApi(this._client, {String baseUrl = apiBaseUrl, this.trackingOrigin})
     : _baseUri = Uri.parse(baseUrl);
 
   final http.Client _client;
   final Uri _baseUri;
+  final String? trackingOrigin;
   SharedPreferences? _prefs;
 
   Uri _uri(String path) {

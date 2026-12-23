@@ -226,7 +226,10 @@ class _NavigationPageState extends State<NavigationPage> {
         trackingUrl = link['url'] as String? ?? link['token'] as String?;
       }
       if (trackingUrl == null) throw Exception('Chưa tạo được link theo dõi.');
-      final url = trackingShareUrl(trackingUrl!);
+      final url = trackingShareUrl(
+        trackingUrl!,
+        viewer: widget.api.trackingOrigin,
+      );
       await SharePlus.instance.share(
         ShareParams(text: '$trackingSharePrefix $url'),
       );
