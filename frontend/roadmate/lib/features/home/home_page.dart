@@ -234,6 +234,33 @@ class _HomePageState extends State<HomePage> with RefreshableTab<HomePage> {
                 ),
               ],
             ),
+            const SizedBox(height: 6),
+            Card(
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: Theme.of(context)
+                      .colorScheme
+                      .primaryContainer,
+                  child: const Icon(Icons.auto_awesome_rounded),
+                ),
+                title: const Text(
+                  'RoadMate AI',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: const Text('Hỏi về lộ trình, hành lý và điểm dừng'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => AssistantPage(
+                      api: widget.api,
+                      tripId: widget.runtime.activeTripId,
+                      tripTitle: widget.runtime.trip?['title'] as String?,
+                    ),
+                  ),
+                ),
+              ),
+            ),
             if (widget.runtime.isTracking) ...[
               const SectionLabel('Đang đi'),
               Card(

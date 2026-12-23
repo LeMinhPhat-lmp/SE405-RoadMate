@@ -476,9 +476,24 @@ void main() {
       'Thời tiết',
       'Tiện ích',
       'Nghỉ chân',
+      'RoadMate AI',
     ]) {
       expect(find.text(action), findsOneWidget);
     }
+    await tester.tap(find.text('RoadMate AI'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      tester.widget<AssistantPage>(find.byType(AssistantPage)).tripId,
+      't1',
+    );
+    await tester.pageBack();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byTooltip('Thêm'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.text('Đêm'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
