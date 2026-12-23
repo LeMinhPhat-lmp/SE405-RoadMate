@@ -17,6 +17,48 @@ class _ProfilePageState extends State<ProfilePage>
   @override
   ValueListenable<int>? get refreshSignal => widget.refresh;
 
+  bool signingOut = false;
+
+  Future<void> _signOut() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Đăng xuất?'),
+        content: Text(
+          widget.runtime?.activeTripId != null
+              ? 'Chuyến đi vẫn đang diễn ra. Đăng xuất sẽ dừng theo dõi vị trí trên thiết bị này.'
+              : 'Bạn muốn đăng xuất khỏi RoadMate?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Đăng xuất'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    setState(() => signingOut = true);
+    try {
+      await widget.runtime?.stopTracking();
+      await FirebaseAuth.instance.signOut();
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Không thể đăng xuất. Vui lòng thử lại.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => signingOut = false);
+    }
+  }
+
   late Future<(Map<String, dynamic>, List<Map<String, dynamic>>)> data =
       _load();
 
@@ -212,6 +254,18 @@ class _ProfilePageState extends State<ProfilePage>
                       onTap: () =>
                           Navigator.of(context)
                               .push(SosPage.route(widget.runtime!)),
+                    ),
+                  if (FirebaseBridge.available)
+                    ListTile(
+                      leading: const Icon(
+                        Icons.logout,
+                        color: RoadMateColors.danger,
+                      ),
+                      title: const Text(
+                        'Đăng xuất',
+                        style: TextStyle(color: RoadMateColors.danger),
+                      ),
+                      onTap: signingOut ? null : _signOut,
                     ),
                 ],
               ),
