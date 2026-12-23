@@ -73,6 +73,7 @@ part 'features/profile/personal_info_page.dart';
 part 'features/profile/medical_info_page.dart';
 part 'features/profile/settings_page.dart';
 part 'widgets/common_widgets.dart';
+part 'widgets/map_surface.dart';
 
 const trackingOnly = bool.fromEnvironment('ROAD_MATE_TRACKING_ONLY');
 

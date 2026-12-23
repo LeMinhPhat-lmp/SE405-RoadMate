@@ -99,6 +99,7 @@ class _TrackingMapState extends State<_TrackingMap> {
       children: [
         RoadMap(
           controller: _controller,
+          tileStatusTop: hasRoute ? 70 : 14,
           options: MapOptions(
             initialCenter:
                 current ??

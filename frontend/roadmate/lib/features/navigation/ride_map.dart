@@ -119,10 +119,19 @@ class _RideMapState extends State<_RideMap> with TickerProviderStateMixin {
 
   void _switch(_View mode, {MapCamera? overview}) {
     if (!_ready) return;
-    _start = _map.camera;
+    final camera = _map.camera;
+    final target = overview?.center ?? _point;
+    final far = target != null && !camera.visibleBounds.contains(target);
+    final zoomChange = ((overview?.zoom ?? _zoom) - camera.zoom).abs();
+    _start = camera;
     _overview = overview;
     setState(() => _view = mode);
-    _transition.forward(from: 0);
+    if (far || zoomChange > 1) {
+      // A full-route overview can be many zoom levels away from the rider.
+      _transition.value = 1;
+    } else {
+      _transition.forward(from: 0);
+    }
   }
 
   void _explore() {
@@ -220,7 +229,7 @@ class _RideMapState extends State<_RideMap> with TickerProviderStateMixin {
     },
   );
 
-  Widget _mapLayers(bool dark, RideMembers riders) {
+  Widget _mapLayers(bool dark, RideMembers riders, Widget tiles) {
     final trip = widget.runtime.trip;
     final behind = ride.behind;
     final ahead = ride.ahead;
@@ -253,10 +262,7 @@ class _RideMapState extends State<_RideMap> with TickerProviderStateMixin {
         },
       ),
       children: [
-        ColorFiltered(
-          colorFilter: dark ? _nightTiles : _dayTiles,
-          child: const _MapTiles(),
-        ),
+        tiles,
         PolylineLayer(
           polylines: [
             if (behind.length >= 2)
@@ -341,52 +347,6 @@ class _RideMapState extends State<_RideMap> with TickerProviderStateMixin {
     );
   }
 
-  // Keep the route vivid while reducing the saturation of surrounding POIs.
-  static const _dayTiles = ColorFilter.matrix([
-    .72,
-    .24,
-    .04,
-    0,
-    0,
-    .1,
-    .86,
-    .04,
-    0,
-    0,
-    .1,
-    .24,
-    .66,
-    0,
-    0,
-    0,
-    0,
-    0,
-    1,
-    0,
-  ]);
-  static const _nightTiles = ColorFilter.matrix([
-    .22,
-    -.88,
-    -.14,
-    0,
-    215,
-    -.28,
-    -.37,
-    -.14,
-    0,
-    222,
-    -.28,
-    -.88,
-    .39,
-    0,
-    226,
-    0,
-    0,
-    0,
-    1,
-    0,
-  ]);
-
   Widget _control(String hint, Widget icon, VoidCallback pressed) => Material(
     color: Theme.of(context).colorScheme.surface,
     shape: const CircleBorder(),
@@ -438,18 +398,26 @@ class _RideMapState extends State<_RideMap> with TickerProviderStateMixin {
           children: [
             // Tilt the map plane only. Overscan covers the receding far edge.
             // Keep the controls and text flat, and flatten while exploring.
-            ClipRect(
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(end: follow && _tilted ? 1.0 : 0.0),
-                duration: const Duration(milliseconds: 360),
-                child: _mapLayers(dark, riders),
-                builder: (_, tilt, child) => Transform(
-                  alignment: Alignment.center,
-                  transform: Matrix4.identity()
-                    ..setEntry(3, 2, .4 / math.max(1, box.maxHeight))
-                    ..rotateX(-.38 * tilt)
-                    ..scaleByDouble(1 + .14 * tilt, 1 + .24 * tilt, 1, 1),
-                  child: child,
+            _MapSurface(
+              statusPadding: EdgeInsets.fromLTRB(
+                compact ? 124 : 68,
+                _groupId == null ? 10 : 70,
+                compact ? 10 : 68,
+                0,
+              ),
+              mapBuilder: (tiles) => ClipRect(
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(end: follow && _tilted ? 1.0 : 0.0),
+                  duration: const Duration(milliseconds: 360),
+                  child: _mapLayers(dark, riders, tiles),
+                  builder: (_, tilt, child) => Transform(
+                    alignment: Alignment.center,
+                    transform: Matrix4.identity()
+                      ..setEntry(3, 2, .4 / math.max(1, box.maxHeight))
+                      ..rotateX(-.38 * tilt)
+                      ..scaleByDouble(1 + .14 * tilt, 1 + .24 * tilt, 1, 1),
+                    child: child,
+                  ),
                 ),
               ),
             ),

@@ -74,6 +74,13 @@ class _TripPlannerPageState extends State<TripPlannerPage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || request != cameraRequest) return;
       final camera = mapController.camera;
+      // Don't download a corridor of tiles to animate a long jump.
+      if (!camera.visibleBounds.contains(target) ||
+          (camera.zoom - 16).abs() > 1) {
+        animation.stop();
+        mapController.move(target, 16);
+        return;
+      }
       final from = camera.center;
       if (cameraTick != null) animation.removeListener(cameraTick!);
       cameraTick = () {
@@ -128,7 +135,15 @@ class _TripPlannerPageState extends State<TripPlannerPage>
         error = null;
         if (!recenterOnly) origin = place;
       });
-      if (request == cameraRequest) _focus(_point(place));
+      if (request == cameraRequest) {
+        if (recenterOnly) {
+          _focus(_point(place));
+        } else {
+          // Start tile loading at the fix, skipping intermediate zoom levels.
+          cameraRequest++;
+          mapController.move(_point(place), 16);
+        }
+      }
       if (!recenterOnly) {
         unawaited(_resolveName(place));
         await calculate();
@@ -305,6 +320,7 @@ class _TripPlannerPageState extends State<TripPlannerPage>
   @override
   Widget build(BuildContext context) {
     final polyline = decodePolyline(route?['polyline'] as String?);
+    final stops = _stopPoints;
     final warnings = (route?['warnings'] as List?) ?? const [];
     return Scaffold(
       appBar: AppBar(
@@ -405,12 +421,13 @@ class _TripPlannerPageState extends State<TripPlannerPage>
                       },
                       child: RoadMap(
                         controller: mapController,
+                        waitingForOrigin: locating && stops.isEmpty,
                         current: gps == null
                             ? null
                             : LatLng(gps!.latitude, gps!.longitude),
                         accuracy: gps?.accuracy,
                         route: polyline,
-                        stops: _stopPoints,
+                        stops: stops,
                       ),
                     ),
                     Positioned(

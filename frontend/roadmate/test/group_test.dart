@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:roadmate/main.dart';
@@ -35,6 +37,7 @@ class FakeGroupBackend extends http.BaseClient {
   FakeGroupBackend({this.leaderId = 'u-me'});
   final String leaderId;
   bool leaderIsMeOpen = false;
+  Completer<void>? waitForRoute;
   final requests = <String>[];
   final bodies = <String, Object?>{};
   final messages = <Map<String, dynamic>>[];
@@ -46,6 +49,7 @@ class FakeGroupBackend extends http.BaseClient {
     'status': leaderIsMeOpen ? 'open' : 'riding',
     'leaderId': leaderId,
     'meeting': {'name': 'Cây xăng Thủ Đức', 'lat': 10.85, 'lng': 106.77},
+    if (waitForRoute != null) ...{'destLat': 10.92, 'destLng': 106.91},
     'departAt': null,
     'maxMembers': 10,
     'members': [
@@ -89,6 +93,10 @@ class FakeGroupBackend extends http.BaseClient {
       ];
     }
     if (key == 'GET /groups/g1' || key == 'POST /groups/join') body = group;
+    if (key == 'POST /routes/directions') {
+      await waitForRoute?.future;
+      body = {'polyline': r'_p~iF~ps|U_ulLnnqC_mqNvxq`@'};
+    }
     if (key == 'POST /groups') body = {...group, 'id': 'g1'};
     if (key == 'GET /groups/g1/messages/paged') {
       body = {'items': messages, 'hasMore': false};
@@ -235,6 +243,36 @@ void main() {
   });
 
   group('screens', () {
+    testWidgets('a late group route preserves the tile layer and manual pan', (
+      tester,
+    ) async {
+      final backend = FakeGroupBackend()..waitForRoute = Completer<void>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GroupRoomPage(
+            api: apiFor(backend),
+            groupId: 'g1',
+            myUserId: 'u-me',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final map = find.byType(FlutterMap);
+      final controller = tester.widget<FlutterMap>(map).mapController!;
+      final tiles = tester.widget<TileLayer>(find.byType(TileLayer));
+      final initial = controller.camera.center;
+      await tester.drag(map, const Offset(60, 0));
+      await tester.pumpAndSettle();
+      final manual = controller.camera.center;
+      expect(manual, isNot(initial));
+      backend.waitForRoute!.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(PolylineLayer), findsOneWidget);
+      expect(tester.widget<TileLayer>(find.byType(TileLayer)), same(tiles));
+      expect(controller.camera.center, manual);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('join a room by code opens the room', (tester) async {
       final backend = FakeGroupBackend(leaderId: 'u-hung');
       await tester.pumpWidget(

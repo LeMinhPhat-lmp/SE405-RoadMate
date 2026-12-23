@@ -334,7 +334,7 @@ class _MapPickerPageState extends State<_MapPickerPage> {
             initialZoom: 15,
             onPositionChanged: (camera, _) => center = camera.center,
           ),
-          children: const [_MapTiles(), _MapCredit()],
+          children: const [_MapSurface(), _MapCredit()],
         ),
         const IgnorePointer(
           child: Center(

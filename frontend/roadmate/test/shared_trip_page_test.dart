@@ -220,6 +220,15 @@ void main() {
       expect(client.requestCount, 4);
       expect(controller.camera.center, manual);
       expect(controller.camera.zoom, 17);
+      final retry = find.text('Tải chậm · Thử lại');
+      expect(retry.hitTestable(), findsOneWidget);
+      expect(find.text('Toàn tuyến').hitTestable(), findsOneWidget);
+      expect(find.text('Về vị trí').hitTestable(), findsOneWidget);
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(controller.camera.center, manual);
+      expect(controller.camera.zoom, 17);
+      expect(client.requestCount, 4);
 
       await tester.tap(find.byTooltip('Thu nhỏ'));
       await tester.pumpAndSettle();

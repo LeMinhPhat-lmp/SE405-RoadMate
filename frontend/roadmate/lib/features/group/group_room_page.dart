@@ -794,8 +794,8 @@ class _MemberTile extends StatelessWidget {
   }
 }
 
-class _GroupMap extends StatelessWidget {
-  const _GroupMap({
+class _GroupMap extends StatefulWidget {
+  _GroupMap({
     required this.members,
     required this.distant,
     required this.meeting,
@@ -813,45 +813,92 @@ class _GroupMap extends StatelessWidget {
   final String? myUserId;
   final DateTime now;
 
+  late final located = members
+      .where(
+        (m) =>
+            (me == null || m['userId'] != myUserId) &&
+            GroupRules.isVisible(m, now),
+      )
+      .toList();
+
+  late final points = [
+    for (final member in located) _coordinate(member),
+    ?meeting,
+    ...stops,
+    ?destination,
+    ...route,
+    ?me,
+  ];
+
+  CameraFit? get fit {
+    final coordinates = points;
+    if (coordinates.length < 2) return null;
+    return CameraFit.coordinates(
+      coordinates: coordinates,
+      padding: const EdgeInsets.all(32),
+      maxZoom: 16,
+    );
+  }
+
+  @override
+  State<_GroupMap> createState() => _GroupMapState();
+}
+
+class _GroupMapState extends State<_GroupMap> {
+  final _controller = MapController();
+  bool _exploring = false;
+
+  @override
+  void didUpdateWidget(_GroupMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Keep the mounted layer when a route arrives or a rider joins. A new
+    // destination or meeting point starts a new view even after a manual pan.
+    final newPlan =
+        oldWidget.meeting != widget.meeting ||
+        oldWidget.destination != widget.destination;
+    if (newPlan) _exploring = false;
+    final changed =
+        newPlan ||
+        oldWidget.route != widget.route ||
+        oldWidget.points.length != widget.points.length;
+    if (_exploring || !changed) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _exploring) return;
+      final fit = widget.fit;
+      if (fit != null) {
+        _controller.fitCamera(fit);
+      } else {
+        _controller.move(widget.points.firstOrNull ?? defaultMapCenter, 14);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final located = members
-        .where(
-          (m) =>
-              (me == null || m['userId'] != myUserId) &&
-              GroupRules.isVisible(m, now),
-        )
-        .toList();
-    final points = [
-      for (final member in located)
-        LatLng(asDouble(member['lat'])!, asDouble(member['lng'])!),
-      ?meeting,
-      ...stops,
-      ?destination,
-      ...route,
-      ?me,
-    ];
+    final located = widget.located;
     return FlutterMap(
-      // Refit the camera when the set of visible riders changes.
-      key: ValueKey('group-map-$meeting-$destination-${points.length}'),
+      mapController: _controller,
       options: MapOptions(
-        initialCenter: points.isEmpty ? defaultMapCenter : points.first,
+        initialCenter: widget.points.firstOrNull ?? defaultMapCenter,
         initialZoom: 14,
-        initialCameraFit: points.length >= 2
-            ? CameraFit.coordinates(
-                coordinates: points,
-                padding: const EdgeInsets.all(32),
-                maxZoom: 16,
-              )
-            : null,
+        initialCameraFit: widget.fit,
+        onPositionChanged: (_, gesture) {
+          if (gesture) _exploring = true;
+        },
       ),
       children: [
-        const _RoadTiles(),
-        if (route.length > 1)
+        const _MapSurface(),
+        if (widget.route.length > 1)
           PolylineLayer(
             polylines: [
               Polyline(
-                points: route,
+                points: widget.route,
                 strokeWidth: 5,
                 color: const Color(0xff1867f6),
               ),
@@ -859,9 +906,9 @@ class _GroupMap extends StatelessWidget {
           ),
         MarkerLayer(
           markers: [
-            if (destination != null)
+            if (widget.destination case final destination?)
               Marker(
-                point: destination!,
+                point: destination,
                 width: 36,
                 height: 36,
                 child: const Icon(
@@ -870,14 +917,14 @@ class _GroupMap extends StatelessWidget {
                   size: 36,
                 ),
               ),
-            for (var i = 0; i < stops.length; i++)
+            for (var i = 0; i < widget.stops.length; i++)
               Marker(
-                point: stops[i],
+                point: widget.stops[i],
                 child: MapPin(label: '${i + 1}', color: RoadMateColors.violet),
               ),
-            if (meeting != null)
+            if (widget.meeting case final meeting?)
               Marker(
-                point: meeting!,
+                point: meeting,
                 width: 36,
                 height: 36,
                 child: const Icon(
@@ -886,27 +933,24 @@ class _GroupMap extends StatelessWidget {
                   size: 36,
                 ),
               ),
-            if (me != null)
+            if (widget.me case final me?)
               Marker(
-                point: me!,
+                point: me,
                 width: 36,
                 height: 36,
                 child: const MapPin(label: 'Bạn', color: RoadMateColors.sky),
               ),
             for (final member in located)
               Marker(
-                point: LatLng(
-                  asDouble(member['lat'])!,
-                  asDouble(member['lng'])!,
-                ),
+                point: _coordinate(member),
                 width: 44,
                 height: 44,
                 child: _RiderMarker(
                   name: member['name'] as String?,
                   leader: GroupRules.isLeader(member),
-                  straggler: distant.contains(member),
-                  stale: !GroupRules.isFresh(member, now),
-                  isMe: member['userId'] == myUserId,
+                  straggler: widget.distant.contains(member),
+                  stale: !GroupRules.isFresh(member, widget.now),
+                  isMe: member['userId'] == widget.myUserId,
                 ),
               ),
           ],

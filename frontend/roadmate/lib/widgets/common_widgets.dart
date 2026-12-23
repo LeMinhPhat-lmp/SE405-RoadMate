@@ -202,6 +202,8 @@ class RoadMap extends StatelessWidget {
   const RoadMap({
     this.controller,
     this.options,
+    this.waitingForOrigin = false,
+    this.tileStatusTop = 10,
     this.route = const [],
     this.traveled = const [],
     this.stops = const [],
@@ -219,6 +221,8 @@ class RoadMap extends StatelessWidget {
 
   /// Interactive viewers can own the camera instead of fitting every point.
   final MapOptions? options;
+  final bool waitingForOrigin;
+  final double tileStatusTop;
   final List<LatLng> route;
   final List<LatLng> traveled;
 
@@ -257,7 +261,10 @@ class RoadMap extends StatelessWidget {
       mapController: controller,
       options: options ?? _defaultOptions(),
       children: [
-        const _RoadTiles(),
+        _MapSurface(
+          waitingForOrigin: waitingForOrigin,
+          statusPadding: EdgeInsets.fromLTRB(10, tileStatusTop, 66, 0),
+        ),
         if (current != null &&
             accuracy != null &&
             accuracy!.isFinite &&
@@ -479,43 +486,6 @@ mixin RefreshableTab<T extends StatefulWidget> on State<T> {
     refreshSignal?.removeListener(_onRefresh);
     super.dispose();
   }
-}
-
-class _RoadTiles extends StatelessWidget {
-  const _RoadTiles();
-
-  @override
-  Widget build(BuildContext context) => ColorFiltered(
-    colorFilter: Theme.of(context).brightness == Brightness.dark
-        ? _RideMapState._nightTiles
-        : _RideMapState._dayTiles,
-    child: const _MapTiles(),
-  );
-}
-
-/// Keep one provider per mounted layer. Browsers supply their own User-Agent
-/// and send the viewer origin via the page's referrer policy.
-class _MapTiles extends StatefulWidget {
-  const _MapTiles();
-
-  @override
-  State<_MapTiles> createState() => _MapTilesState();
-}
-
-class _MapTilesState extends State<_MapTiles> {
-  final layer = TileLayer(
-    urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    maxNativeZoom: 19,
-    panBuffer: 0,
-    tileProvider: NetworkTileProvider(
-      headers: {
-        if (!kIsWeb) 'User-Agent': 'RoadMate (com.example.roadmate; +https://github.com/LeMinhPhat-lmp/SE405-RoadMate)',
-      },
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) => layer;
 }
 
 class _MapCredit extends StatelessWidget {

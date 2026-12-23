@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -71,6 +72,9 @@ int count(List<String> paths, String suffix) =>
     paths.where((p) => p.endsWith(suffix)).length;
 
 class _PlannerGps extends GeolocatorPlatform {
+  _PlannerGps({this.wait});
+  final Future<void>? wait;
+
   @override
   Future<Position?> getLastKnownPosition({
     bool forceLocationManager = false,
@@ -84,37 +88,50 @@ class _PlannerGps extends GeolocatorPlatform {
   @override
   Future<Position> getCurrentPosition({
     LocationSettings? locationSettings,
-  }) async => Position(
-    latitude: 11,
-    longitude: 107,
-    timestamp: DateTime.now(),
-    accuracy: 5,
-    altitude: 0,
-    altitudeAccuracy: 0,
-    heading: 0,
-    headingAccuracy: 0,
-    speed: 0,
-    speedAccuracy: 0,
+  }) async {
+    await wait;
+    return Position(
+      latitude: 11,
+      longitude: 107,
+      timestamp: DateTime.now(),
+      accuracy: 5,
+      altitude: 0,
+      altitudeAccuracy: 0,
+      heading: 0,
+      headingAccuracy: 0,
+      speed: 0,
+      speedAccuracy: 0,
+    );
+  }
+}
+
+Future<MapController> _openPlanner(
+  WidgetTester tester, {
+  Future<void>? wait,
+}) async {
+  final previous = GeolocatorPlatform.instance;
+  GeolocatorPlatform.instance = _PlannerGps(wait: wait);
+  addTearDown(() => GeolocatorPlatform.instance = previous);
+  final api = RoadMateApi(_FakeBackend());
+  final runtime = TripRuntime(api);
+  addTearDown(runtime.dispose);
+  await tester.pumpWidget(
+    MaterialApp(
+      home: TripPlannerPage(api: api, runtime: runtime),
+    ),
   );
+  return tester.widget<RoadMap>(find.byType(RoadMap)).controller!;
 }
 
 void main() {
   testWidgets('planner centers on GPS and can recenter after panning', (
     tester,
   ) async {
-    final previous = GeolocatorPlatform.instance;
-    GeolocatorPlatform.instance = _PlannerGps();
-    addTearDown(() => GeolocatorPlatform.instance = previous);
-    final api = RoadMateApi(_FakeBackend());
-    final runtime = TripRuntime(api);
-    addTearDown(runtime.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: TripPlannerPage(api: api, runtime: runtime),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final controller = tester.widget<RoadMap>(find.byType(RoadMap)).controller!;
+    final controller = await _openPlanner(tester);
+    expect(find.byType(TileLayer), findsNothing);
+    expect(find.text('Đang tải bản đồ…'), findsOneWidget);
+    await tester.pump();
+    expect(find.byType(TileLayer), findsOneWidget);
     expect(controller.camera.zoom, 16);
     expect(controller.camera.center.latitude, closeTo(11, 0.00001));
     controller.move(const LatLng(12, 108), 12);
@@ -132,7 +149,156 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('slow GPS leaves the map usable and respects a manual pan', (
+    tester,
+  ) async {
+    final fix = Completer<void>();
+    final controller = await _openPlanner(tester, wait: fix.future);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(TileLayer), findsOneWidget);
+    expect(controller.camera.center, defaultMapCenter);
+    await tester.drag(find.byType(FlutterMap), const Offset(60, 0));
+    await tester.pumpAndSettle();
+    final panned = controller.camera.center;
+    expect(panned, isNot(defaultMapCenter));
+    fix.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(controller.camera.center, panned);
+    expect(
+      tester.widget<RoadMap>(find.byType(RoadMap)).current,
+      const LatLng(11, 107),
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('planner retries stalled tiles without moving the camera', (
+    tester,
+  ) async {
+    final controller = await _openPlanner(tester);
+    await tester.pump();
+    final layer = tester.widget<TileLayer>(find.byType(TileLayer));
+    await tester.pump(const Duration(seconds: 9));
+    await tester.tap(find.text('Tải chậm · Thử lại'));
+    await tester.pump();
+    expect(
+      tester.widget<TileLayer>(find.byType(TileLayer)),
+      isNot(same(layer)),
+    );
+    expect(find.text('Đang tải bản đồ…'), findsOneWidget);
+    expect(controller.camera.center, const LatLng(11, 107));
+    expect(controller.camera.zoom, 16);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('planner clears the retry prompt when tiles recover', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final image = await tester.runAsync(() => createTestImage());
+    final controller = await _openPlanner(tester);
+    await tester.pump();
+    final layer = tester.widget<TileLayer>(find.byType(TileLayer));
+
+    // Control the center tile through Flutter's image cache without network I/O.
+    const target = LatLng(12, 108);
+    final pixel = controller.camera.projectAtZoom(target, 16);
+    final key = layer.tileProvider.getImageWithCancelLoadingSupport(
+      TileCoordinates(pixel.dx ~/ 256, pixel.dy ~/ 256, 16),
+      layer,
+      Completer<void>().future,
+    );
+    final first = Completer<ImageInfo>();
+    imageCache.putIfAbsent(
+      key,
+      () => OneFrameImageStreamCompleter(first.future),
+    );
+    controller.move(target, 16);
+    await tester.pump();
+    imageCache.evict(key);
+    first.completeError(Exception('Offline'));
+    await tester.pump();
+    await tester.pump();
+    final retry = find.text('Lỗi tải bản đồ · Thử lại');
+    expect(retry.hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Về vị trí hiện tại').hitTestable(), findsOneWidget);
+
+    imageCache.putIfAbsent(
+      key,
+      () =>
+          OneFrameImageStreamCompleter(Future.value(ImageInfo(image: image!))),
+    );
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(controller.camera.center, target);
+    expect(retry, findsNothing);
+    expect(find.text('Đang tải bản đồ…'), findsNothing);
+    expect(find.byIcon(Icons.refresh), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('the map picker keeps the selected point through a tile retry', (
+    tester,
+  ) async {
+    await _openPlanner(tester);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Điểm đến'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Chọn trên bản đồ'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(FlutterMap), const Offset(80, 0));
+    await tester.pumpAndSettle();
+    final center = MapCamera.of(tester.element(find.byType(TileLayer))).center;
+    expect(center, isNot(defaultMapCenter));
+    await tester.pump(const Duration(seconds: 9));
+    await tester.tap(find.text('Tải chậm · Thử lại'));
+    await tester.pumpAndSettle();
+    expect(MapCamera.of(tester.element(find.byType(TileLayer))).center, center);
+    await tester.tap(find.text('Chọn điểm này'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<RoadMap>(find.byType(RoadMap)).stops.last, center);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'route preview fits before loading tiles and keeps its fit on retry',
+    (tester) async {
+      final controller = MapController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: RoadMateTheme.dark(),
+          home: Scaffold(
+            body: SizedBox(
+              width: 320,
+              height: 180,
+              child: RoadMap(
+                controller: controller,
+                interactive: false,
+                stops: const [LatLng(10, 106), LatLng(11, 107)],
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(TileLayer), findsNothing);
+      expect(find.text('Đang tải bản đồ…'), findsOneWidget);
+      await tester.pump();
+      final fitted = controller.camera;
+      expect(fitted.zoom, lessThan(13));
+      expect(find.byType(TileLayer), findsOneWidget);
+      await tester.pump(const Duration(seconds: 9));
+      await tester.tap(find.text('Tải chậm · Thử lại'));
+      await tester.pump();
+      expect(controller.camera, fitted);
+      expect(find.byType(MapPin), findsNWidgets(2));
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('each tab shows its own page and reloads when reopened', (
     tester,
@@ -245,6 +411,16 @@ void main() {
     final controller = tester
         .widget<FlutterMap>(find.byType(FlutterMap))
         .mapController!;
+    expect(find.text('Đang tải bản đồ…'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 9));
+    final retry = find.text('Tải chậm · Thử lại');
+    expect(retry.hitTestable(), findsOneWidget);
+    expect(find.text('SOS').hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Phóng to').hitTestable(), findsOneWidget);
+    final beforeRetry = controller.camera;
+    await tester.tap(retry);
+    await tester.pump();
+    expect(controller.camera, beforeRetry);
     final arrow = find.byKey(const ValueKey('rider-arrow'));
     double screenDirection() {
       final box = tester.renderObject<RenderBox>(
