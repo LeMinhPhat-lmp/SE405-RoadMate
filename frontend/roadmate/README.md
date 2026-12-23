@@ -111,28 +111,35 @@ flutter run --dart-define="ROAD_MATE_API_URL=${ROAD_MATE_API_URL:?Set the target
 
 Replace the example origin with the actual viewer host. Test a direct link in an incognito browser before sharing it.
 
-### Firebase Hosting with API CORS configuration
+### Deploy tracking and ACK to Cloudflare Workers
 
-1. Select the Firebase project with `firebase use --add` (the existing project
-   is `se405-roadmate`).
-2. Build the web app with the deployed API URL:
+Run these commands from `frontend/roadmate` with Flutter, Node.js 22.19+ and npm. The separate `roadmate-tracking` Worker serves both pages. The admin Worker has its own configuration.
 
-   ```bash
-   flutter build web --release --dart-define=ROAD_MATE_TRACKING_ONLY=true --dart-define=ROAD_MATE_API_URL=https://<API_HOST>/api/v1
-   ```
+```bash
+# Verify the release build and Wrangler configuration without publishing.
+bash tool/deploy_tracking.sh --dry-run
 
-3. Deploy the generated `build/web` files:
+# Sign in once if needed, then publish to the intended Cloudflare account.
+npx --yes wrangler@4.177.0 login
+npx --yes wrangler@4.177.0 whoami
+bash tool/deploy_tracking.sh
+```
 
-   ```bash
-   firebase deploy --only hosting
-   ```
+The script builds the tracking-only release in `build/tracking-web`. Use `bash tool/deploy_tracking.sh build` to build without invoking Wrangler. The site calls the deployed Northflank API directly. To target another API, set `ROAD_MATE_API_URL` to its public HTTPS URL ending in `/api/v1` before building. Never put credentials in this value. The relative-URL build produced by `tool/tracking.sh` requires a proxy and stays in `build/web`.
 
-`firebase.json` includes a single-page-app rewrite so direct `/track/<token>`
-links load Flutter. Configure the backend with `Tracking__BaseUrl` set to
-`https://<SITE_HOST>/track` and `Cors__AllowedOrigins__0` set to
-`https://<SITE_HOST>` (origin only, no `/track` path). Use the same host in both
-settings. Keep the Firebase Admin service-account key on the
-backend. Keep this key out of the web build.
+Wrangler prints the deployment URL. Open the root and both direct paths in a browser. The [SPA setting](https://developers.cloudflare.com/workers/static-assets/routing/single-page-application/) serves Flutter at `/track/<token>` and `/ack/<token>`. The [asset headers](https://developers.cloudflare.com/workers/static-assets/headers/) limit referrers to the site origin and disable caching on private routes. Avoid logging private paths.
+
+#### Backend handoff after deployment
+
+Use the actual HTTPS origin from Wrangler in place of `https://roadmate-tracking.example.com`. Keep existing CORS origins and use the next unused array index (shown as 1 if the admin site occupies 0).
+
+```dotenv
+Tracking__BaseUrl=https://roadmate-tracking.example.com/track
+Tracking__AckUrl=https://roadmate-tracking.example.com/ack
+Cors__AllowedOrigins__1=https://roadmate-tracking.example.com
+```
+
+The API needs the private ACK preview and confirmation endpoints. Until the updated backend allows this origin and issues new links, the website can load but live requests or SMS links may still fail. If the mobile app overrides `ROAD_MATE_TRACKING_ORIGIN`, update that build setting too. Test with controlled contacts before sharing real links.
 
 ## Firebase setup
 
@@ -217,6 +224,6 @@ retried when tracking resumes. The tracker flushes on lifecycle changes and requ
 
 ### Private alert acknowledgements
 
-Deploy the tracking-only web build to Firebase Hosting before enabling private links in SMS. Use the absolute API URL in the Firebase build above. Set `Tracking__AckUrl=https://se405-roadmate.web.app/ack` on the API if overriding the application default. Set it to an empty string to omit private links. Allow the viewer origin in API CORS for GET and POST.
+Deploy the Cloudflare viewer and complete the backend handoff above before enabling private links in SMS. Set `Tracking__AckUrl` to an empty string to omit private links.
 
 For a local test, run `bash tool/tracking.sh demo` and open [the simulated private link](http://127.0.0.1:8080/ack/11111111111111111111111111111111). Reloading the page only reads status. Press **Đã liên lạc được** to acknowledge for this contact. Restart the demo to reset. Ordinary tracking links never grant this action. The map shows the alert coordinates unless live sharing is enabled and a newer fix is available. Keep each private link confidential.
