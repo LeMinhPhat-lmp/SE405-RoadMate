@@ -454,9 +454,20 @@ class SafetyAlertController extends ChangeNotifier {
     }
   }
 
+  Future<void> refreshStatus() async {
+    final id = tripId;
+    if (_disposed || id == null || alertId == null || sending || !active) {
+      return;
+    }
+    await _refreshDeliveries(id);
+    if (!_disposed && id == tripId) notifyListeners();
+  }
+
   Future<void> _refreshDeliveries(String forTripId) async {
     try {
+      final id = alertId;
       final alerts = await api.getAlerts(forTripId);
+      if (_disposed || forTripId != tripId || id != alertId) return;
       final current = alerts.where((item) => item['id'] == alertId);
       if (current.isNotEmpty) alert = current.first;
     } on Object {

@@ -25,7 +25,8 @@ class _AlertActivePageState extends State<AlertActivePage> {
   void initState() {
     super.initState();
     // Refresh the "next update in" countdown.
-    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+    _clock = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (timer.tick % 15 == 0) unawaited(alerts.refreshStatus());
       if (mounted) setState(() {});
     });
   }
@@ -63,7 +64,7 @@ class _AlertActivePageState extends State<AlertActivePage> {
               '${_channel(delivery['channel'] as String?)} ${_status(delivery['status'] as String?)}',
         )
         .join(' · ');
-    return acked ? '$parts · Đã xem' : parts;
+    return acked ? '$parts · Đã xác nhận liên lạc' : parts;
   }
 
   static String _channel(String? channel) => switch (channel) {
