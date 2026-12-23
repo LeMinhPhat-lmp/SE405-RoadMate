@@ -486,6 +486,57 @@ public sealed class HighFixesTests
   }
 
   [Fact]
+  public async Task Nearby_retries_a_failed_keyword_instead_of_caching_an_empty_result()
+  {
+    using var memory = new MemoryCache(new MemoryCacheOptions { SizeLimit = 100 });
+    var cache = new RoadMate.Infrastructure.Caching.MemoryAppCache(memory);
+    var attempts = 0;
+    var gateway = new StubMapGateway((path, query, _) =>
+    {
+      if (path.EndsWith("detail"))
+        return Task.FromResult(Result.Success(JsonSerializer.SerializeToElement(new { result = new { geometry = new { location = new { lat = 10, lng = 106 } } } })));
+      if (!Uri.UnescapeDataString(query.Build()).StartsWith("input=bệnh viện&"))
+        return Task.FromResult(Result.Success(JsonSerializer.SerializeToElement(new { predictions = Array.Empty<object>() })));
+      if (++attempts == 1)
+        return Task.FromResult(Result.Failure<JsonElement>(Error.External("MAP_TIMEOUT", "Timeout")));
+      return Task.FromResult(Result.Success(JsonSerializer.SerializeToElement(new { predictions = new[] { new { place_id = "here" } } })));
+    });
+    var service = new PlaceService(gateway, cache, Options.Create(new MapOptions()));
+    var failed = await service.NearbyAsync(10, 106, "hospital", 5000, 10, default);
+    Assert.Equal("MAP_TIMEOUT", failed.Error.Code);
+    var retry = await service.NearbyAsync(10, 106, "hospital", 5000, 10, default);
+    Assert.Equal("here", Assert.Single(retry.Value).PlaceId);
+  }
+
+  [Theory]
+  [InlineData("hospital", "bệnh viện")]
+  [InlineData("gas_station", "trạm xăng")]
+  public async Task Nearby_merges_aliases_filters_and_reuses_details(string type, string primary)
+  {
+    using var memory = new MemoryCache(new MemoryCacheOptions { SizeLimit = 100 });
+    var cache = new RoadMate.Infrastructure.Caching.MemoryAppCache(memory);
+    var details = 0;
+    var gateway = new StubMapGateway((path, query, _) =>
+    {
+      var args = Uri.UnescapeDataString(query.Build());
+      if (path.EndsWith("autocomplete"))
+      {
+        var ids = args.StartsWith($"input={primary}&") ? new[] { "far" } : new[] { "far", "near", "here" };
+        return Task.FromResult(Result.Success(JsonSerializer.SerializeToElement(new { predictions = ids.Select(place_id => new { place_id }) })));
+      }
+      Interlocked.Increment(ref details);
+      var lat = args.Contains("far") ? 10.1 : args.Contains("near") ? 10.01 : 10;
+      return Task.FromResult(Result.Success(JsonSerializer.SerializeToElement(new { result = new { geometry = new { location = new { lat, lng = 106 } } } })));
+    });
+    var service = new PlaceService(gateway, cache, Options.Create(new MapOptions()));
+    var local = await service.NearbyAsync(10, 106, type, 5000, 10, default);
+    Assert.Equal(new[] { "here", "near" }, local.Value.Select(p => p.PlaceId));
+    var wider = await service.NearbyAsync(10, 106, type, 20000, 10, default);
+    Assert.Equal(3, wider.Value.Count);
+    Assert.Equal(3, details);
+  }
+
+  [Fact]
   public async Task H14_GeocodingService_caches_ForwardAsync_and_StreetAsync()
   {
     using var memoryCache = new MemoryCache(new MemoryCacheOptions { SizeLimit = 100 });
