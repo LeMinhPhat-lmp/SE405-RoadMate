@@ -13,7 +13,6 @@ class MedicalInfoPage extends StatefulWidget {
 class _MedicalInfoPageState extends State<MedicalInfoPage> {
   static const bloodTypes = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'];
   static const vehicles = ['Xe máy', 'Ô tô'];
-  late final name = TextEditingController(text: widget.me['name'] as String?);
   late final medical = TextEditingController(
     text: widget.me['medicalNotes'] as String?,
   );
@@ -47,17 +46,11 @@ class _MedicalInfoPageState extends State<MedicalInfoPage> {
     final modelText = model.text.trim();
     try {
       await widget.api.updateMe(
-        name: name.text.trim().isEmpty ? null : name.text.trim(),
         bloodType: bloodType,
         medicalNotes: medical.text.trim(),
         vehicleType: modelText.isEmpty ? vehicle : '$vehicle · $modelText',
         plateNumber: plate.text.trim().toUpperCase(),
       );
-      if (FirebaseBridge.available && name.text.trim().isNotEmpty) {
-        await FirebaseAuth.instance.currentUser?.updateDisplayName(
-          name.text.trim(),
-        );
-      }
       if (mounted) Navigator.pop(context);
     } on Object catch (exception) {
       if (mounted) setState(() => error = '$exception');
@@ -68,7 +61,6 @@ class _MedicalInfoPageState extends State<MedicalInfoPage> {
 
   @override
   void dispose() {
-    name.dispose();
     medical.dispose();
     plate.dispose();
     model.dispose();
@@ -92,15 +84,6 @@ class _MedicalInfoPageState extends State<MedicalInfoPage> {
     body: ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        Center(child: InitialAvatar(name.text, radius: 42)),
-        const SizedBox(height: 16),
-        TextField(
-          controller: name,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(labelText: 'Họ và tên'),
-          onChanged: (_) => setState(() {}),
-        ),
-        const SizedBox(height: 12),
         DropdownButtonFormField<String>(
           initialValue: bloodTypes.contains(bloodType) ? bloodType : null,
           decoration: const InputDecoration(labelText: 'Nhóm máu'),

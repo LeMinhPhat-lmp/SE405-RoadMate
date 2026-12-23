@@ -46,6 +46,17 @@ class _TripsPageState extends State<TripsPage> with RefreshableTab<TripsPage> {
                 style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
               ),
             ),
+            IconButton.filledTonal(
+              tooltip: 'Theo dõi chuyến được chia sẻ',
+              onPressed: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => SharedTripPage(api: widget.api),
+                ),
+              ),
+              icon: const Icon(Icons.location_searching),
+            ),
+            const SizedBox(width: 8),
             IconButton.filled(
               tooltip: 'Lập chuyến mới',
               onPressed: () async {
@@ -74,10 +85,12 @@ class _TripsPageState extends State<TripsPage> with RefreshableTab<TripsPage> {
             if (snapshot.hasError) {
               return ErrorBanner(snapshot.error.toString());
             }
-            final values = snapshot.data ?? [];
+            final values = (snapshot.data ?? []).where(
+              (trip) => trip['status'] != 'finished',
+            );
             if (values.isEmpty) {
               return const EmptyState(
-                text: 'Chưa có chuyến nào. Lập chuyến mới từ Trang chủ.',
+                text: 'Nhấn + để lập chuyến mới. Xem các chuyến đã đi trong Nhật ký.',
               );
             }
             return Column(
@@ -155,7 +168,9 @@ class _TripCardState extends State<TripCard> {
     if (widget.runtime.activeTripId != id) {
       await _run(() => widget.runtime.startTracking(id));
     }
-    if (mounted) {
+    if (mounted &&
+        widget.runtime.activeTripId == id &&
+        widget.runtime.isTracking) {
       await Navigator.of(context)
           .push(NavigationPage.route(widget.api, widget.runtime));
     }
@@ -255,6 +270,17 @@ class _TripCardState extends State<TripCard> {
             const SizedBox(height: 10),
             Row(
               children: [
+                if (status != 'finished')
+                  IconButton(
+                    tooltip: 'Thời tiết trên tuyến',
+                    icon: const Icon(Icons.cloud_outlined),
+                    onPressed: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            TripWeatherPage(api: widget.api, tripId: id),
+                      ),
+                    ),
+                  ),
                 if (status == 'draft') ...[
                   Expanded(
                     child: FilledButton(
@@ -263,9 +289,10 @@ class _TripCardState extends State<TripCard> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  OutlinedButton(
+                  IconButton(
+                    tooltip: 'Sửa',
                     onPressed: loading ? null : _edit,
-                    child: const Text('Sửa'),
+                    icon: const Icon(Icons.edit_outlined),
                   ),
                   IconButton(
                     tooltip: 'Xoá',

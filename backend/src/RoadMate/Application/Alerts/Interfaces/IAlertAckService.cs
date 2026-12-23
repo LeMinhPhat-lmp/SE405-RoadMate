@@ -6,5 +6,6 @@ namespace RoadMate.Application.Alerts.Interfaces;
 
 public interface IAlertAckService
 {
+  Task<Result<AckPreviewResponse>> PreviewAsync(string token, CancellationToken cancellationToken);
   Task<Result<AckResultResponse>> AckAsync(string token, CancellationToken cancellationToken);
 }

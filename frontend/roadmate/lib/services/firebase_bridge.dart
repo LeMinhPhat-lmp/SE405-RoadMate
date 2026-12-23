@@ -56,7 +56,7 @@ class FirebaseBridge {
   }
 
   static Future<void> _showForegroundMessage(RemoteMessage message) async {
-    if (!Platform.isAndroid || message.notification == null) return;
+    if (kIsWeb || !Platform.isAndroid || message.notification == null) return;
     try {
       await _localNotifications.show(
         message.messageId?.hashCode ?? DateTime.now().millisecondsSinceEpoch,

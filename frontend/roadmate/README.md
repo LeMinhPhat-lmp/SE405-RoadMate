@@ -1,6 +1,68 @@
-# RoadMate Android frontend
+# RoadMate frontend
 
-The app runs in development mode without a Firebase cloud project. It uses
+## Testing the integrated ride features
+
+Run these commands from `frontend/roadmate` on the group rides feature branch. The Android app needs the Firebase client file described below. For a deployed API, supply its HTTPS URL including `/api/v1` as `ROAD_MATE_API_URL` in your shell. Use a test account and consented test contacts. A live backend can persist telemetry and send real SMS or push alerts, including automatic low-battery alerts.
+
+```bash
+flutter pub get
+flutter test --no-pub --concurrency=1
+flutter run --dart-define="ROAD_MATE_API_URL=${ROAD_MATE_API_URL:?Set the target API first}"
+```
+
+| Where | Check |
+|---|---|
+| Trang chủ | Open **Tiện ích**. Grant location access, change categories and open a marker. Tap **Theo dõi** to paste a shared link. |
+| Chuyến đi | Tap the weather icon on a draft before starting. Compare hourly times and warnings at each stop. |
+| Navigation | Tap **Thêm** or swipe up on the ETA. Open weather, nearby places or a group. Return to check the map orientation, voice guidance, recenter and night mode. |
+| Nhóm | Create a route, join from a second account, then follow the group ride steps below. |
+| Tôi | Manage emergency contacts. Use a staging API with delivery sinks for crash, SOS and low-battery tests. |
+
+## Profile and personal phone
+
+Open **Tôi → Thông tin cá nhân** or the pencil. The name syncs to the account. An old email-as-name is repaired automatically when the Firebase account provides a display name. Use the editor when that name is unavailable.
+
+The editable phone number stays in local app preferences under your account ID. Clear the field to delete it. It is unverified, sends no SMS and does not change Firebase, the server phone or emergency contact matching. A server phone, if present, is shown separately. Use **Thông tin y tế & xe** for medical and vehicle details.
+
+## Start a group ride
+
+1. On the leader's phone, choose **Nhóm → Tạo nhóm**. Enter a name, select **Điểm tập trung** and **Điểm đến**, then add any stops in order. The preview shows the route, distance and estimated time. A room can also start without a route. The leader can set both endpoints in the room.
+2. Share the invitation code. Join from another account. The leader taps **Cả đoàn xuất phát**.
+3. Each rider opens the room and taps **Bắt đầu chuyến đi cùng đoàn**. Review the safety settings and enable the group switch to share GPS and battery. Public tracking is a separate switch. Both start off for group rides.
+4. Tap **Bắt đầu ngay**. Each rider has a personal trip and their own safety settings. On the navigation map, tap **Cả đoàn** to frame the riders, then **Định tâm** to follow yourself again.
+5. To change sharing on a running trip, use **Thêm → Đi nhóm**, open the room and toggle **Chia sẻ vị trí chuyến đang đi**.
+
+Each phone calculates directions from the same meeting point, destination and ordered stops. Directions may vary with traffic or rerouting. Group settings store endpoints. New rooms with stops also store a readable itinerary in the group description, up to eight stops with abbreviated names and coordinates. Editing that text outside the app can remove the shared stops. Keep the room private if the itinerary is sensitive.
+
+Positions come from trip uploads. The map checks for updates every ten seconds when heartbeats are sparse. The API supplies last known positions without a per-member sharing flag. The app marks positions older than two minutes as stale and removes them from the map after five minutes. Position updates are not instantaneous.
+
+## Try the web viewer without an account
+
+Run **one** command from this directory. The first build needs the Flutter SDK, Python 3 and dependencies. Stop the local viewer with Ctrl+C.
+
+```bash
+bash tool/tracking.sh demo
+```
+
+Open [the simulated ride](http://127.0.0.1:8080/track/00000000000000000000000000000000). The viewer refreshes every ten seconds. Demo mode generates the position locally and rejects other tokens. The browser still requests map tiles.
+
+To use a real test link instead, stop the demo and run
+
+```bash
+bash tool/tracking.sh live
+```
+
+This uses the deployed RoadMate API by default. Optionally export `ROAD_MATE_API_URL` with a different HTTPS API ending in `/api/v1`. Use a test account with controlled contacts, since the live app can trigger alerts. On the phone start a ride, open **Thêm → Chia sẻ link theo dõi** and copy the message. Paste it at [the local viewer](http://127.0.0.1:8080/). You can also open `http://127.0.0.1:8080/track/<token>` in a private browser window. Treat a real link as private.
+
+The map starts centered on the latest position. Pan or zoom with gestures, a mouse wheel or **+ / −** to explore without automatic recentering. Tap **Toàn tuyến** for the route overview or **Về vị trí** to follow the rider again.
+
+Keep the viewer's referrer policy set to `strict-origin` in HTML and on the web host. This lets OpenStreetMap identify the site without receiving the private tracking path. If map tiles show a blocked notice after an update, restart the preview server and open the demo in a fresh browser tab. See the [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/).
+
+The preview server only listens on the same computer. It forwards anonymous reads of the trip, route and alert, plus explicit same-origin ACK submissions. For a previously built relative-URL bundle, skip the rebuild with `python3 tool/preview_tracking.py --demo` or set `ROAD_MATE_API_URL` and run `python3 tool/preview_tracking.py`.
+
+## Development login
+
+For a local development API, the app can run without a Firebase cloud project. It uses
 the ASP.NET Core API with `X-Dev-Uid: user1`, matching the backend's
 development authentication mode. The UI also opens when the backend is offline;
 API-backed screens show their request error until the backend is available.
@@ -23,6 +85,54 @@ flutter run --dart-define=ROAD_MATE_API_URL=http://192.168.1.10:5000/api/v1
 
 Make sure the backend listens on the LAN interface, Windows Firewall allows
 port `5000`, and the phone and computer are on the same network.
+
+## Parent tracking website (Flutter Web)
+
+The public share page opens at `/track/<token>` without requiring a RoadMate
+account. It reads live trip data from the backend; publishing a new website
+build is only needed when the Flutter app itself changes.
+
+Run locally in Chrome from `frontend/roadmate`:
+
+```bash
+flutter run -d chrome --dart-define=ROAD_MATE_TRACKING_ONLY=true --dart-define=ROAD_MATE_API_URL=http://localhost:5027/api/v1
+```
+
+### Hosting without changing the API
+
+Run `bash tool/tracking.sh build`. Serve `build/web` at the root of a dedicated HTTPS host. Rewrite `/track/<token>` and `/ack/<token>` to `/index.html`. Reverse proxy GET and POST for `/api/v1/public/ack/<token>` and GET for `/api/v1/public/track/<token>` and its `/route` suffix to the same paths on the API host. Tokens are 32 hexadecimal characters. Disable caching and request-path logging on these routes. Do not forward cookies or authorization headers. The Python preview server is for local use.
+
+To point app-generated shares at that host while leaving the backend configuration alone, build the **mobile app** with the viewer origin (no path). This changes links shared from navigation. Server-generated SMS links still use the backend configuration.
+
+```bash
+flutter run --dart-define="ROAD_MATE_API_URL=${ROAD_MATE_API_URL:?Set the target API first}" \
+  --dart-define=ROAD_MATE_TRACKING_ORIGIN=https://viewer.example.com
+```
+
+Replace the example origin with the actual viewer host. Test a direct link in an incognito browser before sharing it.
+
+### Firebase Hosting with API CORS configuration
+
+1. Select the Firebase project with `firebase use --add` (the existing project
+   is `se405-roadmate`).
+2. Build the web app with the deployed API URL:
+
+   ```bash
+   flutter build web --release --dart-define=ROAD_MATE_TRACKING_ONLY=true --dart-define=ROAD_MATE_API_URL=https://<API_HOST>/api/v1
+   ```
+
+3. Deploy the generated `build/web` files:
+
+   ```bash
+   firebase deploy --only hosting
+   ```
+
+`firebase.json` includes a single-page-app rewrite so direct `/track/<token>`
+links load Flutter. Configure the backend with `Tracking__BaseUrl` set to
+`https://<SITE_HOST>/track` and `Cors__AllowedOrigins__0` set to
+`https://<SITE_HOST>` (origin only, no `/track` path). Use the same host in both
+settings. Keep the Firebase Admin service-account key on the
+backend. Keep this key out of the web build.
 
 ## Firebase setup
 
@@ -103,6 +213,10 @@ the app re-syncs a restored Firebase session with `/api/v1/auth/sync` before
 showing the authenticated shell.
 
 Telemetry points that cannot be uploaded immediately are persisted locally and
-retried when tracking resumes. The current tracker flushes on app lifecycle
-changes; a true Android foreground service is still required for guaranteed
-recording after the operating system suspends the Flutter process.
+retried when tracking resumes. The tracker flushes on lifecycle changes and requests an Android foreground service while recording. Test background operation on your device before relying on it.
+
+### Private alert acknowledgements
+
+Deploy the tracking-only web build to Firebase Hosting before enabling private links in SMS. Use the absolute API URL in the Firebase build above. Set `Tracking__AckUrl=https://se405-roadmate.web.app/ack` on the API if overriding the application default. Set it to an empty string to omit private links. Allow the viewer origin in API CORS for GET and POST.
+
+For a local test, run `bash tool/tracking.sh demo` and open [the simulated private link](http://127.0.0.1:8080/ack/11111111111111111111111111111111). Reloading the page only reads status. Press **Đã liên lạc được** to acknowledge for this contact. Restart the demo to reset. Ordinary tracking links never grant this action. The map shows the alert coordinates unless live sharing is enabled and a newer fix is available. Keep each private link confidential.

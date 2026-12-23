@@ -35,7 +35,7 @@ public class PlaceService(IMapGateway mapGateway, IAppCache cache, IOptions<MapO
       if (latitude is not null) { mapQuery.AddLatLng("location", latitude.Value, longitude!.Value); if (includeDistance) mapQuery.AddLatLng("origin", latitude.Value, longitude.Value); }
       var responseResult = await mapGateway.GetAsync("v2/place/autocomplete", mapQuery, cancellationToken);
       return responseResult.IsFailure ? responseResult.Error : Result.Success(ParsePredictions(responseResult.Value));
-    });
+    }, cancellationToken, predictions => predictions.Count > 0);
   }
 
   public async Task<Result<PlaceDetail>> DetailAsync(string placeId, CancellationToken cancellationToken)
@@ -76,22 +76,38 @@ public class PlaceService(IMapGateway mapGateway, IAppCache cache, IOptions<MapO
   public async Task<Result<List<NearbyPlace>>> NearbyAsync(double latitude, double longitude, string placeType, int radiusMeters, int? limit, CancellationToken cancellationToken)
   {
     if (!Geo.ValidLatLng(latitude, longitude)) return Errors.InvalidLocation;
-    if (!NearbyCatalog.TryGetKeyword(placeType, out var searchKeyword))
+    if (!NearbyCatalog.TryGetKeywords(placeType, out var keywords))
       return Error.Validation("INVALID_TYPE", $"type phải là một trong: {string.Join(", ", NearbyCatalog.Types)}.");
     if (radiusMeters is < 100 or > MaxNearbyRadiusM) return Error.Validation("INVALID_RADIUS", $"radius (mét) phải từ 100 đến {MaxNearbyRadiusM}.");
     var normalizedLimit = Math.Clamp(limit ?? 5, 1, MaxLimit);
 
     var settings = mapOptions.Value;
-    var cacheKey = $"nb:{placeType.ToLowerInvariant()}:{latitude.ToString("F3", CultureInfo.InvariantCulture)}:{longitude.ToString("F3", CultureInfo.InvariantCulture)}:{radiusMeters}:{normalizedLimit}";
+    var complete = true;
+    var cacheKey = $"nb2:{placeType.ToLowerInvariant()}:{latitude.ToString("F5", CultureInfo.InvariantCulture)}:{longitude.ToString("F5", CultureInfo.InvariantCulture)}:{radiusMeters}:{normalizedLimit}";
     return await cache.GetOrAddAsync<List<NearbyPlace>>(cacheKey, TimeSpan.FromMinutes(settings.NearbyCacheMinutes), async () =>
     {
-      // Autocomplete không trả toạ độ → lấy tối đa 10 gợi ý rồi gọi Place Detail (có cache) để lọc theo bán kính thật.
-      var autocompleteResult = await AutocompleteAsync(searchKeyword, latitude, longitude, MaxLimit, false, cancellationToken);
-      if (autocompleteResult.IsFailure) return autocompleteResult.Error;
-
+      // Mỗi từ khóa có tối đa 10 gợi ý. Dùng tọa độ từ Place Detail để lọc theo bán kính.
       using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
       using var concurrencySemaphore = new SemaphoreSlim(Math.Clamp(settings.MaxParallelRequests, 1, 8));
-      var detailResults = await Task.WhenAll(autocompleteResult.Value.Where(prediction => !string.IsNullOrEmpty(prediction.PlaceId)).Select(async prediction =>
+      var searches = await Task.WhenAll(keywords.Select(async keyword =>
+      {
+        await concurrencySemaphore.WaitAsync(cancellationToken);
+        try { return await AutocompleteAsync(keyword, latitude, longitude, MaxLimit, true, cancellationToken); }
+        finally { concurrencySemaphore.Release(); }
+      }));
+      var searchError = searches.FirstOrDefault(r => r.IsFailure)?.Error;
+
+      // Interleave suggestions so one keyword cannot consume the entire detail budget.
+      var suggestions = searches.Where(r => r.IsSuccess)
+        .SelectMany(r => r.Value.Select((prediction, rank) => (prediction, rank)))
+        .OrderBy(x => x.rank)
+        .Select(x => x.prediction)
+        .DistinctBy(p => p.PlaceId).ToList();
+      // Prefer nearer candidates only when the provider supplies distances for all of them.
+      var candidates = (suggestions.All(p => p.DistanceMeters.HasValue)
+        ? suggestions.OrderBy(p => p.DistanceMeters).AsEnumerable()
+        : suggestions).Take(2 * MaxLimit);
+      var detailResults = await Task.WhenAll(candidates.Select(async prediction =>
       {
         try
         {
@@ -123,8 +139,11 @@ public class PlaceService(IMapGateway mapGateway, IAppCache cache, IOptions<MapO
         .OrderBy(candidate => candidate.DistanceMeters).Take(normalizedLimit)
         .Select(candidate => new NearbyPlace(candidate.Detail.PlaceId, candidate.Detail.Name, candidate.Detail.Address, candidate.Detail.Lat, candidate.Detail.Lng, candidate.DistanceMeters, candidate.Detail.Types))
         .ToList();
+      var failure = searchError ?? detailResults.FirstOrDefault(r => r.IsFailure)?.Error;
+      complete = failure is null;
+      if (nearbyPlaces.Count == 0 && failure is not null) return failure;
       return Result.Success(nearbyPlaces);
-    });
+    }, cancellationToken, places => complete && places.Count > 0);
   }
 
   private static List<PlacePrediction> ParsePredictions(JsonElement rootElement) =>

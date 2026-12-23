@@ -46,7 +46,7 @@ class _JournalPageState extends State<JournalPage>
 
   Future<List<Map<String, dynamic>>> _load() async {
     final all = await widget.api.getTrips();
-    return all.where((trip) => trip['status'] != 'draft').toList();
+    return all.where((trip) => trip['status'] == 'finished').toList();
   }
 
   @override
@@ -76,8 +76,6 @@ class _JournalPageState extends State<JournalPage>
           0,
           (sum, trip) => sum + (asDouble(trip['distanceKm']) ?? 0),
         );
-        final active = values.where((trip) => trip['status'] == 'active');
-        final finished = values.where((trip) => trip['status'] != 'active');
         return ListView(
           padding: const EdgeInsets.all(20),
           children: [
@@ -106,46 +104,10 @@ class _JournalPageState extends State<JournalPage>
               ErrorBanner(snapshot.error.toString())
             else if (values.isEmpty)
               const EmptyState(
-                text: 'Bắt đầu một chuyến đi để RoadMate tự ghi nhật ký.',
+                text: 'Sau khi kết thúc chuyến đi, bạn có thể xem lại hành trình tại đây.',
               ),
-            for (final trip in active) ...[
-              const SectionLabel('Đang ghi'),
-              _JournalTripCard(
-                trip: trip,
-                onTap: () => _open(trip),
-                actions: Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => MemoryCapture.note(
-                          context,
-                          widget.api,
-                          trip['id'] as String,
-                          widget.runtime,
-                        ),
-                        icon: const Icon(Icons.edit_note),
-                        label: const Text('Ghi chú'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: () => MemoryCapture.photo(
-                          context,
-                          widget.api,
-                          trip['id'] as String,
-                          widget.runtime,
-                        ),
-                        icon: const Icon(Icons.photo_camera_outlined),
-                        label: const Text('Chụp ảnh'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            if (finished.isNotEmpty) const SectionLabel('Chuyến đã đi'),
-            for (final trip in finished)
+            if (values.isNotEmpty) const SectionLabel('Chuyến đã đi'),
+            for (final trip in values)
               _JournalTripCard(trip: trip, onTap: () => _open(trip)),
           ],
         );
@@ -155,14 +117,9 @@ class _JournalPageState extends State<JournalPage>
 }
 
 class _JournalTripCard extends StatelessWidget {
-  const _JournalTripCard({
-    required this.trip,
-    required this.onTap,
-    this.actions,
-  });
+  const _JournalTripCard({required this.trip, required this.onTap});
   final Map<String, dynamic> trip;
   final VoidCallback onTap;
-  final Widget? actions;
 
   @override
   Widget build(BuildContext context) {
@@ -224,7 +181,6 @@ class _JournalTripCard extends StatelessWidget {
                   const Icon(Icons.chevron_right),
                 ],
               ),
-              if (actions != null) ...[const SizedBox(height: 10), actions!],
             ],
           ),
         ),

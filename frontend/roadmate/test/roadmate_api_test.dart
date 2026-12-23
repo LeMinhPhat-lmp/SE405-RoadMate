@@ -6,13 +6,20 @@ import 'package:roadmate/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _RecordingClient extends http.BaseClient {
+  _RecordingClient({this.responseBody = '[]'});
+
   Uri? requestedUri;
+  final requestedUris = <Uri>[];
+  Map<String, String>? requestedHeaders;
+  final String responseBody;
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     requestedUri = request.url;
+    requestedUris.add(request.url);
+    requestedHeaders = request.headers;
     return http.StreamedResponse(
-      Stream.value(utf8.encode('[]')),
+      Stream.value(utf8.encode(responseBody)),
       200,
       request: request,
     );
@@ -81,6 +88,36 @@ void main() {
     expect(
       client.requestedUri.toString(),
       'http://localhost:5000/api/v1/places/autocomplete?q=Ho+Chi+Minh',
+    );
+    api.dispose();
+  });
+
+  test('loads public tracking data without account credentials', () async {
+    final client = _RecordingClient(responseBody: '{}');
+    final api = RoadMateApi(client, baseUrl: 'http://localhost:5000/api/v1');
+
+    const token = 'abcdef0123456789abcdef0123456789';
+    await api.getPublicTracking(token);
+    await api.getPublicTrackingRoute(token);
+
+    expect(client.requestedUris.map((uri) => uri.path), [
+      '/api/v1/public/track/$token',
+      '/api/v1/public/track/$token/route',
+    ]);
+    expect(client.requestedHeaders, isNot(contains('Authorization')));
+    expect(client.requestedHeaders, isNot(contains('X-Dev-Uid')));
+    api.dispose();
+  });
+
+  test('gets weather for every point on a trip', () async {
+    final client = _ScriptedClient();
+    final api = RoadMateApi(client, baseUrl: 'http://localhost:5000/api/v1');
+
+    await api.getTripWeather('trip-123');
+
+    expect(
+      client.requests.single.url.toString(),
+      'http://localhost:5000/api/v1/trips/trip-123/weather',
     );
     api.dispose();
   });

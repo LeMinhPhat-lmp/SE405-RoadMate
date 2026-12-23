@@ -160,23 +160,6 @@ class _SettingsPageState extends State<SettingsPage> {
                     onChanged: widget.runtime!.setVoiceEnabled,
                   ),
                 ),
-              if (FirebaseBridge.available)
-                ListTile(
-                  leading: const Icon(
-                    Icons.logout,
-                    color: RoadMateColors.danger,
-                  ),
-                  title: const Text(
-                    'Đăng xuất',
-                    style: TextStyle(color: RoadMateColors.danger),
-                  ),
-                  onTap: () async {
-                    final navigator = Navigator.of(context);
-                    await widget.runtime?.stopTracking();
-                    await FirebaseAuth.instance.signOut();
-                    navigator.popUntil((route) => route.isFirst);
-                  },
-                ),
             ],
           ),
         ),
