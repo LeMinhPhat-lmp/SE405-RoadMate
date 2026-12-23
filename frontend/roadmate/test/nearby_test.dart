@@ -10,6 +10,29 @@ import 'package:roadmate/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  testWidgets('empty search expands radius and remembers it', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final radii = <String?>[];
+    final api = RoadMateApi(
+      MockClient((r) async {
+        radii.add(r.url.queryParameters['radius']);
+        return http.Response('[]', 200);
+      }),
+    );
+    final page = MaterialApp(
+      home: UtilityPage(api: api, current: const LatLng(10.79, 106.7)),
+    );
+    await tester.pumpWidget(page);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mở rộng đến 10 km'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('bán kính 10 km'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(page);
+    await tester.pumpAndSettle();
+    expect(radii, ['5000', '10000', '10000']);
+  });
+
   testWidgets('late fuel search cannot replace selected repair results', (
     tester,
   ) async {

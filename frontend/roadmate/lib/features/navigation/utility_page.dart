@@ -60,10 +60,30 @@ class _UtilityPageState extends State<UtilityPage> {
   @override
   void initState() {
     super.initState();
-    unawaited(_load());
+    unawaited(_restore());
   }
 
-  Future<void> _load([_UtilityCategory? next]) async {
+  static const radii = [1, 5, 10, 20, 50];
+  static const key = 'utility_radius_km';
+  int radius = 5;
+  int get nextRadius => radii[radii.indexOf(radius) + 1];
+
+  Future<void> _restore() async {
+    final saved = (await SharedPreferences.getInstance()).getInt(key);
+    if (!mounted || _request != 0) return;
+    if (saved != null && radii.contains(saved)) radius = saved;
+    await _load();
+  }
+
+  Future<void> _change(int? km) async {
+    if (km == null || km == radius) return;
+    radius = km;
+    unawaited(_load());
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(key, radius);
+  }
+
+  Future<void> _load([_UtilityCategory? next, bool refresh = false]) async {
     final request = ++_request;
     setState(() {
       if (next != null) category = next;
@@ -73,7 +93,7 @@ class _UtilityPageState extends State<UtilityPage> {
     });
     var locating = true;
     try {
-      final fix = widget.runtime?.latestPosition;
+      final fix = refresh ? null : widget.runtime?.latestPosition;
       LatLng? point = widget.current;
       if (point == null) {
         final position =
@@ -90,6 +110,7 @@ class _UtilityPageState extends State<UtilityPage> {
         lat: point.latitude,
         lng: point.longitude,
         type: category.type,
+        radiusMeters: radius * 1000,
       );
       if (!mounted || request != _request) return;
       setState(() {
@@ -103,11 +124,13 @@ class _UtilityPageState extends State<UtilityPage> {
             .toList();
         loading = false;
       });
-    } on Object {
+    } on Object catch (e) {
       if (!mounted || request != _request) return;
       setState(() {
         error = locating
             ? 'Chưa xác định được vị trí. Hãy bật GPS và cho phép truy cập vị trí.'
+            : e is RoadMateApiException && !e.isNetworkError
+            ? 'Dịch vụ tìm địa điểm gặp lỗi. Vui lòng thử lại sau.'
             : 'Không tải được địa điểm. Kiểm tra kết nối và thử lại.';
         loading = false;
       });
@@ -141,11 +164,16 @@ class _UtilityPageState extends State<UtilityPage> {
               const SizedBox(height: 14),
               Text(
                 error ??
-                    'Không tìm thấy ${category.label.toLowerCase()} trong bán kính 5 km.',
+                    'Không tìm thấy ${category.label.toLowerCase()} trong bán kính $radius km.',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 14),
+              if (error == null && radius < radii.last)
+                TextButton(
+                  onPressed: () => _change(nextRadius),
+                  child: Text('Mở rộng đến $nextRadius km'),
+                ),
               FilledButton.icon(
                 onPressed: _load,
                 icon: const Icon(Icons.refresh),
@@ -191,7 +219,7 @@ class _UtilityPageState extends State<UtilityPage> {
             return Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Text(
-                '${places.length} địa điểm trong 5 km',
+                '${places.length} địa điểm trong $radius km',
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
@@ -248,7 +276,7 @@ class _UtilityPageState extends State<UtilityPage> {
       actions: [
         IconButton(
           tooltip: 'Cập nhật vị trí',
-          onPressed: loading ? null : _load,
+          onPressed: loading ? null : () => _load(null, true),
           icon: const Icon(Icons.my_location),
         ),
       ],
@@ -277,6 +305,24 @@ class _UtilityPageState extends State<UtilityPage> {
                   ),
                 );
               },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                const Icon(Icons.radar, size: 20),
+                const SizedBox(width: 8),
+                const Expanded(child: Text('Bán kính tìm kiếm')),
+                DropdownButton<int>(
+                  value: radius,
+                  items: [
+                    for (final km in radii)
+                      DropdownMenuItem(value: km, child: Text('$km km')),
+                  ],
+                  onChanged: _change,
+                ),
+              ],
             ),
           ),
           Expanded(child: _results(context)),
