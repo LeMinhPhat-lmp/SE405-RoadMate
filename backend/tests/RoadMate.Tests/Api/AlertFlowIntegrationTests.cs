@@ -107,9 +107,27 @@ public class AlertFlowIntegrationTests(ApiFixture fx)
       token = db.AlertAcks.Where(a => a.AlertId == dto.GetProperty("id").GetGuid()).Select(a => a.Token).Single();
     }
     var anon = fx.Factory.CreateClient();
+    var link = $"/api/v1/public/ack/{token}";
+    using (var scope = fx.Scope())
+      await scope.ServiceProvider.GetRequiredService<IOutboxProcessor>().ProcessBatchAsync("ack", default);
+    var preview = await anon.GetAsync(link);
+    Assert.True(preview.Headers.CacheControl?.NoStore);
+    var info = await J(preview);
+    Assert.Equal(10.5, info.GetProperty("lat").GetDouble());
+    Assert.False(info.TryGetProperty("ackedAt", out var stamp) && stamp.ValueKind != JsonValueKind.Null);
+    Assert.False(info.TryGetProperty("trackingToken", out _));
+    Assert.Equal(HttpStatusCode.NotFound, (await anon.GetAsync("/api/v1/public/ack/nope")).StatusCode);
     Assert.Equal(HttpStatusCode.OK, (await anon.PostAsync($"/api/v1/public/ack/{token}", null)).StatusCode);
+    Assert.Equal(HttpStatusCode.OK, (await anon.PostAsync(link, null)).StatusCode);
+    Assert.Equal(JsonValueKind.String, (await J(await anon.GetAsync(link))).GetProperty("ackedAt").ValueKind);
     Assert.Equal(HttpStatusCode.NotFound, (await anon.PostAsync("/api/v1/public/ack/nope", null)).StatusCode);
-    Assert.Equal("pending", (await J(await c.GetAsync($"/api/v1/trips/{tripId}/alerts")))[0].GetProperty("status").GetString());
+    var status = (await J(await c.GetAsync($"/api/v1/trips/{tripId}/alerts")))[0];
+    Assert.Equal("sent", status.GetProperty("status").GetString());
+    Assert.Equal(JsonValueKind.String, status.GetProperty("acks")[0].GetProperty("ackedAt").ValueKind);
+    var id = dto.GetProperty("id").GetGuid();
+    Assert.True((await c.PostAsync($"/api/v1/alerts/{id}/resolve", null)).IsSuccessStatusCode);
+    Assert.Equal(HttpStatusCode.NotFound, (await anon.GetAsync(link)).StatusCode);
+    Assert.Equal("resolved", (await J(await c.GetAsync($"/api/v1/trips/{tripId}/alerts")))[0].GetProperty("status").GetString());
   }
 
   [Fact, Trait("Scenario", "EXTRA-T-TELE-01")]

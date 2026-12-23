@@ -226,6 +226,42 @@ public class OutboxTests
     Assert.Equal(before + 1, w.Deliveries.Count); Assert.Equal(NotificationKind.Closed, w.Deliveries[^1].Kind);
   }
 
+  [Fact]
+  public async Task Private_link_preview_ack_queued_reminder_and_rider_resolution()
+  {
+    var (w, owner, trip, alert) = await Raised();
+    var worker = w.Get<IOutboxProcessor>();
+    var service = w.Get<IAlertAckService>();
+    await worker.ProcessBatchAsync("test", default);
+    Assert.Equal(2, w.Sms.Sent.Count);
+    var first = w.Sms.Sent[0];
+    var second = w.Sms.Sent[1];
+    var token = first.Body.Split("https://roadmate.test/ack/").Last();
+    Assert.Equal(32, token.Length);
+    Assert.DoesNotContain(token, second.Body);
+    var preview = (await service.PreviewAsync(token, default)).Value;
+    Assert.Equal(10.7, preview.Lat);
+    Assert.Null(preview.AckedAt);
+    Assert.All(w.Acks, a => Assert.False(a.IsAcked));
+    (await service.PreviewAsync(trip.TrackingToken ?? "invalid", default)).ShouldFailWith("ACK_LINK_INVALID");
+
+    w.Clock.Advance(TimeSpan.FromMinutes(3));
+    await w.Get<IAlertRepeatProcessor>().ProcessDueAsync("test", default);
+    Assert.Equal(2, w.Deliveries.Count(d => d.Kind == NotificationKind.Repeat));
+    (await service.AckAsync(token, default)).ThrowIfFailed();
+    (await service.AckAsync(token, default)).ThrowIfFailed();
+    Assert.NotNull((await service.PreviewAsync(token, default)).Value.AckedAt);
+    Assert.True(w.Alerts.Single().IsOpen);
+    await worker.ProcessBatchAsync("test", default);
+    Assert.Equal(second.Recipient, Assert.Single(w.Sms.Sent.Skip(2)).Recipient);
+
+    (await w.Get<IAlertLifecycleService>().ResolveAsync(owner.Id, alert.Id, default)).ThrowIfFailed();
+    await worker.ProcessBatchAsync("test", default);
+    Assert.False(w.Alerts.Single().IsOpen);
+    Assert.Equal(2, w.Sms.Sent.Count(m => m.Body.Contains("AN TOÀN")));
+    (await service.PreviewAsync(token, default)).ShouldFailWith("ACK_LINK_INVALID");
+  }
+
   [Fact, Trait("Scenario", "A-ACK-01"), Trait("Scenario", "A-ACK-02")]
   public async Task Ack_stops_repeats_for_that_contact_only_and_keeps_alert_open()
   {
