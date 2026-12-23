@@ -211,6 +211,7 @@ class RoadMap extends StatelessWidget {
     this.fitPoints = const [],
     this.interactive = true,
     this.initialZoom = 13,
+    this.accuracy,
     super.key,
   });
 
@@ -229,6 +230,7 @@ class RoadMap extends StatelessWidget {
   final List<LatLng> fitPoints;
   final bool interactive;
   final double initialZoom;
+  final double? accuracy;
 
   MapOptions _defaultOptions() {
     final points = [...route, ...stops, ...fitPoints, ?current];
@@ -256,6 +258,20 @@ class RoadMap extends StatelessWidget {
       options: options ?? _defaultOptions(),
       children: [
         const _RoadTiles(),
+        if (current != null &&
+            accuracy != null &&
+            accuracy!.isFinite &&
+            accuracy! > 0)
+          CircleLayer(
+            circles: [
+              CircleMarker(
+                point: current!,
+                radius: accuracy!,
+                useRadiusInMeter: true,
+                color: const Color(0x301261ed),
+              ),
+            ],
+          ),
         PolylineLayer(
           polylines: [
             if (route.length >= 2)
@@ -298,8 +314,8 @@ class RoadMap extends StatelessWidget {
             if (current != null)
               Marker(
                 point: current!,
-                width: 44,
-                height: 44,
+                width: accuracy == null ? 44 : 20,
+                height: accuracy == null ? 44 : 20,
                 child: Transform.rotate(
                   angle: (heading ?? 0) * math.pi / 180,
                   child: Container(
@@ -311,11 +327,13 @@ class RoadMap extends StatelessWidget {
                         BoxShadow(blurRadius: 8, color: Colors.black26),
                       ],
                     ),
-                    child: const Icon(
-                      Icons.navigation,
-                      color: Colors.white,
-                      size: 22,
-                    ),
+                    child: accuracy != null
+                        ? null
+                        : const Icon(
+                            Icons.navigation,
+                            color: Colors.white,
+                            size: 22,
+                          ),
                   ),
                 ),
               ),

@@ -70,7 +70,68 @@ class _FakeBackend extends http.BaseClient {
 int count(List<String> paths, String suffix) =>
     paths.where((p) => p.endsWith(suffix)).length;
 
+class _PlannerGps extends GeolocatorPlatform {
+  @override
+  Future<Position?> getLastKnownPosition({
+    bool forceLocationManager = false,
+  }) async => null;
+
+  @override
+  Future<bool> isLocationServiceEnabled() async => true;
+  @override
+  Future<LocationPermission> checkPermission() async =>
+      LocationPermission.whileInUse;
+  @override
+  Future<Position> getCurrentPosition({
+    LocationSettings? locationSettings,
+  }) async => Position(
+    latitude: 11,
+    longitude: 107,
+    timestamp: DateTime.now(),
+    accuracy: 5,
+    altitude: 0,
+    altitudeAccuracy: 0,
+    heading: 0,
+    headingAccuracy: 0,
+    speed: 0,
+    speedAccuracy: 0,
+  );
+}
+
 void main() {
+  testWidgets('planner centers on GPS and can recenter after panning', (
+    tester,
+  ) async {
+    final previous = GeolocatorPlatform.instance;
+    GeolocatorPlatform.instance = _PlannerGps();
+    addTearDown(() => GeolocatorPlatform.instance = previous);
+    final api = RoadMateApi(_FakeBackend());
+    final runtime = TripRuntime(api);
+    addTearDown(runtime.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TripPlannerPage(api: api, runtime: runtime),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final controller = tester.widget<RoadMap>(find.byType(RoadMap)).controller!;
+    expect(controller.camera.zoom, 16);
+    expect(controller.camera.center.latitude, closeTo(11, 0.00001));
+    controller.move(const LatLng(12, 108), 12);
+    await tester.tap(find.byTooltip('Về vị trí hiện tại'));
+    await tester.pumpAndSettle();
+    expect(controller.camera.center.longitude, closeTo(107, 0.00001));
+    expect(controller.camera.zoom, 16);
+    controller.move(const LatLng(12, 108), 12);
+    await tester.tap(find.text('Điểm đi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ActionChip, 'Vị trí hiện tại'));
+    await tester.pumpAndSettle();
+    expect(controller.camera.center.latitude, closeTo(11, 0.00001));
+    expect(controller.camera.zoom, 16);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   testWidgets('each tab shows its own page and reloads when reopened', (

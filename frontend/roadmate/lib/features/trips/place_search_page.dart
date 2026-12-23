@@ -26,18 +26,26 @@ Future<Position> currentPositionWithPermission() async {
 
 /// RM/08 – returns `{name, lat, lng}` or null.
 class PlaceSearchPage extends StatefulWidget {
-  const PlaceSearchPage({required this.api, required this.title, super.key});
+  const PlaceSearchPage({
+    required this.api,
+    required this.title,
+    this.returnGps = false,
+    super.key,
+  });
   final RoadMateApi api;
   final String title;
+  final bool returnGps;
 
   static Future<Map<String, dynamic>?> pick(
     BuildContext context,
     RoadMateApi api,
-    String title,
-  ) => Navigator.push<Map<String, dynamic>>(
+    String title, {
+    bool returnGps = false,
+  }) => Navigator.push<Map<String, dynamic>>(
     context,
     MaterialPageRoute(
-      builder: (_) => PlaceSearchPage(api: api, title: title),
+      builder: (_) =>
+          PlaceSearchPage(api: api, title: title, returnGps: returnGps),
     ),
   );
 
@@ -147,6 +155,11 @@ class _PlaceSearchPageState extends State<PlaceSearchPage> {
     });
     try {
       final position = await currentPositionWithPermission();
+      if (!mounted) return;
+      if (widget.returnGps) {
+        Navigator.pop(context, <String, dynamic>{'gps': position});
+        return;
+      }
       await _finish(
         await _namedPoint(
           position.latitude,
