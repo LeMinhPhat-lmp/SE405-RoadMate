@@ -8,11 +8,13 @@ class TripPlannerPage extends StatefulWidget {
     required this.api,
     required this.runtime,
     this.trip,
+    this.initialDestination,
     super.key,
   });
   final RoadMateApi api;
   final TripRuntime runtime;
   final Map<String, dynamic>? trip;
+  final Map<String, dynamic>? initialDestination;
 
   @override
   State<TripPlannerPage> createState() => _TripPlannerPageState();
@@ -47,6 +49,7 @@ class _TripPlannerPageState extends State<TripPlannerPage>
       avoidToll = trip['avoidToll'] == true;
       unawaited(calculate());
     } else {
+      destination = widget.initialDestination;
       unawaited(_useCurrentLocationAsOrigin());
     }
   }

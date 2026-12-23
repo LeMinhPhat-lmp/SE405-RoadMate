@@ -40,10 +40,17 @@ const _utilityCategories = [
 ];
 
 class UtilityPage extends StatefulWidget {
-  const UtilityPage({required this.api, this.runtime, this.current, super.key});
+  const UtilityPage({
+    required this.api,
+    this.runtime,
+    this.current,
+    this.fromRide = false,
+    super.key,
+  });
   final RoadMateApi api;
   final TripRuntime? runtime;
   final LatLng? current;
+  final bool fromRide;
 
   @override
   State<UtilityPage> createState() => _UtilityPageState();
@@ -137,11 +144,53 @@ class _UtilityPageState extends State<UtilityPage> {
     }
   }
 
-  void _open(Map<String, dynamic> place) {
-    Navigator.push(
+  Future<void> _open(Map<String, dynamic> place) async {
+    final runtime = widget.runtime;
+    final rideId = runtime?.activeTripId;
+    final selected = await Navigator.push<bool>(
       context,
-      _UtilityDetailPage.route(place: place, category: category),
+      _UtilityDetailPage.route(
+        place: place,
+        category: category,
+        runtime: runtime,
+        rideId: rideId,
+      ),
     );
+    if (!mounted ||
+        selected != true ||
+        runtime == null ||
+        runtime.activeTripId != rideId) {
+      return;
+    }
+    if (rideId != null) {
+      if (widget.fromRide) {
+        Navigator.pop(context);
+      } else {
+        Navigator.pushReplacement(
+          context,
+          NavigationPage.route(widget.api, runtime),
+        );
+      }
+      return;
+    }
+    final saved = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => TripPlannerPage(
+          api: widget.api,
+          runtime: runtime,
+          initialDestination: {
+            'name': place['name'] ?? category.label,
+            'lat': asDouble(place['lat']),
+            'lng': asDouble(place['lng']),
+          },
+        ),
+      ),
+    );
+    if (mounted && saved != null) {
+      runtime.markDataChanged();
+      Navigator.pop(context);
+    }
   }
 
   Widget _results(BuildContext context) {
@@ -332,18 +381,79 @@ class _UtilityPageState extends State<UtilityPage> {
   );
 }
 
-class _UtilityDetailPage extends StatelessWidget {
-  const _UtilityDetailPage({required this.place, required this.category});
+class _UtilityDetailPage extends StatefulWidget {
+  const _UtilityDetailPage({
+    required this.place,
+    required this.category,
+    required this.runtime,
+    required this.rideId,
+  });
 
   final Map<String, dynamic> place;
   final _UtilityCategory category;
+  final TripRuntime? runtime;
+  final String? rideId;
 
-  static Route<void> route({
+  static Route<bool> route({
     required Map<String, dynamic> place,
     required _UtilityCategory category,
+    required TripRuntime? runtime,
+    required String? rideId,
   }) => MaterialPageRoute(
-    builder: (_) => _UtilityDetailPage(place: place, category: category),
+    builder: (_) => _UtilityDetailPage(
+      place: place,
+      category: category,
+      runtime: runtime,
+      rideId: rideId,
+    ),
   );
+
+  @override
+  State<_UtilityDetailPage> createState() => _UtilityDetailPageState();
+}
+
+class _UtilityDetailPageState extends State<_UtilityDetailPage> {
+  Map<String, dynamic> get place => widget.place;
+  _UtilityCategory get category => widget.category;
+  bool routing = false;
+
+  Future<void> _useRoadMate() async {
+    final runtime = widget.runtime!;
+    if (runtime.activeTripId != widget.rideId) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Chuyến đi đã thay đổi. Hãy chọn lại địa điểm.'),
+        ),
+      );
+      return;
+    }
+    if (widget.rideId == null) {
+      Navigator.pop(context, true);
+      return;
+    }
+    setState(() => routing = true);
+    try {
+      await runtime.addNavigationStop(
+        _coordinate(place),
+        isCurrent: () => mounted && ModalRoute.of(context)?.isCurrent == true,
+      );
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context, true);
+      }
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() => routing = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e is StateError
+                ? e.message
+                : 'Chưa tìm được đường. Lộ trình cũ vẫn được giữ.',
+          ),
+        ),
+      );
+    }
+  }
 
   Future<void> _navigate(BuildContext context) async {
     final lat = asDouble(place['lat']);
@@ -454,11 +564,37 @@ class _UtilityDetailPage extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: point == null ? null : () => _navigate(context),
-                  icon: const Icon(Icons.navigation),
-                  label: const Text('Dẫn đường'),
-                  style: FilledButton.styleFrom(
+                if (widget.runtime != null) ...[
+                  if (widget.rideId != null)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        'Chỉ cập nhật chỉ đường trên thiết bị này. Các điểm dừng còn lại và điểm đến được giữ nguyên.',
+                      ),
+                    ),
+                  FilledButton.icon(
+                    onPressed: point == null || routing ? null : _useRoadMate,
+                    icon: const Icon(Icons.navigation),
+                    label: Text(
+                      routing
+                          ? 'Đang tìm đường…'
+                          : widget.rideId == null
+                          ? 'Lập chuyến đến đây'
+                          : 'Thêm làm điểm dừng tiếp theo',
+                    ),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(52),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                OutlinedButton.icon(
+                  onPressed: point == null || routing
+                      ? null
+                      : () => _navigate(context),
+                  icon: const Icon(Icons.open_in_new),
+                  label: const Text('Mở Google Maps'),
+                  style: OutlinedButton.styleFrom(
                     minimumSize: const Size.fromHeight(52),
                   ),
                 ),

@@ -263,7 +263,9 @@ class _NavigationPageState extends State<NavigationPage> {
       (
         Icons.explore_outlined,
         'Tiện ích',
-        () => _openTool(UtilityPage(api: widget.api, runtime: runtime)),
+        () => _openTool(
+          UtilityPage(api: widget.api, runtime: runtime, fromRide: true),
+        ),
       ),
       (
         Icons.groups_outlined,

@@ -439,7 +439,23 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
             ),
           )
           .toList();
-      final stops = idleDetector.plannedStops.map((s) => s.point).toList();
+      // Local detours affect guidance only, never the saved itinerary or safety thresholds.
+      var stops = idleDetector.plannedStops.map((s) => s.point).toList();
+      final cachedSteps = prefs.getString('trip_steps_$tripId');
+      if (cachedSteps != null) {
+        try {
+          final cached = jsonDecode(cachedSteps);
+          if (cached is Map && cached['navigationStops'] is List) {
+            stops = (cached['navigationStops'] as List)
+                .cast<Map>()
+                .map(_coordinate)
+                .toList();
+          }
+        } on Object {
+          await prefs.remove('trip_steps_$tripId');
+          if (tracker != _tracker) return;
+        }
+      }
       guidance = RideGuidance(stops: stops)
         ..visited = (prefs.getInt('visited_$tripId') ?? 0).clamp(
           0,
@@ -512,6 +528,87 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  String _routeCache(Map<String, dynamic> route, RideGuidance ride) =>
+      jsonEncode({
+        ...route,
+        'rerouted': true,
+        'navigationStops': [
+          for (final p in ride.stops) {'lat': p.latitude, 'lng': p.longitude},
+        ],
+      });
+
+  Future<void> addNavigationStop(
+    LatLng stop, {
+    required bool Function() isCurrent,
+  }) async {
+    final previous = guidance;
+    final id = activeTripId;
+    final current = trip;
+    final visited = previous.visited;
+    final pending = previous.pendingStops;
+    if (id == null ||
+        current == null ||
+        !isTracking ||
+        previous.rerouting ||
+        resting) {
+      throw StateError(
+        'Chưa thể đổi lộ trình. Hãy thử lại khi đang dẫn đường.',
+      );
+    }
+    if (pending.length >= 8) throw StateError('Đã đủ 8 điểm dừng phía trước.');
+    if (pending.any((p) => metersBetween(stop, p) <= 35) ||
+        metersBetween(stop, _coordinate(current['destination'] as Map)) <= 35) {
+      throw StateError('Địa điểm này đã có trong lộ trình.');
+    }
+    final last = latestPosition;
+    final fix =
+        last != null &&
+            last.accuracy <= 40 &&
+            DateTime.now().difference(last.timestamp).inSeconds < 30
+        ? last
+        : await currentPositionWithPermission();
+    if (fix.accuracy > 40) {
+      throw StateError('GPS chưa đủ chính xác. Hãy thử lại.');
+    }
+    bool valid() =>
+        isCurrent() &&
+        isTracking &&
+        activeTripId == id &&
+        guidance == previous &&
+        previous.visited == visited &&
+        !resting;
+    if (!valid()) throw StateError('Chuyến đi đã thay đổi. Hãy thử lại.');
+    final origin = LatLng(fix.latitude, fix.longitude);
+    final route = await _directions(current, origin, [stop, ...pending]);
+    final points = decodePolyline(route['polyline'] as String?);
+    if (points.length < 2) {
+      throw StateError('Không tìm được đường. Lộ trình cũ vẫn được giữ.');
+    }
+    final next =
+        RideGuidance(stops: [...previous.stops.take(visited), stop, ...pending])
+          ..visited = visited
+          ..setRoute(points, minutes: asDouble(route['etaMinutes']))
+          ..setSteps(
+            (route['steps'] as List? ?? []).cast<Map<String, dynamic>>(),
+          )
+          ..warning = (route['warnings'] as List?)?.firstOrNull?['message']
+              ?.toString()
+          ..update(latestPosition ?? fix, currentSpeedKmh);
+    final prefs = await SharedPreferences.getInstance();
+    if (!valid()) throw StateError('Chuyến đi đã thay đổi. Hãy thử lại.');
+    final cache = _routeCache(route, next);
+    guidance = next;
+    notifyListeners();
+    try {
+      await Future.wait([
+        prefs.setString('trip_steps_$id', cache),
+        prefs.setInt('visited_$id', next.visited),
+      ]);
+    } on Object {
+      log('Cannot persist local navigation stop');
+    }
+  }
+
   Future<void> _reroute(RideGuidance ride, LatLng origin, DateTime now) async {
     final id = activeTripId;
     final current = trip;
@@ -528,10 +625,7 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
       if (!changed) return;
       final prefs = await SharedPreferences.getInstance();
       if (ride == guidance) {
-        await prefs.setString(
-          'trip_steps_$id',
-          jsonEncode({...route, 'rerouted': true}),
-        );
+        await prefs.setString('trip_steps_$id', _routeCache(route, ride));
       }
     } on Object catch (exception) {
       if (ride != guidance) return;
