@@ -85,10 +85,12 @@ class _TripsPageState extends State<TripsPage> with RefreshableTab<TripsPage> {
             if (snapshot.hasError) {
               return ErrorBanner(snapshot.error.toString());
             }
-            final values = snapshot.data ?? [];
+            final values = (snapshot.data ?? []).where(
+              (trip) => trip['status'] != 'finished',
+            );
             if (values.isEmpty) {
               return const EmptyState(
-                text: 'Chưa có chuyến nào. Lập chuyến mới từ Trang chủ.',
+                text: 'Nhấn + để lập chuyến mới. Xem các chuyến đã đi trong Nhật ký.',
               );
             }
             return Column(

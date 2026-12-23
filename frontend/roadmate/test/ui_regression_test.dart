@@ -97,7 +97,9 @@ void main() {
     expect(find.text('Chuyến đi của bạn'), findsOneWidget);
     expect(count(backend.paths, '/trips'), greaterThan(tripsBefore));
 
+    expect(find.textContaining('Nhấn +'), findsOneWidget);
     await openTab('Nhật ký');
+    expect(find.text('Đầm Sen → Suối tiên'), findsOneWidget);
     expect(find.text('Chuyến đã đi'.toUpperCase()), findsOneWidget);
 
     await openTab('Nhóm');
