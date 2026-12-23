@@ -6,6 +6,9 @@ namespace RoadMate.Infrastructure.Persistence.Repositories;
 
 public class NotificationDeliveryRepository(AppDbContext dbContext) : RepositoryBase<NotificationDelivery>(dbContext), INotificationDeliveryRepository
 {
+  public Task<bool> IsAcknowledgedAsync(NotificationDelivery delivery, CancellationToken cancellationToken) =>
+    Db.AlertAcks.AnyAsync(ack => ack.AlertId == delivery.AlertId && ack.ContactId == delivery.ContactId && ack.AckedAt != null, cancellationToken);
+
   public Task<bool> ExistsAsync(Guid alertId, NotificationKind notificationKind, int sequence, CancellationToken cancellationToken = default) =>
     Set.AnyAsync(delivery => delivery.AlertId == alertId && delivery.Kind == notificationKind && delivery.Sequence == sequence, cancellationToken);
 

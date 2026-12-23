@@ -39,6 +39,15 @@ public sealed class OutboxDeliveryService(
       return;
     }
 
+    // ACK may arrive after planning, including while a failed reminder is waiting for retry.
+    if (delivery.Kind == NotificationKind.Repeat &&
+        await notificationDeliveryRepository.IsAcknowledgedAsync(delivery, cancellationToken))
+    {
+      delivery.Abandon("contact-acknowledged", timeProvider.GetUtcNow());
+      await unitOfWork.SaveChangesAsync(cancellationToken);
+      return;
+    }
+
     var sendResult = await notificationChannel.SendAsync(notificationMessage, cancellationToken);
     var completedAt = timeProvider.GetUtcNow();
     if (sendResult.IsSuccess)

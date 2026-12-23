@@ -4,6 +4,7 @@ namespace RoadMate.Application.Abstractions.Persistence;
 
 public interface INotificationDeliveryRepository : IGenericRepository<NotificationDelivery>
 {
+  Task<bool> IsAcknowledgedAsync(NotificationDelivery delivery, CancellationToken cancellationToken);
   Task<bool> ExistsAsync(Guid alertId, NotificationKind notificationKind, int sequence, CancellationToken cancellationToken = default);
   /// <summary>
   /// Sweeps expired Processing rows that exhausted <paramref name="maxAttempts"/> to Failed, then atomically claims due rows
