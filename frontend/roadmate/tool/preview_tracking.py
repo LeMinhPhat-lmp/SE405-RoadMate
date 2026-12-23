@@ -1,4 +1,4 @@
-"""Serve the tracking-only Flutter build and its two public GET endpoints."""
+"""Serve the tracking-only Flutter build and its public tracking and contact endpoints."""
 
 import argparse
 from datetime import datetime, timezone
@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 WEB = Path(__file__).resolve().parents[1] / "build" / "web"
+ACK = r"/ack/[a-fA-F0-9]{32}"
 TRACK = r"/track/[a-fA-F0-9]{32}"
 
 
@@ -48,21 +49,37 @@ class Viewer(SimpleHTTPRequestHandler):
         self.send_header("Referrer-Policy", "strict-origin")
         super().end_headers()
 
+    def do_POST(self):
+        path = urlsplit(self.path).path
+        host = f"127.0.0.1:{self.server.server_port}"
+        if self.headers.get("Host") != host or self.headers.get("Origin") != "http://" + host:
+            return self.send_error(403)
+        if not re.fullmatch("/api/v1/public" + ACK, path):
+            return self.send_error(404)
+        return self.tracking_data(path)
+
     def do_GET(self):
         if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
             return self.send_error(400)
         path = urlsplit(self.path).path
-        if re.fullmatch("/api/v1/public" + TRACK + "(/route)?", path):
+        if re.fullmatch("/api/v1/public(?:" + TRACK + "(/route)?|" + ACK + ")", path):
             return self.tracking_data(path)
         if path.startswith("/api/"):
             return self.send_error(404)
-        if re.fullmatch(TRACK + "/?", path):
+        if re.fullmatch("(?:" + TRACK + "|" + ACK + ")/?", path):
             self.path = "/index.html"
         super().do_GET()
 
     def tracking_data(self, path):
         # No forwarded cookies, credentials, redirects or user-supplied hosts.
         if getattr(self.server, "demo", False):
+            if path == "/api/v1/public/ack/" + "1" * 32:
+                if self.command == "POST":
+                    self.server.acked = datetime.now(timezone.utc).isoformat()
+                payload = dict(ownerName="RoadMate Demo", alertType="crash",
+                               lat=10.773, lng=106.704, raisedAt=self.server.raised,
+                               ackedAt=getattr(self.server, "acked", None))
+                return self.send_json(200, json.dumps(payload).encode())
             if path not in ("/api/v1/public" + DEMO_PATH, "/api/v1/public" + DEMO_PATH + "/route"):
                 return self.send_error(404)
             payload = demo_data(time.monotonic() - self.server.start, path.endswith("/route"))
@@ -70,7 +87,7 @@ class Viewer(SimpleHTTPRequestHandler):
             return self.send_json(200, data)
         connection = HTTPSConnection(self.server.api_host, timeout=9)
         try:
-            connection.request("GET", path, headers={"Accept": "application/json"})
+            connection.request(self.command, path, headers={"Accept": "application/json"})
             response = connection.getresponse()
             data = response.read()
         except (OSError, HTTPException):
@@ -101,6 +118,7 @@ if __name__ == "__main__":
     with ThreadingHTTPServer(("127.0.0.1", args.port), Viewer) as server:
         server.api_host = api.netloc
         server.demo = args.demo
+        server.raised = datetime.now(timezone.utc).isoformat()
         server.start = time.monotonic()
         target = DEMO_PATH if args.demo else "/ and paste a test link"
         print(f"Open http://127.0.0.1:{server.server_port}{target}. Ctrl+C stops the viewer.", flush=True)

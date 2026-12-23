@@ -58,7 +58,7 @@ The map starts centered on the latest position. Pan or zoom with gestures, a mou
 
 Keep the viewer's referrer policy set to `strict-origin` in HTML and on the web host. This lets OpenStreetMap identify the site without receiving the private tracking path. If map tiles show a blocked notice after an update, restart the preview server and open the demo in a fresh browser tab. See the [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/).
 
-The preview server only listens on the same computer. It forwards anonymous reads of the public trip and route, so no deployed API changes are needed. For a previously built relative-URL bundle, skip the rebuild with `python3 tool/preview_tracking.py --demo` or set `ROAD_MATE_API_URL` and run `python3 tool/preview_tracking.py`.
+The preview server only listens on the same computer. It forwards anonymous reads of the trip, route and alert, plus explicit same-origin ACK submissions. For a previously built relative-URL bundle, skip the rebuild with `python3 tool/preview_tracking.py --demo` or set `ROAD_MATE_API_URL` and run `python3 tool/preview_tracking.py`.
 
 ## Development login
 
@@ -100,7 +100,7 @@ flutter run -d chrome --dart-define=ROAD_MATE_TRACKING_ONLY=true --dart-define=R
 
 ### Hosting without changing the API
 
-Run `bash tool/tracking.sh build`. Serve `build/web` at the root of a dedicated HTTPS host. Rewrite `/track/<token>` to `/index.html` and reverse proxy only GET requests for `/api/v1/public/track/<token>` and its `/route` suffix to the same paths on the API host. Tokens are 32 hexadecimal characters. Disable caching and request-path logging on these routes. Do not forward cookies or authorization headers. The Python preview server is for local use.
+Run `bash tool/tracking.sh build`. Serve `build/web` at the root of a dedicated HTTPS host. Rewrite `/track/<token>` and `/ack/<token>` to `/index.html`. Reverse proxy GET and POST for `/api/v1/public/ack/<token>` and GET for `/api/v1/public/track/<token>` and its `/route` suffix to the same paths on the API host. Tokens are 32 hexadecimal characters. Disable caching and request-path logging on these routes. Do not forward cookies or authorization headers. The Python preview server is for local use.
 
 To point app-generated shares at that host while leaving the backend configuration alone, build the **mobile app** with the viewer origin (no path). This changes links shared from navigation. Server-generated SMS links still use the backend configuration.
 
@@ -214,3 +214,9 @@ showing the authenticated shell.
 
 Telemetry points that cannot be uploaded immediately are persisted locally and
 retried when tracking resumes. The tracker flushes on lifecycle changes and requests an Android foreground service while recording. Test background operation on your device before relying on it.
+
+### Private alert acknowledgements
+
+Deploy the tracking-only web build to Firebase Hosting before enabling private links in SMS. Use the absolute API URL in the Firebase build above. Set `Tracking__AckUrl=https://se405-roadmate.web.app/ack` on the API if overriding the application default. Set it to an empty string to omit private links. Allow the viewer origin in API CORS for GET and POST.
+
+For a local test, run `bash tool/tracking.sh demo` and open [the simulated private link](http://127.0.0.1:8080/ack/11111111111111111111111111111111). Reloading the page only reads status. Press **Đã liên lạc được** to acknowledge for this contact. Restart the demo to reset. Ordinary tracking links never grant this action. The map shows the alert coordinates unless live sharing is enabled and a newer fix is available. Keep each private link confidential.

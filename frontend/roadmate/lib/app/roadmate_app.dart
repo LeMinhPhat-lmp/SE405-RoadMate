@@ -40,7 +40,9 @@ class _RoadMateAppState extends State<RoadMateApp> {
   @override
   Widget build(BuildContext context) {
     final trackingToken = trackingTokenFromUri(Uri.base);
-    final home = !trackingOnly && trackingToken == null
+    final home = isAckLink(Uri.base)
+        ? AckPage(api: widget.api, link: Uri.base)
+        : !trackingOnly && trackingToken == null
         ? ValueListenableBuilder<bool>(
             valueListenable: FirebaseBridge.availability,
             builder: (context, firebaseAvailable, _) {

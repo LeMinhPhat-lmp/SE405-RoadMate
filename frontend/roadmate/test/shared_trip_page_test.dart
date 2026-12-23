@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:roadmate/main.dart';
 
@@ -58,6 +59,7 @@ class _TrackingClient extends http.BaseClient {
 }
 
 void main() {
+  group("Private contact links", _ackTests);
   test('extracts a token from the direct tracking route', () {
     expect(
       trackingTokenFromUri(
@@ -284,5 +286,69 @@ void main() {
     expect(find.byType(TextField), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     api.dispose();
+  });
+}
+
+void _ackTests() {
+  const token = '1234567890abcdef1234567890abcdef';
+  final link = Uri.parse('https://se405-roadmate.web.app/ack/$token');
+  test('tracking and contact URLs are distinct', () {
+    expect(trackingTokenFromUri(link), isNull);
+    expect(isAckLink(link.replace(path: '/track/$token')), isFalse);
+  });
+
+  testWidgets(
+    'opening and refreshing are anonymous reads, confirmation requires a tap',
+    (tester) async {
+      final requests = <http.Request>[];
+      final api = RoadMateApi(
+        MockClient((request) async {
+          requests.add(request);
+          return http.Response(
+            jsonEncode({
+              'ownerName': 'An',
+              'alertType': 'crash',
+              'lat': 10.7,
+              'lng': 106.7,
+              if (request.method == 'POST') 'ackedAt': '2026-01-01T10:00:00Z',
+            }),
+            200,
+          );
+        }),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AckPage(api: api, link: link),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 16));
+      await tester.pumpAndSettle();
+      expect(requests.map((r) => r.method), ['GET', 'GET']);
+      final confirm = find.text('Đã liên lạc được');
+      await tester.ensureVisible(confirm);
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(find.text('Đã xác nhận liên lạc'), findsOneWidget);
+      expect(requests.map((r) => r.method), ['GET', 'GET', 'POST']);
+      for (final request in requests) {
+        expect(request.url.path, '/api/v1/public/ack/$token');
+        expect(request.headers.containsKey('Authorization'), isFalse);
+        expect(request.headers.containsKey('X-Dev-Uid'), isFalse);
+      }
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('expired link offers no confirmation', (tester) async {
+    final api = RoadMateApi(MockClient((_) async => http.Response('{}', 404)));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AckPage(api: api, link: link),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('hết hạn'), findsOneWidget);
+    expect(find.text('Đã liên lạc được'), findsNothing);
   });
 }

@@ -45,6 +45,7 @@ part 'features/home/home_page.dart';
 part 'features/trips/trips_page.dart';
 part 'features/trips/shared_trip_page.dart';
 part 'features/trips/tracking_map.dart';
+part 'features/trips/ack_page.dart';
 part 'features/navigation/navigation_page.dart';
 part 'features/navigation/ride_map.dart';
 part 'features/weather/trip_weather_page.dart';
@@ -76,7 +77,9 @@ const trackingOnly = bool.fromEnvironment('ROAD_MATE_TRACKING_ONLY');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (!trackingOnly && trackingTokenFromUri(Uri.base) == null) {
+  if (!trackingOnly &&
+      trackingTokenFromUri(Uri.base) == null &&
+      !isAckLink(Uri.base)) {
     await FirebaseBridge.initialize();
   }
   unawaited(RoadMateApp.loadThemeMode());

@@ -429,6 +429,27 @@ class RoadMateApi {
     ),
   );
 
+  Future<Map<String, dynamic>> previewAck(String token) async => _map(
+    await _request(
+      'GET',
+      '/public/ack/${Uri.encodeComponent(token)}',
+      anonymous: true,
+    ),
+  );
+
+  Future<void> confirmAck(String token) async {
+    final response = _map(
+      await _request(
+        'POST',
+        '/public/ack/${Uri.encodeComponent(token)}',
+        anonymous: true,
+      ),
+    );
+    if (response['ackedAt'] == null) {
+      throw const FormatException('Missing acknowledgement');
+    }
+  }
+
   Future<List<Map<String, dynamic>>> getAlerts(String tripId) async =>
       _list(await _request('GET', '/trips/$tripId/alerts'));
 
