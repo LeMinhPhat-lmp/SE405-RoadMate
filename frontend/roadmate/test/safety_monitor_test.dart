@@ -3,17 +3,39 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:roadmate/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+Position fix() => Position(
+  latitude: 10.5,
+  longitude: 106.7,
+  timestamp: DateTime.now(),
+  accuracy: 4,
+  altitude: 0,
+  altitudeAccuracy: 0,
+  heading: 0,
+  headingAccuracy: 0,
+  speed: 3,
+  speedAccuracy: 0,
+);
+
+class _Ride extends TripRuntime {
+  _Ride(super.api);
+  @override
+  Position get latestPosition => fix();
+}
+
 class _ResolutionClient extends http.BaseClient {
   int resolveCalls = 0;
+  final types = <String>[];
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final path = request.url.path;
     if (path.endsWith('/alerts') && request.method == 'POST') {
+      types.add(jsonDecode((request as http.Request).body)['type']);
       return http.StreamedResponse(
         Stream.value(utf8.encode(jsonEncode({'id': 'alert-1'}))),
         200,
@@ -58,6 +80,44 @@ class _DelayedCreateClient extends http.BaseClient {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  for (final type in ['lowBattery', 'offroute']) {
+    test('SOS remains independent while $type is active or retrying', () async {
+      SharedPreferences.setMockInitialValues({});
+      final client = _ResolutionClient();
+      final api = RoadMateApi(client);
+      final ride = _Ride(api)..activeTripId = 'trip';
+      addTearDown(ride.dispose);
+      await ride.raiseAlert(type);
+      if (type == 'offroute') {
+        await ride.routeAlerts.resolve();
+        expect(ride.routeAlerts.resolutionPending, isTrue);
+      }
+      await ride.raiseAlert('sos');
+      expect(client.types, [type, 'sos']);
+      expect(ride.alerts.type, 'sos');
+      await ride.clearFinishedTripAlert('trip');
+      expect(
+        ride.alerts.active ||
+            ride.routeAlerts.active ||
+            ride.batteryAlerts.active,
+        isFalse,
+      );
+    });
+  }
+
+  test('no GPS fix queues SOS without uploading default coordinates', () async {
+    final client = _ResolutionClient();
+    final alerts = SafetyAlertController(
+      api: RoadMateApi(client),
+      positionProvider: () async => null,
+      batteryProvider: () async => null,
+    );
+    addTearDown(alerts.dispose);
+    await alerts.raise('trip', 'sos');
+    expect(alerts.queued, isTrue);
+    expect(client.types, isEmpty);
+    await alerts.clearAfterTripFinished('trip');
+  });
   SharedPreferences.setMockInitialValues({});
 
   test('measures distance to route segments rather than route vertices', () {
@@ -104,7 +164,7 @@ void main() {
     final api = RoadMateApi(client, baseUrl: 'http://localhost:5000/api/v1');
     final alerts = SafetyAlertController(
       api: api,
-      positionProvider: () async => null,
+      positionProvider: () async => fix(),
       batteryProvider: () async => null,
     );
 
@@ -128,7 +188,7 @@ void main() {
       final api = RoadMateApi(client, baseUrl: 'http://localhost:5000/api/v1');
       final alerts = SafetyAlertController(
         api: api,
-        positionProvider: () async => null,
+        positionProvider: () async => fix(),
         batteryProvider: () async => null,
       );
       await alerts.raise('trip-1', 'offroute');
@@ -140,7 +200,7 @@ void main() {
 
       final restored = SafetyAlertController(
         api: api,
-        positionProvider: () async => null,
+        positionProvider: () async => fix(),
         batteryProvider: () async => null,
       );
       await restored.restore();
@@ -153,13 +213,39 @@ void main() {
   );
 
   test(
+    'a late server response cannot restart a disposed alert timer',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final client = _DelayedCreateClient();
+      final api = RoadMateApi(client);
+      final alerts = SafetyAlertController(
+        api: api,
+        positionProvider: () async => fix(),
+        batteryProvider: () async => null,
+      );
+      final raise = alerts.raise('trip-1', 'sos');
+      await client.createStarted.future;
+      alerts.dispose();
+      client.createResponse.complete(
+        http.StreamedResponse(
+          Stream.value(utf8.encode(jsonEncode({'id': 'alert-1'}))),
+          200,
+        ),
+      );
+      await raise;
+      expect(alerts.nextUpdateAt, isNull);
+      api.dispose();
+    },
+  );
+
+  test(
     'does not restore an alert request that finishes after trip cleanup',
     () async {
       final client = _DelayedCreateClient();
       final api = RoadMateApi(client, baseUrl: 'http://localhost:5000/api/v1');
       final alerts = SafetyAlertController(
         api: api,
-        positionProvider: () async => null,
+        positionProvider: () async => fix(),
         batteryProvider: () async => null,
       );
       final raise = alerts.raise('trip-1', 'offroute');

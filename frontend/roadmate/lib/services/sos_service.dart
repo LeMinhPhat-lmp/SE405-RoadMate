@@ -246,6 +246,7 @@ class SafetyAlertController extends ChangeNotifier {
     required this.api,
     required this.positionProvider,
     required this.batteryProvider,
+    this.storageKey = 'active_safety_alert',
     this.onLog,
   });
 
@@ -256,7 +257,7 @@ class SafetyAlertController extends ChangeNotifier {
 
   static const repeatInterval = Duration(minutes: 2);
   static const _retryInterval = Duration(seconds: 20);
-  static const _prefsKey = 'active_safety_alert';
+  final String storageKey;
 
   String? tripId;
   String? type;
@@ -272,6 +273,7 @@ class SafetyAlertController extends ChangeNotifier {
   bool _resolvePending = false;
   bool _resolutionRequestedDuringSend = false;
   Timer? _timer;
+  bool _disposed = false;
 
   bool get active => type != null;
   bool get resolutionPending => _resolvePending;
@@ -283,8 +285,8 @@ class SafetyAlertController extends ChangeNotifier {
 
   Future<void> restore() async {
     final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString(_prefsKey);
-    if (saved == null) return;
+    final saved = prefs.getString(storageKey);
+    if (_disposed || saved == null) return;
     final json = Map<String, dynamic>.from(jsonDecode(saved) as Map);
     tripId = json['tripId'] as String?;
     type = json['type'] as String?;
@@ -306,7 +308,7 @@ class SafetyAlertController extends ChangeNotifier {
   Future<void> _persist() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
-      _prefsKey,
+      storageKey,
       jsonEncode({
         'tripId': tripId,
         'type': type,
@@ -323,7 +325,7 @@ class SafetyAlertController extends ChangeNotifier {
   /// Starts an alert of [alertType] for [forTripId]. Does nothing when an
   /// alert is already running.
   Future<void> raise(String forTripId, String alertType) async {
-    if (active) return;
+    if (_disposed || active) return;
     tripId = forTripId;
     type = alertType;
     clientId = '$alertType-${DateTime.now().microsecondsSinceEpoch}';
@@ -333,8 +335,8 @@ class SafetyAlertController extends ChangeNotifier {
     error = null;
     onLog?.call('raise $alertType alert');
     notifyListeners();
-    await _refreshLocation();
-    if (!active || tripId != forTripId || clientId != requestClientId) return;
+    lat = lng = null;
+    battery = null;
     await _persist();
     if (!active || tripId != forTripId || clientId != requestClientId) return;
     await _send();
@@ -359,7 +361,7 @@ class SafetyAlertController extends ChangeNotifier {
 
   Future<void> _send() async {
     final id = tripId;
-    if (id == null || !active || sending) return;
+    if (_disposed || id == null || !active || sending) return;
     final requestClientId = clientId;
     sending = true;
     notifyListeners();
@@ -384,9 +386,14 @@ class SafetyAlertController extends ChangeNotifier {
         return;
       }
       await _refreshLocation();
-      if (!active || tripId != id || clientId != requestClientId) return;
-      final latitude = lat ?? defaultMapCenter.latitude;
-      final longitude = lng ?? defaultMapCenter.longitude;
+      if (_disposed || !active || tripId != id || clientId != requestClientId) {
+        return;
+      }
+      final latitude = lat;
+      final longitude = lng;
+      if (latitude == null || longitude == null) {
+        throw StateError('Chưa có vị trí GPS. Đang thử lại.');
+      }
       if (alert == null) {
         final createdAlert = await api.createAlert(
           id,
@@ -398,7 +405,7 @@ class SafetyAlertController extends ChangeNotifier {
         );
         if (!active || tripId != id || clientId != requestClientId) return;
         alert = createdAlert;
-        onLog?.call('alert ${alert!['id']} sent to contacts');
+        onLog?.call('alert ${alert!['id']} accepted by server');
       } else {
         final currentAlertId = alertId;
         if (currentAlertId == null) return;
@@ -437,7 +444,7 @@ class SafetyAlertController extends ChangeNotifier {
       );
     } finally {
       sending = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
       if (_resolutionRequestedDuringSend) {
         _resolutionRequestedDuringSend = false;
         _schedule(Duration.zero);
@@ -447,9 +454,20 @@ class SafetyAlertController extends ChangeNotifier {
     }
   }
 
+  Future<void> refreshStatus() async {
+    final id = tripId;
+    if (_disposed || id == null || alertId == null || sending || !active) {
+      return;
+    }
+    await _refreshDeliveries(id);
+    if (!_disposed && id == tripId) notifyListeners();
+  }
+
   Future<void> _refreshDeliveries(String forTripId) async {
     try {
+      final id = alertId;
       final alerts = await api.getAlerts(forTripId);
+      if (_disposed || forTripId != tripId || id != alertId) return;
       final current = alerts.where((item) => item['id'] == alertId);
       if (current.isNotEmpty) alert = current.first;
     } on Object {
@@ -459,7 +477,7 @@ class SafetyAlertController extends ChangeNotifier {
 
   void _schedule(Duration delay) {
     _timer?.cancel();
-    if (!active) return;
+    if (_disposed || !active) return;
     nextUpdateAt = DateTime.now().add(delay);
     _timer = Timer(delay, () => unawaited(_send()));
   }
@@ -490,8 +508,10 @@ class SafetyAlertController extends ChangeNotifier {
   Future<void> resolve() async {
     final id = alertId;
     _timer?.cancel();
-    if (SafetyAlarm.playing) await SafetyAlarm.stop();
-    if (id == null) {
+    if (type != 'offroute' && type != 'lowBattery' && SafetyAlarm.playing) {
+      await SafetyAlarm.stop();
+    }
+    if (id == null && !sending) {
       await _clear();
       return;
     }
@@ -510,7 +530,9 @@ class SafetyAlertController extends ChangeNotifier {
   Future<void> clearAfterTripFinished(String finishedTripId) async {
     if (tripId != finishedTripId) return;
     _timer?.cancel();
-    if (SafetyAlarm.playing) await SafetyAlarm.stop();
+    if (type != 'offroute' && type != 'lowBattery' && SafetyAlarm.playing) {
+      await SafetyAlarm.stop();
+    }
     await _clear();
   }
 
@@ -527,14 +549,15 @@ class SafetyAlertController extends ChangeNotifier {
     _resolutionRequestedDuringSend = false;
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_prefsKey);
+      await prefs.remove(storageKey);
     } finally {
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
   @override
   void dispose() {
+    _disposed = true;
     _timer?.cancel();
     super.dispose();
   }

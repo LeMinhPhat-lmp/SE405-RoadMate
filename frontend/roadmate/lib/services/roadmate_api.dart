@@ -2,7 +2,7 @@ part of '../main.dart';
 
 const apiBaseUrl = String.fromEnvironment(
   'ROAD_MATE_API_URL',
-  defaultValue: 'http://10.0.2.2:5000/api/v1',
+  defaultValue: 'https://se405--roadmate-api--ljblxjftqwc2.code.run/api/v1',
 );
 
 class RoadMateApiException implements Exception {
@@ -25,11 +25,12 @@ class RoadMateApiException implements Exception {
 }
 
 class RoadMateApi {
-  RoadMateApi(this._client, {String baseUrl = apiBaseUrl})
+  RoadMateApi(this._client, {String baseUrl = apiBaseUrl, this.trackingOrigin})
     : _baseUri = Uri.parse(baseUrl);
 
   final http.Client _client;
   final Uri _baseUri;
+  final String? trackingOrigin;
   SharedPreferences? _prefs;
 
   Uri _uri(String path) {
@@ -138,12 +139,37 @@ class RoadMateApi {
 
   // ---------- Account
 
-  Future<void> syncUser(String name, {String? fcmToken}) async {
-    await _request(
+  Future<void> syncUser(
+    String? displayName, {
+    String? fcmToken,
+    bool repairEmailName = false,
+  }) async {
+    final name = displayName?.trim();
+    final result = await _request(
       'POST',
       '/auth/sync',
-      body: {'name': name, 'fcmToken': fcmToken},
+      body: {
+        'name': name == null || name.isEmpty ? null : name,
+        'fcmToken': fcmToken,
+      },
     );
+    // The server preserves existing profile names. Only repair the old
+    // email fallback when we have an actual display name for this user.
+    if (!repairEmailName ||
+        result is! Map ||
+        name == null ||
+        name.isEmpty ||
+        name.length > 200) {
+      return;
+    }
+    final email = (result['email'] as String?)?.trim().toLowerCase();
+    final stored = (result['name'] as String?)?.trim().toLowerCase();
+    if (email != null &&
+        email.isNotEmpty &&
+        stored == email &&
+        name.toLowerCase() != email) {
+      await updateMe(name: name);
+    }
   }
 
   Future<Map<String, dynamic>> getMe() async =>
@@ -369,6 +395,10 @@ class RoadMateApi {
   Future<Map<String, dynamic>> getTripSummary(String id) async =>
       _map(await _request('GET', '/trips/$id/summary'));
 
+  /// Returns weather for the origin, waypoints and destination of a trip.
+  Future<Map<String, dynamic>> getTripWeather(String id) async =>
+      _map(await _request('GET', '/trips/$id/weather'));
+
   Future<void> setRest(String tripId, int minutes) =>
       _request('POST', '/trips/$tripId/rest', body: {'minutes': minutes});
 
@@ -399,6 +429,27 @@ class RoadMateApi {
       },
     ),
   );
+
+  Future<Map<String, dynamic>> previewAck(String token) async => _map(
+    await _request(
+      'GET',
+      '/public/ack/${Uri.encodeComponent(token)}',
+      anonymous: true,
+    ),
+  );
+
+  Future<void> confirmAck(String token) async {
+    final response = _map(
+      await _request(
+        'POST',
+        '/public/ack/${Uri.encodeComponent(token)}',
+        anonymous: true,
+      ),
+    );
+    if (response['ackedAt'] == null) {
+      throw const FormatException('Missing acknowledgement');
+    }
+  }
 
   Future<List<Map<String, dynamic>>> getAlerts(String tripId) async =>
       _list(await _request('GET', '/trips/$tripId/alerts'));
@@ -582,29 +633,193 @@ class RoadMateApi {
   Future<Map<String, dynamic>> reverseGeocode(double lat, double lng) async =>
       _map(await _request('GET', '/places/reverse?lat=$lat&lng=$lng'));
 
+  // ---------- Groups (doc 3.7)
+
+  Future<List<Map<String, dynamic>>> getGroups() async =>
+      _list(await _request('GET', '/groups'));
+
+  /// Full room: code, members with last positions, meeting point.
+  Future<Map<String, dynamic>> getGroup(String id) async =>
+      _map(await _request('GET', '/groups/$id'));
+
+  Future<Map<String, dynamic>> createGroup({
+    required String name,
+    String? meetingName,
+    double? meetingLat,
+    double? meetingLng,
+    DateTime? departAt,
+  }) async => _map(
+    await _request(
+      'POST',
+      '/groups',
+      body: {
+        'name': name,
+        'meetingName': meetingName,
+        'meetingLat': meetingLat,
+        'meetingLng': meetingLng,
+        'departAt': departAt?.toUtc().toIso8601String(),
+      },
+    ),
+  );
+
+  /// Leader-only route update. Other room settings are preserved.
+  Future<Map<String, dynamic>> setGroupRoute(
+    String id,
+    Map<String, dynamic> destination, {
+    Map<String, dynamic>? origin,
+    String? description,
+  }) async => _map(
+    await _request(
+      'PATCH',
+      '/groups/$id/settings',
+      body: {
+        if (origin != null) ...{
+          'originName': origin['name'],
+          'originLat': origin['lat'],
+          'originLng': origin['lng'],
+        },
+        'destName': destination['name'],
+        'destLat': destination['lat'],
+        'destLng': destination['lng'],
+        'description': ?description,
+      },
+    ),
+  );
+
+  Future<Map<String, dynamic>> joinGroup(String code) async =>
+      _map(await _request('POST', '/groups/join', body: {'code': code}));
+
+  Future<void> leaveGroup(String id) => _request('POST', '/groups/$id/leave');
+
+  Future<void> removeGroupMember(String id, String memberUserId) =>
+      _request('DELETE', '/groups/$id/members/$memberUserId');
+
+  Future<dynamic> setMeetingPoint(
+    String id, {
+    String? name,
+    required double lat,
+    required double lng,
+    DateTime? departAt,
+  }) => _request(
+    'PUT',
+    '/groups/$id/meeting-point',
+    body: {
+      'name': name,
+      'lat': lat,
+      'lng': lng,
+      'departAt': departAt?.toUtc().toIso8601String(),
+    },
+  );
+
+  /// Leader starts riding: straggler alerts turn on.
+  Future<dynamic> startGroup(String id) =>
+      _request('POST', '/groups/$id/start');
+
+  Future<dynamic> closeGroup(String id) =>
+      _request('POST', '/groups/$id/close');
+
+  Future<dynamic> regenerateGroupCode(String id) =>
+      _request('POST', '/groups/$id/code');
+
+  Future<Map<String, dynamic>> groupMessagePage(
+    String id, {
+    String? cursor,
+  }) async {
+    final query = Uri(queryParameters: {'limit': '50', 'cursor': ?cursor})
+        .query;
+    return _map(await _request('GET', '/groups/$id/messages/paged?$query'));
+  }
+
+  /// Messages newer than [since] (all recent ones when null).
+  Future<List<Map<String, dynamic>>> getGroupMessages(
+    String id, {
+    DateTime? since,
+  }) async => _list(
+    await _request(
+      'GET',
+      since == null
+          ? '/groups/$id/messages'
+          : '/groups/$id/messages?since=${Uri.encodeQueryComponent(since.toUtc().toIso8601String())}',
+    ),
+  );
+
+  /// [type] is quick | text | location. The same [clientId] on a retry
+  /// never posts the message twice.
+  Future<Map<String, dynamic>> sendGroupMessage(
+    String id, {
+    required String type,
+    required String clientId,
+    String? quickType,
+    String? text,
+    double? lat,
+    double? lng,
+    String? placeName,
+  }) async => _map(
+    await _request(
+      'POST',
+      '/groups/$id/messages',
+      body: {
+        'type': type,
+        'clientId': clientId,
+        'quickType': quickType,
+        'text': text,
+        'lat': lat,
+        'lng': lng,
+        'placeName': placeName,
+      },
+    ),
+  );
+
+  /// Shares the trip's live position with the group (null detaches).
+  Future<dynamic> attachTripToGroup(String tripId, String? groupId) =>
+      _request('PUT', '/trips/$tripId/group', body: {'groupId': groupId});
+  Future<List<Map<String, dynamic>>> getNearbyPlaces({
+    required double lat,
+    required double lng,
+    required String type,
+    int radiusMeters = 5000,
+    int limit = 10,
+  }) async {
+    final query = Uri(
+      queryParameters: {
+        'lat': '$lat',
+        'lng': '$lng',
+        'type': type,
+        'radius': '$radiusMeters',
+        'limit': '$limit',
+      },
+    ).query;
+    return _list(await _request('GET', '/places/nearby?$query'));
+  }
+
   // ---------- Telemetry
 
   Future<void> addPoints(String tripId, List<Map<String, dynamic>> points) =>
       _request('POST', '/trips/$tripId/points', body: {'points': points});
 
-  Future<void> heartbeat(
+  Future<Map<String, dynamic>?> heartbeat(
     String tripId, {
     required double lat,
     required double lng,
     double? speed,
     int? battery,
     required bool networkOk,
-  }) => _request(
-    'POST',
-    '/trips/$tripId/heartbeat',
-    body: {
-      'lat': lat,
-      'lng': lng,
-      'speed': speed,
-      'battery': battery,
-      'networkOk': networkOk,
-    },
-  );
+  }) async {
+    final response = await _request(
+      'POST',
+      '/trips/$tripId/heartbeat',
+      body: {
+        'lat': lat,
+        'lng': lng,
+        'speed': speed,
+        'battery': battery,
+        'networkOk': networkOk,
+      },
+    );
+    return response is Map && response['group'] is Map
+        ? _map(response['group'])
+        : null;
+  }
 
   Future<Map<String, dynamic>> createTrackingLink(String tripId) async =>
       _map(await _request('POST', '/trips/$tripId/tracking-link'));

@@ -1,0 +1,10 @@
+/*
+  Referrer-Policy: strict-origin
+  X-Robots-Tag: noindex, nofollow
+  X-Content-Type-Options: nosniff
+
+/track/*
+  Cache-Control: no-store
+
+/ack/*
+  Cache-Control: no-store

@@ -14,7 +14,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:battery_plus/battery_plus.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show kIsWeb, ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -28,7 +28,9 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 part 'services/firebase_bridge.dart';
 part 'services/roadmate_api.dart';
+part 'services/mobile_config.dart';
 part 'services/geo_utils.dart';
+part 'services/ride_guidance.dart';
 part 'services/trip_tracker.dart';
 part 'services/crash_detection_service.dart';
 part 'services/idle_detection_service.dart';
@@ -43,7 +45,12 @@ part 'features/trips/trip_safety_page.dart';
 part 'features/home/home_page.dart';
 part 'features/trips/trips_page.dart';
 part 'features/trips/shared_trip_page.dart';
+part 'features/trips/tracking_map.dart';
+part 'features/trips/ack_page.dart';
 part 'features/navigation/navigation_page.dart';
+part 'features/navigation/ride_map.dart';
+part 'features/weather/trip_weather_page.dart';
+part 'features/navigation/utility_page.dart';
 part 'features/safety/crash_alert_page.dart';
 part 'features/safety/alert_active_page.dart';
 part 'features/safety/sos_page.dart';
@@ -54,16 +61,58 @@ part 'features/journal/journal_page.dart';
 part 'features/journal/journal_detail_page.dart';
 part 'features/journal/trip_summary_page.dart';
 part 'features/journal/memory_capture.dart';
+part 'features/group/group_logic.dart';
+part 'features/group/group_route.dart';
+part 'features/group/groups_page.dart';
+part 'features/group/group_room_page.dart';
+part 'features/group/group_chat_page.dart';
 part 'features/contacts/contacts_page.dart';
 part 'features/contacts/contact_form_page.dart';
 part 'features/profile/profile_page.dart';
+part 'features/profile/personal_info_page.dart';
 part 'features/profile/medical_info_page.dart';
 part 'features/profile/settings_page.dart';
 part 'widgets/common_widgets.dart';
 
-void main() {
+const trackingOnly = bool.fromEnvironment('ROAD_MATE_TRACKING_ONLY');
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  unawaited(FirebaseBridge.initialize());
+  MobileConfig? config;
+  if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+    try {
+      config = await MobileConfig.load(rootBundle);
+    } on FormatException catch (error) {
+      runApp(
+        MaterialApp(
+          home: Scaffold(
+            body: SafeArea(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text('Kiểm tra config/.env\n${error.message}'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+  }
+  if (!trackingOnly &&
+      trackingTokenFromUri(Uri.base) == null &&
+      !isAckLink(Uri.base)) {
+    await FirebaseBridge.initialize();
+  }
   unawaited(RoadMateApp.loadThemeMode());
-  runApp(RoadMateApp(api: RoadMateApi(http.Client())));
+  runApp(
+    RoadMateApp(
+      api: RoadMateApi(
+        http.Client(),
+        baseUrl: config?.apiUrl ?? apiBaseUrl,
+        trackingOrigin: config?.trackingOrigin,
+      ),
+    ),
+  );
 }

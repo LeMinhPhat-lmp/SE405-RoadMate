@@ -35,11 +35,14 @@ class TripSafetyPage extends StatefulWidget {
     required this.runtime,
     required this.draft,
     this.existing,
+    this.groupId,
+    this.groupName,
     super.key,
   });
   final RoadMateApi api;
   final TripRuntime runtime;
   final TripDraft draft;
+  final String? groupId, groupName;
   final Map<String, dynamic>? existing;
 
   @override
@@ -53,7 +56,9 @@ class _TripSafetyPageState extends State<TripSafetyPage> {
   List<Map<String, dynamic>> contacts = [];
   final Set<String> selected = {};
   DateTime? expectedReturn;
-  bool liveShare = true;
+  late bool liveShare = widget.groupId == null;
+  bool shareWithGroup = false;
+  String? savedId;
   String crashSensitivity = 'medium';
   int idleMinutes = 15;
   bool loading = true;
@@ -151,7 +156,7 @@ class _TripSafetyPageState extends State<TripSafetyPage> {
       distanceKm: asDouble(draft.route['distanceKm']),
       etaMinutes: (draft.route['etaMinutes'] as num?)?.toInt(),
     );
-    final existingId = widget.existing?['id'] as String?;
+    final existingId = savedId ?? widget.existing?['id'] as String?;
     if (existingId != null) {
       return widget.api.updateTrip(
         existingId,
@@ -211,6 +216,10 @@ class _TripSafetyPageState extends State<TripSafetyPage> {
   }
 
   Future<void> _startNow() async {
+    if (widget.runtime.activeTripId != null) {
+      setState(() => error = 'Hãy kết thúc chuyến đang đi trước.');
+      return;
+    }
     if (contacts.isEmpty) {
       final proceed = await showDialog<bool>(
         context: context,
@@ -231,20 +240,39 @@ class _TripSafetyPageState extends State<TripSafetyPage> {
           ],
         ),
       );
-      if (proceed != true) return;
+      if (proceed != true || !mounted) return;
     }
     setState(() {
       saving = true;
       error = null;
     });
     try {
+      final groupId = widget.groupId;
+      if (groupId != null) {
+        final latest = await widget.api.getGroup(groupId);
+        final current = GroupRoutePlan.fromGroup(latest);
+        final selected = GroupRoutePlan(
+          widget.draft.origin,
+          widget.draft.waypoints,
+          widget.draft.destination,
+        );
+        if (latest['status'] != 'riding' ||
+            current?.signature != selected.signature) {
+          throw Exception(
+            'Nhóm hoặc lộ trình đã thay đổi. Hãy quay lại phòng để cập nhật.',
+          );
+        }
+        if (!mounted) return;
+      }
       final trip = await _save();
+      savedId = trip['id'] as String;
       if (!mounted) return;
       final started = await startTripAndNavigate(
         context,
         widget.api,
         widget.runtime,
         trip['id'] as String,
+        shareWithGroupId: shareWithGroup ? groupId : null,
         expectedReturnTime: expectedReturn,
         alertContactIds: selected.toList(),
         liveShare: liveShare,
@@ -286,13 +314,29 @@ class _TripSafetyPageState extends State<TripSafetyPage> {
                 controller: title,
                 decoration: const InputDecoration(labelText: 'Tên chuyến đi'),
               ),
+              if (widget.groupId != null)
+                Card(
+                  child: SwitchListTile(
+                    value: shareWithGroup,
+                    onChanged: saving
+                        ? null
+                        : (value) => setState(() => shareWithGroup = value),
+                    title: Text(
+                      'Chia sẻ vị trí với ${widget.groupName ?? "đoàn"}',
+                    ),
+                    subtitle: const Text(
+                      'Thành viên sẽ thấy vị trí và pin của bạn. Có thể tắt trong phòng nhóm.',
+                    ),
+                    secondary: const Icon(Icons.groups_outlined),
+                  ),
+                ),
               const SectionLabel('Người nhận cảnh báo'),
               Card(
                 child: contacts.isEmpty
                     ? const ListTile(
                         leading: Icon(Icons.info_outline),
                         title: Text('Chưa có liên hệ khẩn cấp'),
-                        subtitle: Text('Thêm ở tab Liên hệ để nhận cảnh báo.'),
+                        subtitle: Text('Thêm trong Tôi → Liên hệ khẩn cấp.'),
                       )
                     : Column(
                         children: [
@@ -387,11 +431,13 @@ class _TripSafetyPageState extends State<TripSafetyPage> {
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
         child: Row(
           children: [
-            OutlinedButton(
-              onPressed: saving || loading ? null : _saveDraft,
-              child: const Text('Lưu nháp'),
-            ),
-            const SizedBox(width: 10),
+            if (widget.groupId == null) ...[
+              OutlinedButton(
+                onPressed: saving || loading ? null : _saveDraft,
+                child: const Text('Lưu nháp'),
+              ),
+              const SizedBox(width: 10),
+            ],
             Expanded(
               child: FilledButton.icon(
                 onPressed: saving || loading ? null : _startNow,

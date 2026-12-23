@@ -201,18 +201,24 @@ class MapPin extends StatelessWidget {
 class RoadMap extends StatelessWidget {
   const RoadMap({
     this.controller,
+    this.options,
     this.route = const [],
     this.traveled = const [],
     this.stops = const [],
     this.current,
     this.heading,
     this.extraMarkers = const [],
+    this.fitPoints = const [],
     this.interactive = true,
     this.initialZoom = 13,
+    this.accuracy,
     super.key,
   });
 
   final MapController? controller;
+
+  /// Interactive viewers can own the camera instead of fitting every point.
+  final MapOptions? options;
   final List<LatLng> route;
   final List<LatLng> traveled;
 
@@ -221,12 +227,13 @@ class RoadMap extends StatelessWidget {
   final LatLng? current;
   final double? heading;
   final List<Marker> extraMarkers;
+  final List<LatLng> fitPoints;
   final bool interactive;
   final double initialZoom;
+  final double? accuracy;
 
-  @override
-  Widget build(BuildContext context) {
-    final points = [...route, ...stops, ?current];
+  MapOptions _defaultOptions() {
+    final points = [...route, ...stops, ...fitPoints, ?current];
     final fit = points.length >= 2
         ? CameraFit.coordinates(
             coordinates: points,
@@ -234,30 +241,46 @@ class RoadMap extends StatelessWidget {
             maxZoom: 16,
           )
         : null;
+    return MapOptions(
+      initialCenter: points.isEmpty ? defaultMapCenter : points.first,
+      initialZoom: initialZoom,
+      initialCameraFit: fit,
+      interactionOptions: InteractionOptions(
+        flags: interactive ? InteractiveFlag.all : InteractiveFlag.none,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return FlutterMap(
       mapController: controller,
-      options: MapOptions(
-        initialCenter: points.isEmpty ? defaultMapCenter : points.first,
-        initialZoom: initialZoom,
-        initialCameraFit: fit,
-        interactionOptions: InteractionOptions(
-          flags: interactive ? InteractiveFlag.all : InteractiveFlag.none,
-        ),
-      ),
+      options: options ?? _defaultOptions(),
       children: [
-        TileLayer(
-          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-          userAgentPackageName: 'com.example.roadmate',
-        ),
+        const _RoadTiles(),
+        if (current != null &&
+            accuracy != null &&
+            accuracy!.isFinite &&
+            accuracy! > 0)
+          CircleLayer(
+            circles: [
+              CircleMarker(
+                point: current!,
+                radius: accuracy!,
+                useRadiusInMeter: true,
+                color: const Color(0x301261ed),
+              ),
+            ],
+          ),
         PolylineLayer(
           polylines: [
             if (route.length >= 2)
               Polyline(
                 points: route,
                 strokeWidth: 6,
-                color: RoadMateColors.primary,
+                color: const Color(0xff1867f6),
                 borderStrokeWidth: 2,
-                borderColor: RoadMateColors.primaryDeep,
+                borderColor: Colors.white,
               ),
             if (traveled.length >= 2)
               Polyline(
@@ -291,32 +314,32 @@ class RoadMap extends StatelessWidget {
             if (current != null)
               Marker(
                 point: current!,
-                width: 44,
-                height: 44,
+                width: accuracy == null ? 44 : 20,
+                height: accuracy == null ? 44 : 20,
                 child: Transform.rotate(
                   angle: (heading ?? 0) * math.pi / 180,
                   child: Container(
                     decoration: BoxDecoration(
-                      color: RoadMateColors.sky,
+                      color: const Color(0xff1261ed),
                       shape: BoxShape.circle,
                       border: Border.all(color: Colors.white, width: 3),
                       boxShadow: const [
                         BoxShadow(blurRadius: 8, color: Colors.black26),
                       ],
                     ),
-                    child: const Icon(
-                      Icons.navigation,
-                      color: Colors.white,
-                      size: 22,
-                    ),
+                    child: accuracy != null
+                        ? null
+                        : const Icon(
+                            Icons.navigation,
+                            color: Colors.white,
+                            size: 22,
+                          ),
                   ),
                 ),
               ),
           ],
         ),
-        const RichAttributionWidget(
-          attributions: [TextSourceAttribution('OpenStreetMap contributors')],
-        ),
+        const _MapCredit(),
       ],
     );
   }
@@ -456,4 +479,68 @@ mixin RefreshableTab<T extends StatefulWidget> on State<T> {
     refreshSignal?.removeListener(_onRefresh);
     super.dispose();
   }
+}
+
+class _RoadTiles extends StatelessWidget {
+  const _RoadTiles();
+
+  @override
+  Widget build(BuildContext context) => ColorFiltered(
+    colorFilter: Theme.of(context).brightness == Brightness.dark
+        ? _RideMapState._nightTiles
+        : _RideMapState._dayTiles,
+    child: const _MapTiles(),
+  );
+}
+
+/// Keep one provider per mounted layer. Browsers supply their own User-Agent
+/// and send the viewer origin via the page's referrer policy.
+class _MapTiles extends StatefulWidget {
+  const _MapTiles();
+
+  @override
+  State<_MapTiles> createState() => _MapTilesState();
+}
+
+class _MapTilesState extends State<_MapTiles> {
+  final layer = TileLayer(
+    urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    maxNativeZoom: 19,
+    panBuffer: 0,
+    tileProvider: NetworkTileProvider(
+      headers: {
+        if (!kIsWeb) 'User-Agent': 'RoadMate (com.example.roadmate; +https://github.com/LeMinhPhat-lmp/SE405-RoadMate)',
+      },
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => layer;
+}
+
+class _MapCredit extends StatelessWidget {
+  const _MapCredit();
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.bottomRight,
+    child: Material(
+      color: Colors.white,
+      child: InkWell(
+        onTap: () =>
+            launchUrl(Uri.https('www.openstreetmap.org', '/copyright')),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          child: Text(
+            '© OpenStreetMap contributors',
+            style: TextStyle(
+              fontSize: 11,
+              color: Color(0xff11466e),
+              decoration: TextDecoration.underline,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }

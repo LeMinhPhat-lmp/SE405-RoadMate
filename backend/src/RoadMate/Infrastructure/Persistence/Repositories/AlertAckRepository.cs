@@ -10,5 +10,7 @@ public class AlertAckRepository(AppDbContext dbContext) : RepositoryBase<AlertAc
     await Set.AsNoTracking().Where(alertAck => alertAck.AlertId == alertId).ToListAsync(cancellationToken);
 
   public Task<AlertAck?> GetByTokenAsync(string token, CancellationToken cancellationToken = default) =>
-    Set.Include(alertAck => alertAck.Alert).ThenInclude(alert => alert!.User).FirstOrDefaultAsync(alertAck => alertAck.Token == token, cancellationToken);
+    Set.Include(ack => ack.Alert).ThenInclude(alert => alert!.User)
+      .Include(ack => ack.Alert).ThenInclude(alert => alert!.Trip).ThenInclude(trip => trip!.Live)
+      .FirstOrDefaultAsync(alertAck => alertAck.Token == token, cancellationToken);
 }

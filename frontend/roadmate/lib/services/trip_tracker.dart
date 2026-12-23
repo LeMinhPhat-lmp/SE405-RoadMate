@@ -6,12 +6,14 @@ class TripTracker {
     required this.tripId,
     required this.onError,
     this.onPosition,
+    this.onGroup,
   });
 
   final RoadMateApi api;
   final String tripId;
   final ValueChanged<Object> onError;
   final ValueChanged<Position>? onPosition;
+  final ValueChanged<Map<String, dynamic>>? onGroup;
   final Battery _battery = Battery();
   int? batteryLevel;
   DateTime? _batteryReadAt;
@@ -25,7 +27,7 @@ class TripTracker {
   StreamSubscription<Position>? _subscription;
   Timer? _heartbeatTimer;
   final List<Map<String, dynamic>> _pending = [];
-  bool _flushInProgress = false;
+  Future<void>? _upload;
   SharedPreferences? _prefs;
   Position? latest;
   bool running = false;
@@ -70,11 +72,11 @@ class TripTracker {
   /// Android keeps a foreground service (persistent notification) so GPS is
   /// still recorded while the screen is locked.
   static LocationSettings _locationSettings() {
-    if (Platform.isAndroid) {
+    if (!kIsWeb && Platform.isAndroid) {
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 5,
-        intervalDuration: const Duration(seconds: 3),
+        distanceFilter: 2,
+        intervalDuration: const Duration(seconds: 1),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'RoadMate đang bảo vệ chuyến đi',
           notificationText: 'Đang ghi lộ trình và theo dõi an toàn',
@@ -84,10 +86,10 @@ class TripTracker {
         ),
       );
     }
-    if (Platform.isIOS) {
+    if (!kIsWeb && Platform.isIOS) {
       return AppleSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 5,
+        distanceFilter: 2,
         activityType: ActivityType.automotiveNavigation,
         pauseLocationUpdatesAutomatically: false,
         allowBackgroundLocationUpdates: true,
@@ -96,7 +98,7 @@ class TripTracker {
     }
     return const LocationSettings(
       accuracy: LocationAccuracy.high,
-      distanceFilter: 5,
+      distanceFilter: 2,
     );
   }
 
@@ -122,34 +124,37 @@ class TripTracker {
     _pending.add({
       'lat': position.latitude,
       'lng': position.longitude,
-      'speed': position.speed * 3.6,
+      'speed': math.max(0, position.speed * 3.6),
       'altitude': position.altitude,
       'battery': battery,
-      'recordedAt': DateTime.now().toUtc().toIso8601String(),
+      'recordedAt': position.timestamp.toUtc().toIso8601String(),
     });
     await _persistPending();
-    if (_pending.length >= 5) await flush();
+    // Keep uploads roughly 15 seconds apart at the faster GPS rate.
+    if (_pending.length >= 15) await flush();
   }
 
-  Future<void> flush() async {
-    if (_pending.isEmpty || _flushInProgress) return;
-    if (simulatedOffline) return;
-    _flushInProgress = true;
-    final connectivity = await Connectivity().checkConnectivity();
-    final network = !connectivity.contains(ConnectivityResult.none);
-    if (!network) {
-      _flushInProgress = false;
-      return;
-    }
+  Future<void> flush() =>
+      _upload ??= _flush().whenComplete(() => _upload = null);
+
+  Future<void> _flush() async {
+    if (_pending.isEmpty || simulatedOffline) return;
     try {
-      final batch = List<Map<String, dynamic>>.from(_pending);
-      await api.addPoints(tripId, batch);
-      // Points recorded while uploading stay queued for the next flush.
-      _pending.removeRange(0, math.min(batch.length, _pending.length));
-      await _persistPending();
+      final connectivity = await Connectivity().checkConnectivity();
+      final network = !connectivity.contains(ConnectivityResult.none);
+      if (!network) return;
+      // The telemetry endpoint accepts up to 500 fixes per request.
+      var queued = _pending.length;
+      while (queued > 0) {
+        final batch = _pending.take(math.min(500, queued)).toList();
+        await api.addPoints(tripId, batch);
+        _pending.removeRange(0, batch.length);
+        queued -= batch.length;
+        await _persistPending();
+      }
       if (latest != null) {
         final battery = await readBattery();
-        await api.heartbeat(
+        final group = await api.heartbeat(
           tripId,
           lat: latest!.latitude,
           lng: latest!.longitude,
@@ -157,11 +162,10 @@ class TripTracker {
           battery: battery,
           networkOk: network,
         );
+        if (running && group != null) onGroup?.call(group);
       }
     } catch (exception) {
       onError(exception);
-    } finally {
-      _flushInProgress = false;
     }
   }
 
@@ -170,6 +174,25 @@ class TripTracker {
   Future<void> _persistPending() async {
     _prefs ??= await SharedPreferences.getInstance();
     await _prefs!.setStringList(_storageKey, _pending.map(jsonEncode).toList());
+  }
+
+  /// Pause new samples until finish is acknowledged. A failed request
+  /// leaves the recording and safety monitors running.
+  Future<void> finish() async {
+    _subscription?.pause();
+    try {
+      await _upload;
+      await flush();
+      if (_pending.isNotEmpty) {
+        throw Exception(
+          'Chưa đồng bộ hết lộ trình. Hãy kiểm tra kết nối và thử lại.',
+        );
+      }
+      await api.finishTrip(tripId);
+    } on Object {
+      _subscription?.resume();
+      rethrow;
+    }
   }
 
   Future<void> stop() async {

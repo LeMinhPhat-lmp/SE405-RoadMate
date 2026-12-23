@@ -443,6 +443,9 @@ public sealed partial class World
 
   private sealed class FakeDeliveries(World w) : INotificationDeliveryRepository
   {
+    public Task<bool> IsAcknowledgedAsync(NotificationDelivery delivery, CancellationToken cancellationToken) =>
+      Task.FromResult(w.Acks.Any(ack => ack.AlertId == delivery.AlertId && ack.ContactId == delivery.ContactId && ack.IsAcked));
+
     public Task<NotificationDelivery?> GetByIdAsync(Guid id, bool trackChanges = false, CancellationToken ct = default) => Task.FromResult(w.Deliveries.FirstOrDefault(d => d.Id == id));
     public Task<List<NotificationDelivery>> ListEntitiesAsync(int? skip, int? take, bool trackChanges = false, CancellationToken ct = default) => Task.FromResult(Slice(w.Deliveries, skip, take));
     public Task AddAsync(NotificationDelivery entity, CancellationToken ct = default) { w.Deliveries.Add(entity); return Task.CompletedTask; }

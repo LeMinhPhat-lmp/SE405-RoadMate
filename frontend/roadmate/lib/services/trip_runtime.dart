@@ -107,12 +107,17 @@ bool isLowBatteryLevel(int? batteryLevel) =>
 class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
   TripRuntime(this.api) {
     WidgetsBinding.instance.addObserver(this);
-    alerts = SafetyAlertController(
+    SafetyAlertController controller(String key) => SafetyAlertController(
+      storageKey: key,
       api: api,
       positionProvider: _currentPosition,
       batteryProvider: () async => _tracker?.readBattery(),
       onLog: log,
     )..addListener(notifyListeners);
+    // Advisory retries must never occupy the emergency queue or silence crash detection.
+    alerts = controller('active_safety_alert');
+    routeAlerts = controller('active_route_alert');
+    batteryAlerts = controller('active_battery_alert');
     crashDetector = CrashDetector(onLog: log);
   }
 
@@ -123,11 +128,7 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
 
   // Trip & route
   Map<String, dynamic>? trip;
-  List<LatLng> routePoints = const [];
-  List<double> _routeCumulative = const [];
-  int _routeIndex = 0;
-  List<Map<String, dynamic>> steps = const [];
-  int stepIndex = 0;
+  RideGuidance guidance = RideGuidance();
   final List<LatLng> traveled = [];
   final RouteDeviationMonitor _routeDeviationMonitor = RouteDeviationMonitor();
   bool _offRouteAlertPending = false;
@@ -140,12 +141,12 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
   int restSeconds = 0;
   double maxSpeedKmh = 0;
   double currentSpeedKmh = 0;
-  double? headingDegrees;
+  int _elapsedMillis = 0;
   DateTime? _lastSampleAt;
   LatLng? _lastPoint;
 
   // Safety
-  late final SafetyAlertController alerts;
+  late final SafetyAlertController alerts, routeAlerts, batteryAlerts;
   late final CrashDetector crashDetector;
   final IdleDetector idleDetector = IdleDetector();
   SafetyProfile profile = const SafetyProfile();
@@ -160,8 +161,97 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
   // Voice guidance
   final FlutterTts _tts = FlutterTts();
   bool voiceEnabled = true;
-  int _spokenStep = -1;
-  bool _spokenNear = false;
+
+  /// Group the active trip shares its live position with, if any.
+  String? get tripGroupId => trip?['groupId'] as String?;
+
+  Map<String, dynamic>? groupSnapshot;
+  DateTime? _lastGroupUpdate;
+  int _groupRevision = 0;
+  bool _detachingClosed = false;
+
+  Future<void> _detachClosedGroup(String groupId) async {
+    if (_detachingClosed) return;
+    final tripId = activeTripId;
+    if (tripId == null) {
+      setTripGroup(null);
+      return;
+    }
+    _detachingClosed = true;
+    try {
+      await api.attachTripToGroup(tripId, null);
+      if (tripId == activeTripId && tripGroupId == groupId) setTripGroup(null);
+    } on Object {
+      // Retry on the next group refresh. Never display closed-room locations.
+    } finally {
+      _detachingClosed = false;
+    }
+  }
+
+  void _clearGroup() {
+    _groupRevision++;
+    groupSnapshot = null;
+    _lastGroupUpdate = null;
+  }
+
+  void receiveGroup(Map<String, dynamic> value) {
+    final id = tripGroupId;
+    if (id == null || (value['groupId'] ?? value['id']) != id) return;
+    if (value['status'] == 'closed') {
+      _clearGroup();
+      groupSnapshot = {'status': 'closed'};
+      notifyListeners();
+      unawaited(_detachClosedGroup(id));
+      return;
+    }
+    _groupRevision++;
+    groupSnapshot = value;
+    _lastGroupUpdate = DateTime.now();
+    notifyListeners();
+  }
+
+  // Heartbeats include group positions, but can be infrequent when stopped.
+  // Keep the map current without letting an older GET replace a heartbeat.
+  Future<void> refreshRideGroup() async {
+    final id = tripGroupId;
+    final last = _lastGroupUpdate;
+    if (id == null ||
+        (last != null &&
+            DateTime.now().difference(last) < const Duration(seconds: 8))) {
+      return;
+    }
+    final revision = ++_groupRevision;
+    try {
+      final data = await api.getGroup(id);
+      if (revision == _groupRevision) receiveGroup(data);
+    } on RoadMateApiException catch (e) {
+      if (revision == _groupRevision && [403, 404].contains(e.statusCode)) {
+        setTripGroup(null);
+      }
+    } on Object {
+      // Retain the timestamped positions until they age out.
+    }
+  }
+
+  /// Records that the active trip was attached to (or detached from) a
+  /// group, so the group screens show the right state without a reload.
+  void setTripGroup(String? groupId) {
+    final current = trip;
+    if (current == null) return;
+    _clearGroup();
+    trip = {...current, 'groupId': groupId};
+    final id = activeTripId;
+    if (id != null) {
+      unawaited(
+        SharedPreferences.getInstance().then((prefs) {
+          if (id == activeTripId) {
+            prefs.setString('active_trip_$id', jsonEncode(trip));
+          }
+        }),
+      );
+    }
+    notifyListeners();
+  }
 
   /// Bumped after a trip starts or finishes so screens reload their data.
   int dataVersion = 0;
@@ -198,7 +288,6 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
 
   DateTime? get restUntil => idleDetector.restUntil;
   bool get resting => idleDetector.isResting(DateTime.now());
-  bool get _hasEmergencyAlert => alerts.active && alerts.type != 'offroute';
 
   double get averageSpeedKmh =>
       movingSeconds == 0 ? 0 : distanceMeters / movingSeconds * 3.6;
@@ -214,8 +303,23 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> restore() async {
     unawaited(_loadVoicePreference());
-    await alerts.restore();
     final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(alerts.storageKey);
+    if (saved != null) {
+      final target = switch (jsonDecode(saved)['type']) {
+        'lowBattery' => batteryAlerts,
+        'offroute' => routeAlerts,
+        _ => null,
+      };
+      if (target != null && await prefs.setString(target.storageKey, saved)) {
+        await prefs.remove(alerts.storageKey);
+      }
+    }
+    await Future.wait([
+      alerts.restore(),
+      routeAlerts.restore(),
+      batteryAlerts.restore(),
+    ]);
     final tripId = prefs.getString('active_trip_id');
     if (tripId == null || isTracking) return;
     try {
@@ -262,17 +366,24 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
   }) async {
     await _tracker?.stop();
     _routeDeviationMonitor.reset();
+    _routeDeviationMonitor.isOffRoute =
+        routeAlerts.tripId == tripId && !routeAlerts.resolutionPending;
     _offRouteAlertPending = false;
     final tracker = TripTracker(
       api: api,
       tripId: tripId,
       onPosition: _onPosition,
+      onGroup: (value) {
+        if (_tracker != null && activeTripId == tripId) receiveGroup(value);
+      },
       onError: (exception) {
         lastError = exception.toString();
         notifyListeners();
       },
     );
     await tracker.start();
+    _clearGroup();
+    trip = tripData;
     _tracker = tracker;
     activeTripId = tripId;
     final prefs = await SharedPreferences.getInstance();
@@ -288,21 +399,26 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     String tripId,
     Map<String, dynamic>? tripData,
   ) async {
+    final tracker = _tracker;
     final prefs = await SharedPreferences.getInstance();
+    if (tracker != _tracker) return;
     try {
-      trip = tripData ?? await api.getTrip(tripId);
+      final loaded = tripData ?? await api.getTrip(tripId);
+      if (tracker != _tracker) return;
+      trip = loaded;
       await prefs.setString('active_trip_$tripId', jsonEncode(trip));
     } on Object {
+      if (tracker != _tracker) return;
       final cached = prefs.getString('active_trip_$tripId');
       if (cached != null) {
         trip = Map<String, dynamic>.from(jsonDecode(cached) as Map);
       }
     }
-    profile = await SafetyProfile.load(api);
+    final loadedProfile = await SafetyProfile.load(api);
+    if (tracker != _tracker) return;
+    profile = loadedProfile;
     final current = trip;
     if (current != null) {
-      routePoints = decodePolyline(current['plannedPolyline'] as String?);
-      _computeRouteCumulative();
       idleDetector.idleMinutes =
           (current['idleMinutes'] as num?)?.toInt() ??
           (profile.me['idleMinutes'] as num?)?.toInt() ??
@@ -323,6 +439,34 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
             ),
           )
           .toList();
+      // Local detours affect guidance only, never the saved itinerary or safety thresholds.
+      var stops = idleDetector.plannedStops.map((s) => s.point).toList();
+      final cachedSteps = prefs.getString('trip_steps_$tripId');
+      if (cachedSteps != null) {
+        try {
+          final cached = jsonDecode(cachedSteps);
+          if (cached is Map && cached['navigationStops'] is List) {
+            stops = (cached['navigationStops'] as List)
+                .cast<Map>()
+                .map(_coordinate)
+                .toList();
+          }
+        } on Object {
+          await prefs.remove('trip_steps_$tripId');
+          if (tracker != _tracker) return;
+        }
+      }
+      guidance = RideGuidance(stops: stops)
+        ..visited = (prefs.getInt('visited_$tripId') ?? 0).clamp(
+          0,
+          stops.length,
+        )
+        ..setRoute(
+          decodePolyline(current['plannedPolyline'] as String?),
+          minutes: asDouble(current['etaMinutes']),
+        );
+      final fix = latestPosition;
+      if (fix != null) guidance.update(fix, currentSpeedKmh);
       final restUntil = parseTime(current['restUntil']);
       if (restUntil != null && restUntil.isAfter(DateTime.now())) {
         idleDetector.restUntil = restUntil;
@@ -333,60 +477,161 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Turn-by-turn steps are not stored on the trip, so they are fetched once
-  /// per trip and cached for offline use.
+  Future<Map<String, dynamic>> _directions(
+    Map<String, dynamic> current,
+    LatLng origin,
+    List<LatLng> stops,
+  ) {
+    final destination = _coordinate(current['destination'] as Map);
+    return api.getDirections(
+      originLat: origin.latitude,
+      originLng: origin.longitude,
+      destinationLat: destination.latitude,
+      destinationLng: destination.longitude,
+      waypoints: [
+        for (final stop in stops) {'lat': stop.latitude, 'lng': stop.longitude},
+      ],
+      avoidHighway: current['avoidHighway'] == true,
+      avoidToll: current['avoidToll'] == true,
+    );
+  }
+
   Future<void> _loadSteps(String tripId, Map<String, dynamic> current) async {
+    final ride = guidance;
     final prefs = await SharedPreferences.getInstance();
     final key = 'trip_steps_$tripId';
-    final cached = prefs.getString(key);
-    if (cached != null) {
-      steps = (jsonDecode(cached) as List)
-          .map((item) => Map<String, dynamic>.from(item as Map))
-          .toList();
-      notifyListeners();
-      return;
-    }
     try {
-      final origin = Map<String, dynamic>.from(current['origin'] as Map);
-      final destination = Map<String, dynamic>.from(
-        current['destination'] as Map,
-      );
-      final waypoints = ((current['waypoints'] as List?) ?? const [])
-          .map((item) => Map<String, dynamic>.from(item as Map))
-          .map((w) => {'lat': asDouble(w['lat'])!, 'lng': asDouble(w['lng'])!})
-          .toList();
-      final route = await api.getDirections(
-        originLat: asDouble(origin['lat'])!,
-        originLng: asDouble(origin['lng'])!,
-        destinationLat: asDouble(destination['lat'])!,
-        destinationLng: asDouble(destination['lng'])!,
-        waypoints: waypoints,
-        avoidHighway: current['avoidHighway'] == true,
-        avoidToll: current['avoidToll'] == true,
-      );
-      steps = ((route['steps'] as List?) ?? const [])
-          .map((item) => Map<String, dynamic>.from(item as Map))
-          .toList();
-      if (routePoints.isEmpty) {
-        routePoints = decodePolyline(route['polyline'] as String?);
-        _computeRouteCumulative();
+      final cached = prefs.getString(key);
+      final data = cached != null
+          ? jsonDecode(cached)
+          : await _directions(
+              current,
+              _coordinate(current['origin'] as Map),
+              ride.stops,
+            );
+      if (ride != guidance || ride._attempt != null) return;
+      // Older versions cached only the list of steps.
+      if (data is Map && (ride.points.isEmpty || data['rerouted'] == true)) {
+        ride.setRoute(
+          decodePolyline(data['polyline'] as String?),
+          minutes: asDouble(data['etaMinutes']),
+        );
+        ride.warning = (data['warnings'] as List?)?.firstOrNull?['message']
+            ?.toString();
       }
-      await prefs.setString(key, jsonEncode(steps));
+      final steps = data is List ? data : data['steps'] as List? ?? [];
+      ride.setSteps(steps.cast<Map<String, dynamic>>());
       notifyListeners();
+      if (cached == null) await prefs.setString(key, jsonEncode(data));
     } on Object catch (exception) {
       log('turn-by-turn unavailable: $exception');
     }
   }
 
-  void _computeRouteCumulative() {
-    final cumulative = <double>[];
-    var total = 0.0;
-    for (var i = 0; i < routePoints.length; i++) {
-      if (i > 0) total += metersBetween(routePoints[i - 1], routePoints[i]);
-      cumulative.add(total);
+  String _routeCache(Map<String, dynamic> route, RideGuidance ride) =>
+      jsonEncode({
+        ...route,
+        'rerouted': true,
+        'navigationStops': [
+          for (final p in ride.stops) {'lat': p.latitude, 'lng': p.longitude},
+        ],
+      });
+
+  Future<void> addNavigationStop(
+    LatLng stop, {
+    required bool Function() isCurrent,
+  }) async {
+    final previous = guidance;
+    final id = activeTripId;
+    final current = trip;
+    final visited = previous.visited;
+    final pending = previous.pendingStops;
+    if (id == null ||
+        current == null ||
+        !isTracking ||
+        previous.rerouting ||
+        resting) {
+      throw StateError(
+        'Chưa thể đổi lộ trình. Hãy thử lại khi đang dẫn đường.',
+      );
     }
-    _routeCumulative = cumulative;
-    _routeIndex = 0;
+    if (pending.length >= 8) throw StateError('Đã đủ 8 điểm dừng phía trước.');
+    if (pending.any((p) => metersBetween(stop, p) <= 35) ||
+        metersBetween(stop, _coordinate(current['destination'] as Map)) <= 35) {
+      throw StateError('Địa điểm này đã có trong lộ trình.');
+    }
+    final last = latestPosition;
+    final fix =
+        last != null &&
+            last.accuracy <= 40 &&
+            DateTime.now().difference(last.timestamp).inSeconds < 30
+        ? last
+        : await currentPositionWithPermission();
+    if (fix.accuracy > 40) {
+      throw StateError('GPS chưa đủ chính xác. Hãy thử lại.');
+    }
+    bool valid() =>
+        isCurrent() &&
+        isTracking &&
+        activeTripId == id &&
+        guidance == previous &&
+        previous.visited == visited &&
+        !resting;
+    if (!valid()) throw StateError('Chuyến đi đã thay đổi. Hãy thử lại.');
+    final origin = LatLng(fix.latitude, fix.longitude);
+    final route = await _directions(current, origin, [stop, ...pending]);
+    final points = decodePolyline(route['polyline'] as String?);
+    if (points.length < 2) {
+      throw StateError('Không tìm được đường. Lộ trình cũ vẫn được giữ.');
+    }
+    final next =
+        RideGuidance(stops: [...previous.stops.take(visited), stop, ...pending])
+          ..visited = visited
+          ..setRoute(points, minutes: asDouble(route['etaMinutes']))
+          ..setSteps(
+            (route['steps'] as List? ?? []).cast<Map<String, dynamic>>(),
+          )
+          ..warning = (route['warnings'] as List?)?.firstOrNull?['message']
+              ?.toString()
+          ..update(latestPosition ?? fix, currentSpeedKmh);
+    final prefs = await SharedPreferences.getInstance();
+    if (!valid()) throw StateError('Chuyến đi đã thay đổi. Hãy thử lại.');
+    final cache = _routeCache(route, next);
+    guidance = next;
+    notifyListeners();
+    try {
+      await Future.wait([
+        prefs.setString('trip_steps_$id', cache),
+        prefs.setInt('visited_$id', next.visited),
+      ]);
+    } on Object {
+      log('Cannot persist local navigation stop');
+    }
+  }
+
+  Future<void> _reroute(RideGuidance ride, LatLng origin, DateTime now) async {
+    final id = activeTripId;
+    final current = trip;
+    if (current == null || id == null || simulatedOffline || resting) return;
+    try {
+      late Map<String, dynamic> route;
+      final changed = await ride.reroute(
+        now,
+        () async =>
+            route = await _directions(current, origin, ride.pendingStops),
+      );
+      if (ride != guidance) return;
+      notifyListeners();
+      if (!changed) return;
+      final prefs = await SharedPreferences.getInstance();
+      if (ride == guidance) {
+        await prefs.setString('trip_steps_$id', _routeCache(route, ride));
+      }
+    } on Object catch (exception) {
+      if (ride != guidance) return;
+      log('reroute unavailable: $exception');
+      notifyListeners();
+    }
   }
 
   void _startSafetyMonitoring() {
@@ -407,7 +652,7 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
 
   void _onAcceleration(AccelerometerEvent event) {
     crashDetector.enabled =
-        isTracking && !resting && !_hasEmergencyAlert && !_crashPromptOpen;
+        isTracking && !resting && !alerts.active && !_crashPromptOpen;
     final crash = crashDetector.addAcceleration(
       event.x,
       event.y,
@@ -418,7 +663,7 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _emitCrash(CrashEvent crash) {
-    if (_crashPromptOpen || _hasEmergencyAlert) return;
+    if (_crashPromptOpen || alerts.active) return;
     _crashPromptOpen = true;
     unawaited(SafetyAlarm.start());
     unawaited(
@@ -436,14 +681,30 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     final speed = simulatedSpeedKmh ?? math.max(0, position.speed * 3.6);
     final point = LatLng(position.latitude, position.longitude);
     _accumulate(point, speed.toDouble(), now);
-    if (position.heading >= 0 && speed > 3) headingDegrees = position.heading;
-    _updateNavigation(point);
-    _checkRouteDeviation(point, position.timestamp);
+    final visited = guidance.visited;
+    final prompt = guidance.update(position, speed.toDouble());
+    if (prompt != null) _speak(prompt);
+    if (guidance.visited != visited) {
+      final id = activeTripId;
+      final count = guidance.visited;
+      unawaited(
+        SharedPreferences.getInstance().then((prefs) {
+          if (id == activeTripId) prefs.setInt('visited_$id', count);
+        }),
+      );
+    }
+    if (guidance.shouldReroute(now) && guidance._time == position.timestamp) {
+      unawaited(_reroute(guidance, point, now));
+    }
+    if (position.accuracy <= 40 && guidance._time == position.timestamp) {
+      _checkRouteDeviation(point, position.timestamp);
+    }
     notifyListeners();
   }
 
   void _checkRouteDeviation(LatLng point, DateTime sampleAt) {
-    if (!isTracking || routePoints.isEmpty) return;
+    final routePoints = guidance.points;
+    if (!isTracking || routePoints.length < 2) return;
     final distance = distanceFromRouteMeters(point, routePoints);
     final changed = _routeDeviationMonitor.update(distance, sampleAt);
     if (changed == null) return;
@@ -467,7 +728,7 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
           'Cảnh báo lệch tuyến đã được đóng.',
         ),
       );
-      if (alerts.type == 'offroute') {
+      if (routeAlerts.type == 'offroute') {
         unawaited(_resolveOffRouteAlert());
       }
     }
@@ -477,7 +738,7 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _resolveOffRouteAlert() async {
     try {
-      await alerts.resolve();
+      await routeAlerts.resolve();
     } on Object catch (exception) {
       log('off-route alert resolution failed: $exception');
     }
@@ -488,12 +749,12 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     if (!_routeDeviationMonitor.isOffRoute ||
         !_offRouteAlertPending ||
         id == null ||
-        alerts.active) {
+        routeAlerts.active) {
       return;
     }
     try {
-      await alerts.raise(id, 'offroute');
-      if (alerts.active && alerts.type == 'offroute') {
+      await routeAlerts.raise(id, 'offroute');
+      if (routeAlerts.active && routeAlerts.type == 'offroute') {
         _offRouteAlertPending = false;
       }
     } on Object catch (exception) {
@@ -514,28 +775,17 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
       final key = 'low_battery_alerted_$id';
       if (prefs.getBool(key) == true) return;
 
-      if (alerts.active && alerts.type == 'lowBattery' && alerts.tripId == id) {
-        await prefs.setBool(key, true);
-        return;
-      }
-      if (alerts.type == 'offroute') {
-        _offRouteAlertPending = false;
-        if (!alerts.resolutionPending) await alerts.resolve();
-      }
-      if (alerts.active) return;
-
+      if (activeTripId != id || batteryAlerts.active) return;
       unawaited(
         NotificationService.show(
           1006,
           'Pin yếu · $battery%',
-          'Bật tiết kiệm pin. RoadMate đã gửi vị trí cuối cho người thân.',
+          'Hãy sạc pin để tiếp tục chia sẻ vị trí.',
         ),
       );
-      log('low battery $battery% → alert sent to contacts');
       _events.add(const SafetyEvent(SafetyEventType.lowBattery));
-      await alerts.raise(id, 'lowBattery');
-      if (!alerts.active || alerts.type != 'lowBattery') return;
-      await prefs.setBool(key, true);
+      await batteryAlerts.raise(id, 'lowBattery');
+      if (batteryAlerts.tripId == id) await prefs.setBool(key, true);
     } on Object catch (exception) {
       log('low-battery check failed: $exception');
     } finally {
@@ -547,22 +797,25 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     final last = _lastPoint;
     final lastAt = _lastSampleAt;
     if (lastAt != null) {
-      final seconds = now.difference(lastAt).inSeconds.clamp(0, 30);
+      // Sub-second jitter must not discard a whole second on each fix.
+      _elapsedMillis += now.difference(lastAt).inMilliseconds.clamp(0, 30000);
+      final seconds = _elapsedMillis ~/ 1000;
+      _elapsedMillis %= 1000;
       if (speedKmh >= idleDetector.idleSpeedKmh) {
         movingSeconds += seconds;
       } else {
         restSeconds += seconds;
       }
     }
-    if (last != null) {
-      final delta = metersBetween(last, point);
-      // Ignore GPS jitter while standing still.
-      if (delta > 3 && speedKmh >= idleDetector.idleSpeedKmh) {
-        distanceMeters += delta;
-      }
+    final delta = last == null ? 0 : metersBetween(last, point);
+    // Accumulate short moving samples until they clear the jitter threshold.
+    if (delta > 3 && speedKmh >= idleDetector.idleSpeedKmh) {
+      distanceMeters += delta;
     }
-    if (last == null || metersBetween(last, point) > 3) traveled.add(point);
-    _lastPoint = point;
+    if (last == null || delta > 3) traveled.add(point);
+    if (last == null || delta > 3 || speedKmh < idleDetector.idleSpeedKmh) {
+      _lastPoint = point;
+    }
     _lastSampleAt = now;
     currentSpeedKmh = speedKmh;
     if (speedKmh > maxSpeedKmh) maxSpeedKmh = speedKmh;
@@ -593,7 +846,7 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
       _events.add(const SafetyEvent(SafetyEventType.restEnded));
       notifyListeners();
     }
-    if (!_hasEmergencyAlert && !_idlePromptOpen && idleDetector.check(now)) {
+    if (!alerts.active && !_idlePromptOpen && idleDetector.check(now)) {
       _idlePromptOpen = true;
       unawaited(SafetyAlarm.pulse());
       final stopped = idleDetector.stoppedFor(now);
@@ -611,74 +864,21 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
 
   // ---------- Navigation progress
 
-  Map<String, dynamic>? get nextStep {
-    final index = stepIndex + 1 < steps.length ? stepIndex + 1 : stepIndex;
-    return index < steps.length ? steps[index] : null;
-  }
-
-  double? distanceToNextStep;
-
-  double? get remainingMeters {
-    if (_routeCumulative.isEmpty) return null;
-    return _routeCumulative.last - _routeCumulative[_routeIndex];
+  double? get remainingMinutes {
+    final remaining = guidance.remaining;
+    if (remaining == null || guidance.offRoute) return null;
+    final minutes = guidance.durationMinutes;
+    if (minutes != null && minutes > 0) {
+      return minutes * (1 - guidance.fraction);
+    }
+    return remaining / 1000 / math.max(averageSpeedKmh, 30) * 60;
   }
 
   DateTime? get eta {
-    final remaining = remainingMeters;
-    if (remaining == null) return null;
-    final planned = asDouble(trip?['distanceKm']);
-    final plannedMin = asDouble(trip?['etaMinutes']);
-    double minutes;
-    if (planned != null && planned > 0 && plannedMin != null) {
-      minutes = plannedMin * (remaining / 1000) / planned;
-    } else {
-      minutes = remaining / 1000 / math.max(averageSpeedKmh, 30) * 60;
-    }
-    return DateTime.now().add(Duration(minutes: minutes.round()));
-  }
-
-  void _updateNavigation(LatLng point) {
-    if (routePoints.isNotEmpty) {
-      // Search forward along the route from the last matched vertex.
-      var best = _routeIndex;
-      var bestDistance = double.infinity;
-      final end = math.min(routePoints.length, _routeIndex + 60);
-      for (var i = _routeIndex; i < end; i++) {
-        final d = metersBetween(point, routePoints[i]);
-        if (d < bestDistance) {
-          bestDistance = d;
-          best = i;
-        }
-      }
-      _routeIndex = best;
-    }
-    if (steps.isEmpty) return;
-    final step = nextStep;
-    final lat = asDouble(step?['lat']);
-    final lng = asDouble(step?['lng']);
-    if (lat == null || lng == null) {
-      distanceToNextStep = null;
-      return;
-    }
-    final distance = metersBetween(point, LatLng(lat, lng));
-    distanceToNextStep = distance;
-    if (distance < 25 && stepIndex + 1 < steps.length) {
-      stepIndex++;
-      _spokenNear = false;
-      _speakCurrent();
-    } else if (!_spokenNear && distance < 200) {
-      _spokenNear = true;
-      _speak('Sau ${formatDistance(distance)}, ${step!['instruction']}');
-    } else if (_spokenStep < 0) {
-      _speakCurrent();
-    }
-  }
-
-  void _speakCurrent() {
-    final step = nextStep;
-    if (step == null) return;
-    _spokenStep = stepIndex;
-    _speak(step['instruction'].toString());
+    final minutes = remainingMinutes;
+    return minutes == null
+        ? null
+        : DateTime.now().add(Duration(minutes: minutes.round()));
   }
 
   void _speak(String text) {
@@ -709,8 +909,9 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     restSeconds = 0;
     maxSpeedKmh = 0;
     traveled.clear();
-    stepIndex = 0;
-    _spokenStep = -1;
+    guidance = RideGuidance();
+    _elapsedMillis = 0;
+    currentSpeedKmh = 0;
     _lastPoint = null;
     _lastSampleAt = null;
     startedAt = null;
@@ -723,31 +924,53 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     maxSpeedKmh = asDouble(json['max']) ?? 0;
   }
 
+  Future<void> finishRide(String id) async {
+    final tracker = _tracker;
+    if (tracker == null || activeTripId != id) {
+      throw StateError('Chuyến đi đã thay đổi.');
+    }
+    await tracker.finish();
+    await stopTracking();
+    await clearFinishedTripAlert(id);
+    markDataChanged();
+  }
+
   Future<void> stopTracking() async {
     final id = activeTripId;
     await _tracker?.stop();
     _tracker = null;
     _stopSafetyMonitoring();
-    await _tts.stop();
+    try {
+      await _tts.stop();
+    } on Object {
+      /* Speech may be unavailable. */
+    }
     activeTripId = null;
+    _clearGroup();
     trip = null;
-    routePoints = const [];
+    guidance = RideGuidance();
     _routeDeviationMonitor.reset();
     _offRouteAlertPending = false;
-    steps = const [];
     idleDetector.restUntil = null;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('active_trip_id');
     if (id != null) {
       await prefs.remove('trip_stats_$id');
       await prefs.remove('trip_steps_$id');
+      await prefs.remove('visited_$id');
       await prefs.remove('active_trip_$id');
     }
     notifyListeners();
   }
 
-  Future<void> clearFinishedTripAlert(String finishedTripId) =>
-      alerts.clearAfterTripFinished(finishedTripId);
+  Future<void> clearFinishedTripAlert(String finishedTripId) async {
+    await Future.wait([
+      for (final controller in [alerts, routeAlerts, batteryAlerts])
+        controller.clearAfterTripFinished(finishedTripId),
+    ]);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('low_battery_alerted_$finishedTripId');
+  }
 
   // ---------- Rider actions
 
@@ -766,7 +989,8 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
         ),
       );
     } on Object {
-      return latest ?? await Geolocator.getLastKnownPosition();
+      return latest ??
+          (kIsWeb ? null : await Geolocator.getLastKnownPosition());
     }
   }
 
@@ -776,11 +1000,12 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     if (id == null) throw Exception('Hãy bắt đầu một chuyến đi trước.');
     _crashPromptOpen = false;
     _idlePromptOpen = false;
-    if (alerts.type == 'offroute') {
-      _offRouteAlertPending = false;
-      await alerts.resolve();
-    }
-    await alerts.raise(id, type);
+    final controller = switch (type) {
+      'lowBattery' => batteryAlerts,
+      'offroute' => routeAlerts,
+      _ => alerts,
+    };
+    await controller.raise(id, type);
   }
 
   /// "Tôi ổn" on the crash countdown: false alarm, nothing is sent.
@@ -898,15 +1123,20 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    activeTripId = null;
+    _clearGroup();
+    guidance = RideGuidance();
     WidgetsBinding.instance.removeObserver(this);
     _stopSafetyMonitoring();
     final tracker = _tracker;
     _tracker = null;
     unawaited(tracker?.stop());
     unawaited(_events.close());
-    alerts
-      ..removeListener(notifyListeners)
-      ..dispose();
+    for (final controller in [alerts, routeAlerts, batteryAlerts]) {
+      controller
+        ..removeListener(notifyListeners)
+        ..dispose();
+    }
     super.dispose();
   }
 }

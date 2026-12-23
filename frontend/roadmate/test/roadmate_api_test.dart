@@ -109,6 +109,19 @@ void main() {
     api.dispose();
   });
 
+  test('gets weather for every point on a trip', () async {
+    final client = _ScriptedClient();
+    final api = RoadMateApi(client, baseUrl: 'http://localhost:5000/api/v1');
+
+    await api.getTripWeather('trip-123');
+
+    expect(
+      client.requests.single.url.toString(),
+      'http://localhost:5000/api/v1/trips/trip-123/weather',
+    );
+    api.dispose();
+  });
+
   test('uploads photos through the signed URL then saves mediaPath', () async {
     final client = _ScriptedClient();
     final api = RoadMateApi(client, baseUrl: 'http://localhost:5000/api/v1');

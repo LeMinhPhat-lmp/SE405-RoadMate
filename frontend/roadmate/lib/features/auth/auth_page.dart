@@ -1,8 +1,9 @@
 part of '../../main.dart';
 
 class AuthPage extends StatefulWidget {
-  const AuthPage({required this.api, super.key});
+  const AuthPage({required this.api, required this.onRegistration, super.key});
   final RoadMateApi api;
+  final void Function(String email, String? name) onRegistration;
 
   @override
   State<AuthPage> createState() => _AuthPageState();
@@ -13,6 +14,7 @@ class _AuthPageState extends State<AuthPage> {
   final password = TextEditingController();
   final name = TextEditingController();
   bool registering = false;
+  bool revealPassword = false;
   bool loading = false;
   bool acceptedTerms = false;
   String? error;
@@ -26,6 +28,7 @@ class _AuthPageState extends State<AuthPage> {
   }
 
   Future<void> submit() async {
+    if (loading) return;
     final emailValue = email.text.trim();
     final passwordValue = password.text;
     final minLength = registering ? 8 : 6;
@@ -49,24 +52,29 @@ class _AuthPageState extends State<AuthPage> {
       error = null;
     });
     try {
-      final credential = registering
-          ? await FirebaseAuth.instance.createUserWithEmailAndPassword(
-              email: emailValue,
-              password: passwordValue,
-            )
-          : await FirebaseAuth.instance.signInWithEmailAndPassword(
-              email: emailValue,
-              password: passwordValue,
-            );
+      final auth = FirebaseAuth.instance;
       if (registering) {
-        await credential.user?.updateDisplayName(name.text.trim());
+        // authStateChanges may fire before createUser returns. Capture the
+        // text before the form and its controllers can be disposed.
+        final enteredName = name.text.trim();
+        final notify = widget.onRegistration;
+        notify(emailValue, enteredName);
+        try {
+          final result = await auth.createUserWithEmailAndPassword(
+            email: emailValue,
+            password: passwordValue,
+          );
+          await result.user?.updateDisplayName(enteredName);
+        } on Object {
+          notify(emailValue, null);
+          rethrow;
+        }
+      } else {
+        await auth.signInWithEmailAndPassword(
+          email: emailValue,
+          password: passwordValue,
+        );
       }
-      final user = FirebaseAuth.instance.currentUser;
-      await widget.api.syncUser(
-        user?.displayName?.trim().isNotEmpty == true
-            ? user!.displayName!
-            : emailValue,
-      );
     } on FirebaseAuthException catch (exception) {
       if (mounted) setState(() => error = exception.message ?? exception.code);
     } on Object catch (exception) {
@@ -77,6 +85,7 @@ class _AuthPageState extends State<AuthPage> {
   }
 
   Future<void> resetPassword() async {
+    if (loading) return;
     final emailValue = email.text.trim();
     if (emailValue.isEmpty) {
       setState(() => error = 'Nhập email để nhận link đặt lại mật khẩu.');
@@ -113,7 +122,7 @@ class _AuthPageState extends State<AuthPage> {
                     width: 56,
                     height: 56,
                     decoration: BoxDecoration(
-                      color: RoadMateColors.primary,
+                      color: RoadMateColors.rideHeader,
                       borderRadius: BorderRadius.circular(18),
                     ),
                     child: const Icon(Icons.navigation, color: Colors.white),
@@ -138,6 +147,7 @@ class _AuthPageState extends State<AuthPage> {
                 if (registering)
                   TextField(
                     controller: name,
+                    maxLength: 200,
                     textInputAction: TextInputAction.next,
                     textCapitalization: TextCapitalization.words,
                     decoration: const InputDecoration(labelText: 'Họ và tên'),
@@ -152,10 +162,22 @@ class _AuthPageState extends State<AuthPage> {
                 const SizedBox(height: 12),
                 TextField(
                   controller: password,
-                  obscureText: true,
+                  obscureText: !revealPassword,
+                  enableSuggestions: false,
+                  autocorrect: false,
                   onSubmitted: (_) => submit(),
                   decoration: InputDecoration(
                     labelText: 'Mật khẩu',
+                    suffixIcon: IconButton(
+                      tooltip: revealPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu',
+                      icon: Icon(
+                        revealPassword
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                      ),
+                      onPressed: () =>
+                          setState(() => revealPassword = !revealPassword),
+                    ),
                     helperText: registering ? 'Ít nhất 8 ký tự' : null,
                   ),
                 ),
@@ -200,6 +222,7 @@ class _AuthPageState extends State<AuthPage> {
                       ? null
                       : () => setState(() {
                           registering = !registering;
+                          revealPassword = false;
                           error = null;
                         }),
                   child: Text(
@@ -208,6 +231,16 @@ class _AuthPageState extends State<AuthPage> {
                         : 'Chưa có tài khoản? Đăng ký',
                   ),
                 ),
+                if (!registering)
+                  OutlinedButton.icon(
+                    onPressed: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => SharedTripPage(api: widget.api),
+                      ),
+                    ),
+                    icon: const Icon(Icons.share_location),
+                    label: const Text('Theo dõi bằng liên kết'),
+                  ),
               ],
             ),
           ),

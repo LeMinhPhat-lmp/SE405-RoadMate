@@ -18,7 +18,8 @@ public static class MapCacheExtensions
     string cacheKey,
     TimeSpan timeToLive,
     Func<Task<Result<T>>> valueFactory,
-    CancellationToken cancellationToken = default)
+    CancellationToken cancellationToken = default,
+    Func<T, bool>? shouldCache = null)
   {
     if (timeToLive <= TimeSpan.Zero) return await valueFactory();
 
@@ -36,7 +37,7 @@ public static class MapCacheExtensions
         if (existing.Found && existing.Value is not null) return existing.Value;
 
         var factoryResult = await valueFactory();
-        if (factoryResult.IsSuccess)
+        if (factoryResult.IsSuccess && (shouldCache?.Invoke(factoryResult.Value) ?? true))
         {
           await cache.SetAsync(cacheKey, factoryResult.Value, timeToLive, CancellationToken.None);
         }
