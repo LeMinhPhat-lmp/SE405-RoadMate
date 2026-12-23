@@ -10,11 +10,15 @@ class RoadMateApiException implements Exception {
     required this.statusCode,
     required this.message,
     required this.uri,
+    this.code,
+    this.traceId,
   });
 
   final int? statusCode;
   final String message;
   final Uri uri;
+  final String? code;
+  final String? traceId;
 
   /// True when the request never reached the server (timeout, offline).
   bool get isNetworkError => statusCode == null;
@@ -68,6 +72,7 @@ class RoadMateApi {
     String path, {
     Object? body,
     bool anonymous = false,
+    Duration timeout = const Duration(seconds: 10),
   }) async {
     final uri = _uri(path);
     final request = http.Request(method, uri);
@@ -78,7 +83,7 @@ class RoadMateApi {
       response = await _client
           .send(request)
           .timeout(
-            const Duration(seconds: 10),
+            timeout,
             onTimeout: () => throw RoadMateApiException(
               statusCode: null,
               message: 'Request timed out',
@@ -96,11 +101,7 @@ class RoadMateApi {
     }
     final text = await response.stream.bytesToString();
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw RoadMateApiException(
-        statusCode: response.statusCode,
-        message: _problemMessage(text),
-        uri: uri,
-      );
+      throw _problemException(uri, response.statusCode, text);
     }
     if (text.isEmpty) return null;
     try {
@@ -114,18 +115,32 @@ class RoadMateApi {
     }
   }
 
-  static String _problemMessage(String text) {
-    if (text.isEmpty) return 'Request failed';
+  static RoadMateApiException _problemException(
+    Uri uri,
+    int status,
+    String text,
+  ) {
+    String? code;
+    String? traceId;
+    var message = text.isEmpty ? 'Request failed' : text;
     try {
       final body = jsonDecode(text);
       if (body is Map) {
         final detail = body['detail'] ?? body['title'];
-        if (detail != null) return detail.toString();
+        if (detail != null) message = detail.toString();
+        if (body['code'] case final String value) code = value;
+        if (body['traceId'] case final String id) traceId = id;
       }
     } on FormatException {
       // Plain-text error body.
     }
-    return text;
+    return RoadMateApiException(
+      uri: uri,
+      statusCode: status,
+      message: message,
+      code: code,
+      traceId: traceId,
+    );
   }
 
   Map<String, dynamic> _map(Object? value) =>
@@ -136,6 +151,63 @@ class RoadMateApi {
       .toList();
 
   void dispose() => _client.close();
+
+  // ---------- RoadMate AI
+
+  Future<ChatReply> askAssistant(
+    String content, {
+    String? sessionId,
+    String? tripId,
+  }) async {
+    final reply = _map(
+      await _request(
+        'POST',
+        '/chatbot/ask',
+        // The LLM provider has a 30-second default timeout on the server.
+        timeout: const Duration(seconds: 45),
+        body: {
+          'content': content.trim(),
+          'sessionId': ?sessionId,
+          if (sessionId == null) 'tripId': ?tripId,
+        },
+      ),
+    );
+    return (
+      session: ChatSession.fromJson(_map(reply['session'])),
+      user: ChatMessage.fromJson(_map(reply['userMessage'])),
+      assistant: ChatMessage.fromJson(_map(reply['assistantMessage'])),
+    );
+  }
+
+  Future<ChatPage<ChatSession>> chatSessions({String? cursor}) =>
+      _chatPage('/chatbot/sessions', cursor, ChatSession.fromJson);
+
+  Future<ChatPage<ChatMessage>> chatMessages(
+    String sessionId, {
+    String? cursor,
+  }) => _chatPage(
+    '/chatbot/sessions/$sessionId/messages',
+    cursor,
+    ChatMessage.fromJson,
+  );
+
+  Future<ChatPage<T>> _chatPage<T>(
+    String path,
+    String? cursor,
+    T Function(Map<String, dynamic>) decode,
+  ) async {
+    final query = Uri(queryParameters: {'limit': '50', 'cursor': ?cursor})
+        .query;
+    final page = _map(await _request('GET', '$path?$query'));
+    return (
+      items: _list(page['items']).map(decode).toList(),
+      nextCursor: page['nextCursor'] as String?,
+    );
+  }
+
+  Future<void> deleteChatSession(String id) async {
+    await _request('DELETE', '/chatbot/sessions/$id');
+  }
 
   // ---------- Account
 

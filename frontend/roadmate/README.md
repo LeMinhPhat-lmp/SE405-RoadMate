@@ -29,10 +29,17 @@ flutter run
 | Where | Check |
 |---|---|
 | Trang chủ | Open **Tiện ích**. Grant location access, change categories and open a marker. Tap **Theo dõi** to paste a shared link. |
+| RoadMate AI | Open **RoadMate AI** from Home or **Thêm → RoadMate AI** during a ride. Send a suggested question, then use **Lịch sử trò chuyện** to reopen or delete the conversation. |
 | Chuyến đi | Tap the weather icon on a draft before starting. Compare hourly times and warnings at each stop. |
 | Navigation | Tap **Thêm** or swipe up on the ETA. Open weather, nearby places or a group. Return to check the map orientation, voice guidance, recenter and night mode. |
 | Nhóm | Create a route, join from a second account, then follow the group ride steps below. |
 | Tôi | Manage emergency contacts. Use a staging API with delivery sinks for crash, SOS and low-battery tests. |
+
+## RoadMate AI
+
+New chats use the active trip when you open the assistant. The server can include route details in the model prompt. Reopening a conversation keeps its original trip association. The first successful reply creates the conversation, and drafts stay in memory while the assistant is open.
+
+Configure the model provider on the backend. The app uses the authenticated RoadMate API and needs no model key. Run `flutter test --no-pub test/assistant_test.dart` for chat tests with simulated HTTP responses.
 
 ## Profile and personal phone
 

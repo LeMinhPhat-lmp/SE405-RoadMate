@@ -428,6 +428,24 @@ class _NavigationPageState extends State<NavigationPage> {
                       ),
                       ListTile(
                         leading: Icon(
+                          Icons.auto_awesome_rounded,
+                          color: colors.primary,
+                        ),
+                        title: const Text('RoadMate AI'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.pop<VoidCallback>(
+                          sheet,
+                          () => _openTool(
+                            AssistantPage(
+                              api: widget.api,
+                              tripId: tripId,
+                              tripTitle: runtime.trip?['title'] as String?,
+                            ),
+                          ),
+                        ),
+                      ),
+                      ListTile(
+                        leading: Icon(
                           Icons.share_outlined,
                           color: colors.primary,
                         ),
