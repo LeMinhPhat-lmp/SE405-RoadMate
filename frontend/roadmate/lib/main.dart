@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui show Path;
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -61,6 +62,7 @@ part 'features/safety/sos_page.dart';
 part 'features/safety/idle_check_page.dart';
 part 'features/safety/rest_mode_page.dart';
 part 'features/safety/debug_simulator_page.dart';
+part 'features/safety/sensor_monitor_page.dart';
 part 'features/journal/journal_page.dart';
 part 'features/journal/journal_detail_page.dart';
 part 'features/journal/trip_summary_page.dart';

@@ -227,6 +227,23 @@ class _ProfilePageState extends State<ProfilePage>
                           )
                         : null,
                   ),
+                  if (!kIsWeb && (Platform.isAndroid || Platform.isIOS))
+                    ListTile(
+                      leading: const Icon(Icons.monitor_heart_outlined),
+                      title: const Text('Cảm biến trực tiếp'),
+                      subtitle: const Text(
+                        'Thử phát hiện va chạm, không gửi SOS',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => SensorMonitorPage(
+                            runtime: widget.runtime,
+                            sensitivity: me['crashSensitivity'] as String?,
+                          ),
+                        ),
+                      ),
+                    ),
                   if (widget.runtime != null)
                     ListTile(
                       leading: const Icon(Icons.bug_report_outlined),

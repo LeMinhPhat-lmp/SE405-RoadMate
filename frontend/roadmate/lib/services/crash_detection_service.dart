@@ -62,6 +62,11 @@ class CrashDetector {
 
   bool get isEvaluating => _windowStart != null;
 
+  /// Available after the first two settling-window samples.
+  bool? get isStill => _windowMagnitudes.length < 2
+      ? null
+      : _variance(_windowMagnitudes) < maxStillVarianceG2;
+
   static double magnitudeG(double x, double y, double z) =>
       math.sqrt(x * x + y * y + z * z) / 9.81;
 

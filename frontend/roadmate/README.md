@@ -16,6 +16,16 @@ ROAD_MATE_TRACKING_ORIGIN=
 - Stop and run the app again after editing. Already installed builds require a rebuild. Explicit `--dart-define` values take precedence over the file.
 - The local file is Git-ignored. Flutter packages the contents of `config/` on Android and iOS, so keep only public settings there. Never include credentials or tokens. The web viewer uses its own build settings.
 
+## Test the accelerometer on a phone
+
+With no trip active, open **Tôi → An toàn → Cảm biến trực tiếp**. For a standalone run without sign-in, use `flutter run -t tool/sensor_monitor.dart` from this directory. Run `flutter run` again to return to the full app.
+
+1. Rest the phone on a table. The sample count should rise and the magnitude should stay near 1 g. Tilt the phone to see X, Y and Z change.
+2. Select **40 → 0 km/h** and tap **Bắt đầu thử**. Gently lift the phone until the trace crosses the yellow line, then hold still for five seconds. Never drop or strike the phone.
+3. Repeat with **40 → 40 km/h**. The speed check should fail even if the phone stays still.
+
+The monitor uses live acceleration and a separate detector with a 1.3 g test threshold. Only speed is simulated. Optional GPS is for display only. The monitor cannot send SOS alerts. The older **Debug Simulator** can trigger real alerts. These checks verify the sensor connection and detector logic. Real-world accuracy requires separate validation.
+
 ## Testing the integrated ride features
 
 The Android app needs the Firebase client file described below. Use a test account and consented test contacts. A live backend can persist telemetry and send real SMS or push alerts, including automatic low-battery alerts.
