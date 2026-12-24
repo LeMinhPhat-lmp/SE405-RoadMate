@@ -20,11 +20,21 @@ ROAD_MATE_TRACKING_ORIGIN=
 
 With no trip active, open **Tôi → An toàn → Cảm biến trực tiếp**. For a standalone run without sign-in, use `flutter run -t tool/sensor_monitor.dart` from this directory. Run `flutter run` again to return to the full app.
 
+### Walking with real GPS
+
+Select **Đi bộ · GPS**, choose the speed and acceleration thresholds, and tap **Bắt đầu đi bộ**. Grant precise location access and keep the monitor open. Walk outdoors at a comfortable pace. Lower the speed threshold if needed. After exceeding the selected speed, stop, lift the phone gently and hold it still for five seconds. Do not strike or drop the phone.
+
+The defaults require a GPS reading **above 5 km/h** in the previous ten seconds, acceleration of **at least 1.3 g**, a new GPS reading **below 3 km/h** after the movement, and stability during the five-second check. GPS speed readings older than three seconds cannot confirm a stop. The result stays on screen, and **Đủ 4 điều kiện · Không gửi SOS** means all four checks passed. GPS stops when the trial ends. Leaving the foreground cancels a running trial.
+
+### Stationary comparison
+
+Select **Tại chỗ** for simulated speed and live acceleration.
+
 1. Rest the phone on a table. The sample count should rise and the magnitude should stay near 1 g. Tilt the phone to see X, Y and Z change.
 2. Select **40 → 0 km/h** and tap **Bắt đầu thử**. Gently lift the phone until the trace crosses the yellow line, then hold still for five seconds. Never drop or strike the phone.
 3. Repeat with **40 → 40 km/h**. The speed check should fail even if the phone stays still.
 
-The monitor uses live acceleration and a separate detector with a 1.3 g test threshold. Only speed is simulated. Optional GPS is for display only. The monitor cannot send SOS alerts. The older **Debug Simulator** can trigger real alerts. These checks verify the sensor connection and detector logic. Real-world accuracy requires separate validation.
+Optional GPS in stationary mode is for display only. Both modes use a separate detector, leave trip settings unchanged and cannot send SOS alerts. The older **Debug Simulator** can trigger real alerts. These checks verify the sensor connection and detector logic. Real-world accuracy requires separate validation.
 
 ## Testing the integrated ride features
 

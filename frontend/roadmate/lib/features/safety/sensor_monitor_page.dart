@@ -7,15 +7,21 @@ class SensorMonitorPage extends StatelessWidget {
     this.runtime,
     this.sensitivity,
     this.samples,
+    this.positions,
   });
 
   final TripRuntime? runtime;
   final String? sensitivity;
   final Stream<AccelerometerEvent>? samples;
+  final Stream<Position>? positions;
 
   @override
   Widget build(BuildContext context) {
-    final monitor = _SensorMonitor(samples, crashThresholdG(sensitivity));
+    final monitor = _SensorMonitor(
+      samples,
+      positions,
+      crashThresholdG(sensitivity),
+    );
     final ride = runtime;
     return Scaffold(
       appBar: AppBar(title: const Text('Cảm biến trực tiếp')),
@@ -42,29 +48,93 @@ class SensorMonitorPage extends StatelessWidget {
   }
 }
 
-/// Only the speed is synthetic. An actual accelerometer sample must open the
-/// detector's evaluation window. The result stays local to this page.
+/// Both modes use a private detector. Only stationary trials inject speed.
+/// Results have no connection to the trip runtime or emergency services.
 class _SensorTrial {
-  _SensorTrial(this.stop);
-  static const threshold = 1.3;
-  static const speedBefore = 40.0;
-  final bool stop;
-  final detector = CrashDetector(thresholdG: threshold);
+  _SensorTrial.stationary(bool stop)
+    : startedAt = null,
+      simulatedAfter = stop ? 0 : 40,
+      detector = CrashDetector(thresholdG: stationaryThreshold);
+
+  _SensorTrial.walk(double speed, double threshold, this.startedAt)
+    : simulatedAfter = null,
+      detector = CrashDetector(thresholdG: threshold, minSpeedBeforeKmh: speed);
+
+  static const stationaryThreshold = 1.3;
+  static const maxFixAge = Duration(seconds: 3);
+  final double? simulatedAfter;
+  final CrashDetector detector;
+  bool get walking => simulatedAfter == null;
+  final DateTime? startedAt;
   DateTime? impact;
   bool? accepted;
   double peak = 0;
   double progress = 0;
+  double? before;
+  double? after;
+  double? currentSpeed;
+  DateTime? _lastFix;
+  (DateTime, double?)? _pending;
+  String? error;
+
+  void addPosition(Position fix) {
+    if (!walking || accepted != null) return;
+    final time = fix.timestamp;
+    if (time.isBefore(startedAt!) ||
+        (_lastFix != null && !time.isAfter(_lastFix!)) ||
+        (_pending != null && !time.isAfter(_pending!.$1))) {
+      return;
+    }
+    // A platform may use 0 as a placeholder when speed is unavailable.
+    final valid =
+        fix.hasSpeed && fix.speed.isFinite && fix.speed >= 0 && !fix.isMocked;
+    _pending = (time, valid ? fix.speed * 3.6 : null);
+  }
+
+  void _readSpeed(DateTime at) {
+    final pending = _pending;
+    if (pending != null && !pending.$1.isAfter(at)) {
+      _pending = null;
+      _lastFix = pending.$1;
+      currentSpeed = pending.$2;
+      if (currentSpeed != null && at.difference(_lastFix!) <= maxFixAge) {
+        detector.addSpeed(currentSpeed!, _lastFix!);
+      }
+    }
+    final last = _lastFix;
+    if (last == null || at.difference(last) > maxFixAge) currentSpeed = null;
+    if (impact == null) {
+      before = currentSpeed == null ? null : detector._maxRecentSpeed(at);
+    } else {
+      after = last != null && last.isAfter(impact!) ? currentSpeed : null;
+    }
+  }
 
   void add(AccelerometerEvent sample, double g) {
     if (accepted != null) return;
     final at = sample.timestamp;
-    peak = math.max(peak, g);
-    if (impact == null) detector.addSpeed(speedBefore, at);
+    if (walking) {
+      _readSpeed(at);
+      // Never open a trial from a stale reading, or accept an old zero as
+      // evidence that the walker stopped after the acceleration peak.
+      detector.enabled = impact == null ? currentSpeed != null : after != null;
+    } else if (impact == null) {
+      before = 40;
+      detector.addSpeed(40, at);
+    }
+    // Show the peak from the eligible interval, not from handling the phone
+    // before the speed condition was met. The detector makes the decision.
+    peak = impact == null && (before ?? 0) <= detector.minSpeedBeforeKmh
+        ? 0
+        : math.max(peak, g);
     final event = detector.addAcceleration(sample.x, sample.y, sample.z, at);
     if (impact == null) {
       if (!detector.isEvaluating) return;
       impact = at;
-      detector.addSpeed(stop ? 0 : speedBefore, at);
+      if (!walking) {
+        after = simulatedAfter;
+        detector.addSpeed(after!, at);
+      }
     }
     progress =
         (at.difference(impact!).inMilliseconds /
@@ -75,8 +145,9 @@ class _SensorTrial {
 }
 
 class _SensorMonitor extends StatefulWidget {
-  const _SensorMonitor(this.samples, this.rideThreshold);
+  const _SensorMonitor(this.samples, this.positions, this.rideThreshold);
   final Stream<AccelerometerEvent>? samples;
+  final Stream<Position>? positions;
   final double rideThreshold;
 
   @override
@@ -96,6 +167,12 @@ class _SensorMonitorState extends State<_SensorMonitor>
   bool stop = true;
   _SensorTrial? trial;
   Stream<double>? gps;
+  StreamSubscription<Position>? walkGps;
+  bool walking = false;
+  double minSpeed = 5;
+  double threshold = 1.3;
+  double get graphThreshold =>
+      walking ? threshold : _SensorTrial.stationaryThreshold;
 
   @override
   void initState() {
@@ -133,7 +210,9 @@ class _SensorMonitorState extends State<_SensorMonitor>
     final at = sample.timestamp;
     if (latest != null) {
       final gap = at.difference(latest!.timestamp);
-      if (gap.isNegative || gap > const Duration(seconds: 1)) _reset();
+      if (gap.isNegative || gap > const Duration(seconds: 1)) {
+        _reset(keepResult: true);
+      }
     }
     received = DateTime.now();
     latest = sample;
@@ -144,11 +223,16 @@ class _SensorMonitorState extends State<_SensorMonitor>
         at.difference(history.first.$1) > _Trace.span) {
       history.removeAt(0);
     }
-    trial?.add(sample, g);
+    final run = trial;
+    if (run != null && run.accepted == null) {
+      run.add(sample, g);
+      if (run.accepted != null) _stopWalkGps();
+    }
   }
 
-  void _reset() {
-    trial = null;
+  void _reset({bool keepResult = false}) {
+    _stopWalkGps();
+    if (!keepResult || trial?.accepted == null) trial = null;
     peak = 0;
     count = 0;
     history.clear();
@@ -161,7 +245,7 @@ class _SensorMonitorState extends State<_SensorMonitor>
     unawaited(subscription?.cancel());
     subscription = null;
     gps = null;
-    _reset();
+    _reset(keepResult: true);
   }
 
   void _fail() {
@@ -186,10 +270,10 @@ class _SensorMonitorState extends State<_SensorMonitor>
     super.dispose();
   }
 
-  // Optional readout only. No position is persisted or fed into a trial.
-  Stream<double> _gpsSpeeds() async* {
+  // Read only in the foreground. Do not filter out fixes when the user stops.
+  Stream<Position> _positions() async* {
     if (!await Geolocator.isLocationServiceEnabled()) {
-      throw StateError('GPS disabled');
+      throw StateError('Hãy bật GPS rồi thử lại.');
     }
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
@@ -197,11 +281,54 @@ class _SensorMonitorState extends State<_SensorMonitor>
     }
     if (permission != LocationPermission.whileInUse &&
         permission != LocationPermission.always) {
-      throw StateError('Location permission denied');
+      throw StateError(
+        'Hãy cấp quyền vị trí chính xác trong Cài đặt rồi thử lại.',
+      );
     }
-    yield* Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
-    ).map((fix) => fix.speed < 0 ? double.nan : fix.speed * 3.6);
+    if (!mounted) return;
+    final settings = Platform.isAndroid
+        ? AndroidSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 0,
+            intervalDuration: const Duration(seconds: 1),
+          )
+        : AppleSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 0,
+            activityType: ActivityType.fitness,
+            allowBackgroundLocationUpdates: false,
+          );
+    yield* Geolocator.getPositionStream(locationSettings: settings);
+  }
+
+  void _startWalk() {
+    final run = _SensorTrial.walk(minSpeed, threshold, latest!.timestamp);
+    trial = run;
+    void fail(Object error) {
+      if (!mounted || trial != run || run.accepted != null) return;
+      _stopWalkGps();
+      setState(() {
+        run.error = error is StateError
+            ? error.message
+            : 'Không nhận được GPS. Kiểm tra quyền vị trí rồi thử lại.';
+        run.accepted = false;
+      });
+    }
+
+    walkGps = (widget.positions ?? _positions()).listen(
+      run.addPosition,
+      onError: fail,
+      onDone: () => fail(StateError('GPS đã ngắt. Hãy thử lại.')),
+      cancelOnError: true,
+    );
+    if (Platform.isAndroid || Platform.isIOS) unawaited(WakelockPlus.enable());
+  }
+
+  void _stopWalkGps() {
+    if (walkGps == null) return;
+    unawaited(walkGps!.cancel());
+    walkGps = null;
+    if (Platform.isAndroid || Platform.isIOS) unawaited(WakelockPlus.disable());
   }
 
   @override
@@ -212,6 +339,31 @@ class _SensorMonitorState extends State<_SensorMonitor>
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        SegmentedButton<bool>(
+          segments: const [
+            ButtonSegment(
+              value: false,
+              icon: Icon(Icons.sensors),
+              label: Text('Tại chỗ'),
+            ),
+            ButtonSegment(
+              value: true,
+              icon: Icon(Icons.directions_walk),
+              label: Text('Đi bộ · GPS'),
+            ),
+          ],
+          showSelectedIcon: false,
+          selected: {walking},
+          onSelectionChanged: active
+              ? null
+              : (values) => setState(() {
+                  walking = values.single;
+                  trial = null;
+                  gps = null;
+                }),
+        ),
+        const SizedBox(height: 6),
+        if (walking) _walkCard(run, active),
         if (failed)
           Card(
             child: ListTile(
@@ -225,88 +377,99 @@ class _SensorMonitorState extends State<_SensorMonitor>
           )
         else
           _readings(sample),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Thử tại chỗ · Không gửi SOS',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Gia tốc thật, tốc độ giả lập. Ngưỡng thử ${_SensorTrial.threshold} g · '
-                  'Khi đi ${widget.rideThreshold.toStringAsFixed(1)} g.',
-                ),
-                const SizedBox(height: 10),
-                SegmentedButton<bool>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: true, label: Text('40 → 0 km/h')),
-                    ButtonSegment(value: false, label: Text('40 → 40 km/h')),
-                  ],
-                  selected: {stop},
-                  onSelectionChanged: active
-                      ? null
-                      : (values) => setState(() {
-                          stop = values.single;
-                          trial = null;
-                        }),
-                ),
-                const SizedBox(height: 12),
-                if (run == null)
-                  const Text(
-                    'Bấm bắt đầu, nhấc nhẹ điện thoại rồi giữ yên 5 giây. Không thả rơi hoặc va đập máy.',
-                  )
-                else
-                  _result(run),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: sample == null
-                      ? null
-                      : () => setState(() {
-                          trial = active ? null : _SensorTrial(stop);
-                        }),
-                  icon: Icon(active ? Icons.close : Icons.play_arrow_rounded),
-                  label: Text(
-                    active
-                        ? 'Hủy lần thử'
-                        : run == null
-                        ? 'Bắt đầu thử'
-                        : 'Thử lại',
+        if (!walking) ...[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Thử tại chỗ · Không gửi SOS',
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
-                ),
-              ],
+                  const SizedBox(height: 6),
+                  Text(
+                    'Gia tốc thật, tốc độ giả lập. Ngưỡng thử ${_SensorTrial.stationaryThreshold} g · '
+                    'Khi đi ${widget.rideThreshold.toStringAsFixed(1)} g.',
+                  ),
+                  const SizedBox(height: 10),
+                  SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: true, label: Text('40 → 0 km/h')),
+                      ButtonSegment(value: false, label: Text('40 → 40 km/h')),
+                    ],
+                    selected: {stop},
+                    onSelectionChanged: active
+                        ? null
+                        : (values) => setState(() {
+                            stop = values.single;
+                            trial = null;
+                          }),
+                  ),
+                  const SizedBox(height: 12),
+                  if (run == null)
+                    const Text(
+                      'Bấm bắt đầu, nhấc nhẹ điện thoại rồi giữ yên 5 giây. Không thả rơi hoặc va đập máy.',
+                    )
+                  else
+                    _result(run),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: sample == null
+                        ? null
+                        : () => setState(() {
+                            trial = active
+                                ? null
+                                : _SensorTrial.stationary(stop);
+                          }),
+                    icon: Icon(active ? Icons.close : Icons.play_arrow_rounded),
+                    label: Text(
+                      active
+                          ? 'Hủy lần thử'
+                          : run == null
+                          ? 'Bắt đầu thử'
+                          : 'Thử lại',
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-        Card(
-          child: StreamBuilder<double>(
-            stream: gps,
-            builder: (_, snapshot) {
-              final speed = snapshot.data;
-              return SwitchListTile(
-                title: Text(
-                  gps == null
-                      ? 'Xem tốc độ GPS thật'
-                      : snapshot.hasError
-                      ? 'Kiểm tra GPS và quyền vị trí'
-                      : speed == null
-                      ? 'Đang tìm tín hiệu GPS…'
-                      : speed.isFinite
-                      ? 'GPS · ${speed.toStringAsFixed(1)} km/h'
-                      : 'GPS chưa có tốc độ',
-                ),
-                subtitle: const Text('Chỉ để xem, không dùng cho lần thử.'),
-                value: gps != null,
-                onChanged: (enabled) =>
-                    setState(() => gps = enabled ? _gpsSpeeds() : null),
-              );
-            },
+          Card(
+            child: StreamBuilder<double>(
+              stream: gps,
+              builder: (_, snapshot) {
+                final speed = snapshot.data;
+                return SwitchListTile(
+                  title: Text(
+                    gps == null
+                        ? 'Xem tốc độ GPS thật'
+                        : snapshot.hasError
+                        ? 'Kiểm tra GPS và quyền vị trí'
+                        : speed == null
+                        ? 'Đang tìm tín hiệu GPS…'
+                        : speed.isFinite
+                        ? 'GPS · ${speed.toStringAsFixed(1)} km/h'
+                        : 'GPS chưa có tốc độ',
+                  ),
+                  subtitle: const Text('Chỉ để xem, không dùng cho lần thử.'),
+                  value: gps != null,
+                  onChanged: (enabled) => setState(
+                    () => gps = enabled
+                        ? _positions().map(
+                            (fix) => !fix.hasSpeed || fix.speed < 0
+                                ? double.nan
+                                : fix.speed * 3.6,
+                          )
+                        : null,
+                  ),
+                );
+              },
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -368,12 +531,12 @@ class _SensorMonitorState extends State<_SensorMonitor>
               const SizedBox(height: 8),
               SizedBox(
                 height: 88,
-                child: CustomPaint(painter: _Trace(history)),
+                child: CustomPaint(painter: _Trace(history, graphThreshold)),
               ),
               const SizedBox(height: 4),
-              const Text(
-                '8 giây gần nhất   ·   Đường vàng = ${_SensorTrial.threshold} g',
-                style: TextStyle(color: RoadMateColors.amber),
+              Text(
+                '8 giây gần nhất   ·   Đường vàng = $graphThreshold g',
+                style: const TextStyle(color: RoadMateColors.amber),
               ),
               const Divider(color: Colors.white24, height: 24),
               Wrap(
@@ -392,40 +555,148 @@ class _SensorMonitorState extends State<_SensorMonitor>
     );
   }
 
+  Widget _walkCard(_SensorTrial? run, bool active) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Đi bộ · Không gửi SOS', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 4),
+            const Text('GPS và gia tốc kế thật · Chỉ hiển thị trên máy'),
+            const SizedBox(height: 12),
+            if (run == null) ...[
+              Text('Tốc độ trước khi dừng > ${minSpeed.round()} km/h'),
+              Slider(
+                min: 3,
+                max: 15,
+                divisions: 12,
+                value: minSpeed,
+                label: '${minSpeed.round()} km/h',
+                onChanged: (v) => setState(() => minSpeed = v.roundToDouble()),
+              ),
+              Text('Ngưỡng gia tốc ≥ $threshold g'),
+              Slider(
+                min: 1.1,
+                max: 4,
+                divisions: 29,
+                value: threshold,
+                label: '$threshold g',
+                onChanged: (v) =>
+                    setState(() => threshold = (v * 10).round() / 10),
+              ),
+              const Text(
+                'Bật vị trí chính xác và giữ màn hình này mở. Đi bộ vượt ngưỡng, dừng lại, nhấc nhẹ máy rồi giữ yên 5 giây. Không đập hoặc thả máy.',
+              ),
+            ] else ...[
+              if (active)
+                Text(
+                  run.currentSpeed == null
+                      ? 'Đang chờ tốc độ GPS…'
+                      : 'GPS  ${run.currentSpeed!.toStringAsFixed(1)} km/h',
+                  style: theme.textTheme.titleLarge,
+                ),
+              const SizedBox(height: 8),
+              _result(run),
+            ],
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: latest == null
+                  ? null
+                  : () => setState(() {
+                      if (active) {
+                        _stopWalkGps();
+                        trial = null;
+                      } else {
+                        _startWalk();
+                      }
+                    }),
+              icon: Icon(active ? Icons.close : Icons.directions_walk),
+              label: Text(
+                active
+                    ? 'Hủy lần thử'
+                    : run == null
+                    ? 'Bắt đầu đi bộ'
+                    : 'Thử lại',
+              ),
+            ),
+            if (run != null && !active)
+              TextButton(
+                onPressed: () => setState(() => trial = null),
+                child: const Text('Đổi ngưỡng thử'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _result(_SensorTrial run) {
     final hit = run.impact != null;
     final detector = run.detector;
-    final still = detector.isStill;
-    final after = detector.latestSpeedKmh;
-    final stopped = after < detector.maxSpeedAfterKmh;
-    final message = switch (run.accepted) {
-      true => 'Phát hiện va chạm thử',
-      false => 'Không đủ điều kiện va chạm',
-      null =>
-        hit
-            ? 'Giữ yên điện thoại trong 5 giây…'
-            : 'Nhấc nhẹ điện thoại để vượt ${_SensorTrial.threshold} g',
-    };
+    final before = run.before;
+    final after = run.after;
+    final fast = before != null && before > detector.minSpeedBeforeKmh;
+    final threshold = detector.thresholdG;
+    final message =
+        run.error ??
+        switch (run.accepted) {
+          true =>
+            run.walking
+                ? 'Đủ 4 điều kiện · Không gửi SOS'
+                : 'Phát hiện va chạm thử',
+          false when run.walking && after == null =>
+            'Thiếu tốc độ GPS mới sau chuyển động',
+          false => 'Không đủ điều kiện va chạm',
+          null when hit => 'Giữ yên điện thoại trong 5 giây…',
+          null when run.walking && run.currentSpeed == null =>
+            'Chờ tín hiệu GPS ngoài trời',
+          null when run.walking && !fast =>
+            'Đi bộ vượt ${detector.minSpeedBeforeKmh.round()} km/h',
+          null when run.walking =>
+            'Dừng lại rồi nhấc nhẹ máy trong vòng 10 giây',
+          null => 'Nhấc nhẹ điện thoại để vượt $threshold g',
+        };
+    String speed(double? value) =>
+        value == null ? '—' : value.toStringAsFixed(2);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(message, style: const TextStyle(fontWeight: FontWeight.bold)),
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            message,
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: run.accepted == null
+                  ? null
+                  : run.accepted!
+                  ? Theme.of(context).colorScheme.primary
+                  : RoadMateColors.warningText(context),
+            ),
+          ),
+        ),
         const SizedBox(height: 8),
         LinearProgressIndicator(value: run.progress),
         const SizedBox(height: 8),
         _check(
-          _SensorTrial.speedBefore > detector.minSpeedBeforeKmh,
-          'Trước va chạm · ${_SensorTrial.speedBefore.round()} km/h (cần > ${detector.minSpeedBeforeKmh.round()})',
+          before == null ? null : fast,
+          'Đỉnh tốc độ 10 giây · ${speed(before)} km/h (cần > ${detector.minSpeedBeforeKmh.round()})',
         ),
         _check(
-          hit,
-          'Đỉnh lần thử · ${run.peak.toStringAsFixed(2)} g (ngưỡng ${detector.thresholdG} g)',
+          !fast ? null : hit,
+          'Đỉnh gia tốc · ${run.peak.toStringAsFixed(2)} g (cần ≥ $threshold g)',
         ),
         _check(
-          hit ? stopped : null,
-          'Sau va chạm · ${hit ? after.round() : "—"} km/h (cần < ${detector.maxSpeedAfterKmh.round()})',
+          after == null ? null : after < detector.maxSpeedAfterKmh,
+          'Sau chuyển động · ${speed(after)} km/h (cần < ${detector.maxSpeedAfterKmh.round()})',
         ),
-        _check(still, 'Điện thoại ổn định'),
+        _check(
+          run.progress == 1 ? detector.isStill : null,
+          'Điện thoại ổn định · ${(run.progress * detector.stillnessWindow.inSeconds).toStringAsFixed(1)}/5 giây',
+        ),
       ],
     );
   }
@@ -452,22 +723,21 @@ class _SensorMonitorState extends State<_SensorMonitor>
 }
 
 class _Trace extends CustomPainter {
-  _Trace(this.samples);
+  _Trace(this.samples, this.threshold);
+  final double threshold;
   static const span = Duration(seconds: 8);
   final List<(DateTime, double)> samples;
 
   @override
   void paint(Canvas canvas, Size size) {
     final ceiling = samples.fold<double>(
-      2,
+      math.max(2, threshold + 0.3),
       (max, point) => math.max(max, point.$2),
     );
     double y(double g) => size.height - 2 - (size.height - 4) * g / ceiling;
     final paint = Paint()..style = PaintingStyle.stroke;
-    for (final g in [0.0, 1.0, _SensorTrial.threshold]) {
-      paint.color = g == _SensorTrial.threshold
-          ? RoadMateColors.amber
-          : Colors.white24;
+    for (final g in [0.0, 1.0, threshold]) {
+      paint.color = g == threshold ? RoadMateColors.amber : Colors.white24;
       canvas.drawLine(Offset(0, y(g)), Offset(size.width, y(g)), paint);
     }
     if (samples.isEmpty) return;
