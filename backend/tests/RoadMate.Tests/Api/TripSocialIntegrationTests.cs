@@ -7,6 +7,9 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using RoadMate.Domain.Trips;
+using RoadMate.Application.Abstractions.Persistence;
+using RoadMate.Infrastructure.Persistence.Repositories;
+using RoadMate.Tests.TestKit;
 using RoadMate.Infrastructure.Persistence;
 
 namespace RoadMate.Tests.Api;
@@ -150,6 +153,44 @@ public class TripSocialIntegrationTests(ApiFixture fixture)
 
     var detailAfterClone = await ReadJsonAsync(await viewer.GetAsync($"/api/v1/public/trips/{tripId}"));
     Assert.Equal(1, detailAfterClone.GetProperty("cloneCount").GetInt32());
+  }
+
+  [Fact]
+  public async Task Nearby_feed_filters_departures_and_returns_bounded_photos_in_journal_order()
+  {
+    var (owner, ownerId) = await SyncedClientAsync("Mai");
+    var (viewer, viewerId) = await SyncedClientAsync("Minh");
+    var trip = await CreateTripAsync(owner, "Album");
+    (await owner.PostAsJsonAsync($"/api/v1/trips/{trip}/start", new { })).EnsureSuccessStatusCode();
+    (await owner.PostAsJsonAsync($"/api/v1/trips/{trip}/finish", new { })).EnsureSuccessStatusCode();
+    (await owner.PutAsJsonAsync($"/api/v1/trips/{trip}/visibility", new { visibility = "public" })).EnsureSuccessStatusCode();
+    var path = $"/api/v1/feed/trips?ownerId={ownerId}";
+    Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync(path + "&nearLat=10")).StatusCode);
+    Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync(path + "&nearLat=91&nearLng=0")).StatusCode);
+    var far = await viewer.GetFromJsonAsync<JsonElement>(path + "&nearLat=11.94&nearLng=108.45");
+    Assert.Empty(far.GetProperty("items").EnumerateArray());
+    var near = await viewer.GetFromJsonAsync<JsonElement>(path + "&sort=popular&nearLat=10.78&nearLng=106.7");
+    Assert.Equal(trip, near.GetProperty("items")[0].GetProperty("id").GetGuid());
+    Assert.Equal("encoded_poly_route", near.GetProperty("items")[0].GetProperty("plannedPolyline").GetString());
+
+    using var scope = fixture.Scope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var now = DateTimeOffset.UtcNow;
+    for (int i = 6; i >= 1; i--)
+    {
+      var draft = new MemoryDraft(MemoryType.Photo, $"users/{ownerId}/trips/{trip}/{i}.jpg", null, null, null, null, null, null, now.AddMinutes(i));
+      db.Memories.Add(Memory.Create(trip, draft, now).Value);
+    }
+    await db.SaveChangesAsync();
+    var model = new TripFeedReadModel(db, new FakeStorage(), scope.ServiceProvider.GetRequiredService<IFollowReadModel>());
+    var query = new PublicTripFeedQuery("recent", null, null, null, null, ownerId, null, null, 10);
+    var card = Assert.Single((await model.ExplorePublicTripsAsync(viewerId, query)).Items);
+    Assert.Equal(5, card.PhotoUrls!.Count);
+    Assert.EndsWith("/1.jpg", card.CoverMediaUrl);
+    Assert.EndsWith("/5.jpg", card.PhotoUrls[4]);
+    Assert.Equal(card.PhotoUrls, (await model.GetPublicTripDetailAsync(trip, viewerId))!.PhotoUrls);
+    var journal = await owner.GetFromJsonAsync<JsonElement>("/api/v1/trips");
+    Assert.Equal("public", journal[0].GetProperty("visibility").GetString());
   }
 
   [Fact]

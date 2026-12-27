@@ -5,6 +5,7 @@ namespace RoadMate.Application.Abstractions.Persistence;
 
 public interface IMemoryRepository : IGenericRepository<Memory>, ISoftDeleteRepository<Memory>
 {
+  Task<Dictionary<Guid, List<string>>> ListCoverPathsAsync(List<Guid> tripIds, CancellationToken cancellationToken);
   /// <summary>Tracked memory that belongs to a trip owned by <paramref name="ownerId"/>.</summary>
   Task<Memory?> GetOwnedAsync(Guid memoryId, Guid ownerId, CancellationToken cancellationToken = default);
   /// <summary>No tracking, ordered by (TakenAt, Id) for full trip journal aggregation.</summary>

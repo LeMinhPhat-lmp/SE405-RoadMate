@@ -19,4 +19,6 @@ public sealed record PublicTripCardDto(
   int BookmarkCount,
   int CloneCount,
   bool IsLikedByMe,
-  bool IsBookmarkedByMe);
+  bool IsBookmarkedByMe,
+  IReadOnlyList<string>? PhotoUrls = null,
+  string? PlannedPolyline = null);

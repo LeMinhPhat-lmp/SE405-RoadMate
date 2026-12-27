@@ -86,18 +86,9 @@ public sealed class TripFeedReadModel(
     var isBookmarkedByMe = await dbContext.TripBookmarks.AsNoTracking()
       .AnyAsync(tripBookmark => tripBookmark.TripId == tripId && tripBookmark.UserId == viewerUserId, cancellationToken);
 
-    var coverMediaPath = trip.CoverMediaPath;
-    if (string.IsNullOrWhiteSpace(coverMediaPath))
-    {
-      coverMediaPath = await dbContext.Memories.AsNoTracking()
-        .Where(memory => memory.TripId == tripId && memory.Type == MemoryType.Photo && memory.MediaPath != null)
-        .OrderBy(memory => memory.TakenAt)
-        .ThenBy(memory => memory.Id)
-        .Select(memory => memory.MediaPath)
-        .FirstOrDefaultAsync(cancellationToken);
-    }
-
-    return trip.ToPublicTripDetail(ResolveSignedUrl(coverMediaPath), isLikedByMe, isBookmarkedByMe);
+    var photos = await LoadPhotosAsync([trip], cancellationToken);
+    return trip.ToPublicTripDetail(photos[trip.Id].FirstOrDefault(), isLikedByMe, isBookmarkedByMe)
+      with { PhotoUrls = photos[trip.Id] };
   }
 
   public async Task<CursorPage<PublicTripCardDto>> ListBookmarksPageAsync(
@@ -204,6 +195,17 @@ public sealed class TripFeedReadModel(
     if (query.MaxDistanceKm is { } maxDistanceKm)
       tripQuery = tripQuery.Where(trip => trip.DistanceKm <= maxDistanceKm);
 
+    // Filter by departure within 25 km before applying either cursor.
+    if (query.NearLat is double lat && query.NearLng is double lng)
+    {
+      const double radians = Math.PI / 180;
+      var threshold = Math.Cos(25d / 6371);
+      tripQuery = tripQuery.Where(trip =>
+        Math.Sin(lat * radians) * Math.Sin(trip.OriginLat * radians) +
+        Math.Cos(lat * radians) * Math.Cos(trip.OriginLat * radians) *
+        Math.Cos((trip.OriginLng - lng) * radians) >= threshold);
+    }
+
     if (query.OwnerId is { } ownerId)
       tripQuery = tripQuery.Where(trip => trip.OwnerId == ownerId);
 
@@ -246,41 +248,18 @@ public sealed class TripFeedReadModel(
       .ToListAsync(cancellationToken))
       .ToHashSet();
 
-    var tripsNeedingFallbackCover = trips
-      .Where(trip => string.IsNullOrWhiteSpace(trip.CoverMediaPath))
-      .Select(trip => trip.Id)
-      .ToList();
+    var photos = await LoadPhotosAsync(trips, cancellationToken);
+    return trips.Select(trip => trip.ToPublicTripCard(
+        photos[trip.Id].FirstOrDefault(), likedTripIds.Contains(trip.Id), bookmarkedTripIds.Contains(trip.Id))
+      with { PhotoUrls = photos[trip.Id], PlannedPolyline = photos[trip.Id].Count == 0 ? trip.PlannedPolyline : null }).ToList();
+  }
 
-    var fallbackCoverPaths = new Dictionary<Guid, string>();
-    if (tripsNeedingFallbackCover.Count > 0)
-    {
-      var photoMemories = await dbContext.Memories.AsNoTracking()
-        .Where(memory => tripsNeedingFallbackCover.Contains(memory.TripId) && memory.Type == MemoryType.Photo && memory.MediaPath != null)
-        .GroupBy(memory => memory.TripId)
-        .Select(group => new
-        {
-          TripId = group.Key,
-          MediaPath = group.OrderBy(memory => memory.TakenAt).ThenBy(memory => memory.Id).Select(memory => memory.MediaPath).FirstOrDefault()
-        })
-        .ToListAsync(cancellationToken);
-
-      foreach (var photoMemory in photoMemories)
-      {
-        if (!string.IsNullOrEmpty(photoMemory.MediaPath))
-        {
-          fallbackCoverPaths[photoMemory.TripId] = photoMemory.MediaPath;
-        }
-      }
-    }
-
-    return trips.Select(trip =>
-    {
-      var coverMediaPath = trip.CoverMediaPath ?? fallbackCoverPaths.GetValueOrDefault(trip.Id);
-      return trip.ToPublicTripCard(
-        ResolveSignedUrl(coverMediaPath),
-        likedTripIds.Contains(trip.Id),
-        bookmarkedTripIds.Contains(trip.Id));
-    }).ToList();
+  private async Task<Dictionary<Guid, List<string>>> LoadPhotosAsync(IReadOnlyList<Trip> trips, CancellationToken cancellationToken)
+  {
+    var paths = await MemoryRepository.PhotoPathsAsync(dbContext, trips.Select(t => t.Id).ToList(), 5, cancellationToken);
+    return trips.ToDictionary(t => t.Id, t => paths.GetValueOrDefault(t.Id, [])
+      .Prepend(t.CoverMediaPath).OfType<string>().Distinct().Take(5)
+      .Select(ResolveSignedUrl).OfType<string>().ToList());
   }
 
   private string? ResolveSignedUrl(string? mediaPath)

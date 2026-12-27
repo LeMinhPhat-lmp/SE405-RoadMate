@@ -43,6 +43,10 @@ public sealed class TripFeedService(
     if (request.MinKm is < 0 || request.MaxKm is < 0 || (request.MinKm.HasValue && request.MaxKm.HasValue && request.MinKm > request.MaxKm))
       return TripSocialErrors.InvalidDistanceRange;
 
+    if ((request.NearLat.HasValue || request.NearLng.HasValue) &&
+        !(request.NearLat is double lat && request.NearLng is double lng && Geo.ValidLatLng(lat, lng)))
+      return Errors.InvalidLocation;
+
     var normalizedTag = string.IsNullOrWhiteSpace(request.Tag)
       ? null
       : request.Tag.Trim().Replace(",", string.Empty).ToLowerInvariant();
@@ -57,7 +61,7 @@ public sealed class TripFeedService(
       request.OwnerId,
       recentCursor,
       popularCursor,
-      normalizedLimit);
+      normalizedLimit, request.NearLat, request.NearLng);
 
     return await tripFeedReadModel.ExplorePublicTripsAsync(viewerUserId, feedQuery, cancellationToken);
   }

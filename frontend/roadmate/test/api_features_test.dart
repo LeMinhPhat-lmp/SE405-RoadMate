@@ -256,6 +256,204 @@ void main() {
     'ownerUserId': 'other',
     'status': 'needed',
   };
+  testWidgets(
+    'local chat thumbnail survives upload and signed URL rotation until deletion',
+    (t) async {
+      final bytes = (await t.runAsync(() async {
+        final image = await createTestImage(
+          width: 120,
+          height: 90,
+          cache: false,
+        );
+        final data = await image.toByteData(format: ui.ImageByteFormat.png);
+        image.dispose();
+        return data!.buffer.asUint8List();
+      }))!;
+      final uploaded = Completer<void>();
+      var sent = false, deleted = false;
+      var requests = 0;
+      Json photo() => {
+        'id': 'p',
+        'type': 'image',
+        'senderId': 'me',
+        'createdAt': '2026-12-01T10:00:00Z',
+        'isDeleted': deleted,
+        if (!deleted)
+          'mediaUrl': 'https://storage.test/group/photo?sig=$requests',
+      };
+      final api = RoadMateApi(
+        MockClient((r) async {
+          http.Response json(Object obj) => http.Response(jsonEncode(obj), 200);
+          if (r.url.path.endsWith('/chat/upload-url')) {
+            return json({
+              'uploadUrl': 'https://storage.test/put',
+              'method': 'PUT',
+              'mediaPath': 'group/photo',
+            });
+          }
+          if (r.method == 'PUT') {
+            expect(r.bodyBytes, bytes);
+            await uploaded.future;
+            return http.Response('', 200);
+          }
+          if (r.method == 'POST') {
+            expect(jsonDecode(r.body)['mediaPath'], 'group/photo');
+            sent = true;
+            return json(photo());
+          }
+          requests++;
+          return json({
+            'items': [if (sent) photo()],
+          });
+        }),
+        baseUrl: 'http://x/api/v1',
+      );
+      await show(
+        t,
+        GroupChatPage(
+          api: api,
+          group: const {'id': 'a'},
+          myUserId: 'me',
+          pickPhoto: () async =>
+              XFile.fromData(bytes, name: 'test.png', mimeType: 'image/png'),
+        ),
+      );
+      await tap(t, find.byTooltip('Gửi ảnh'));
+      expect(find.text('Đang gửi ảnh…'), findsOneWidget);
+      expect(sent, isFalse);
+      final local = t.widget<Image>(find.byType(Image)).image;
+      uploaded.complete();
+      await _pumpUntil(
+        t,
+        () => sent && find.byType(RawImage).evaluate().isNotEmpty,
+      );
+      expect(find.text('Đang gửi ảnh…'), findsNothing);
+      final bubble = find.byType(Image);
+      final rect = t.getRect(bubble);
+      for (var i = 0; i < 2; i++) {
+        await t.pump(const Duration(seconds: 4));
+        await t.pumpAndSettle();
+        expect(t.widget<Image>(bubble).image, same(local));
+        expect(t.getRect(bubble), rect);
+      }
+      expect(requests, greaterThanOrEqualTo(3));
+      deleted = true;
+      await t.pump(const Duration(seconds: 4));
+      await t.pumpAndSettle();
+      expect(bubble, findsNothing);
+      expect(find.text('Tin nhắn đã bị xoá'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'received photo keeps its thumbnail across polling and opens the newest signed URL',
+    (t) async {
+      var calls = 0;
+      String url(int n) => 'https://storage.test/received?signature=$n';
+      final api = backend((path, r) {
+        calls++;
+        return {
+          'items': [
+            {
+              'id': 'p',
+              'type': 'image',
+              'senderId': 'peer',
+              'senderName': 'An',
+              'createdAt': '2026-12-01T10:00:00Z',
+              'mediaUrl': url(calls),
+            },
+          ],
+        };
+      });
+      final image = await t.runAsync(
+        () => createTestImage(width: 120, height: 90, cache: false),
+      );
+      final provider = ResizeImage(
+        NetworkImage(url(1)),
+        width: 600,
+        height: 480,
+        policy: ResizeImagePolicy.fit,
+      );
+      final key = await provider.obtainKey(ImageConfiguration.empty);
+      imageCache.putIfAbsent(
+        key,
+        () => OneFrameImageStreamCompleter(
+          Future.value(ImageInfo(image: image!)),
+        ),
+      );
+      addTearDown(() => imageCache.evict(key));
+      await show(
+        t,
+        GroupChatPage(api: api, group: const {'id': 'a'}, myUserId: 'me'),
+      );
+      final bubble = find.byType(Image);
+      final first = t.widget<Image>(bubble).image;
+      expect(find.byType(RawImage), findsOneWidget);
+      await t.pump(const Duration(seconds: 4));
+      await t.pumpAndSettle();
+      expect(calls, 2);
+      expect(t.widget<Image>(bubble).image, same(first));
+      expect(find.byType(RawImage), findsOneWidget);
+      await t.tap(bubble);
+      await t.pump(const Duration(milliseconds: 350));
+      await t.pumpAndSettle();
+      expect(t.widget<Image>(find.byType(Image)).image, NetworkImage(url(2)));
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'inventory category rows have space and the choice applies to filter and bulk add',
+    (t) async {
+      Json? added;
+      final api = backend((path, request) {
+        if (path.endsWith('/bulk')) {
+          added = jsonDecode(request.body);
+          return {'addedCount': 1, 'skippedDuplicateCount': 0};
+        }
+        return {
+          'personalItems': [
+            gear,
+            {...gear, 'id': 'h', 'category': 'bike_tools', 'name': 'Bơm'},
+          ],
+          'summary': summary,
+        };
+      });
+      await show(t, InventoryPage(api: api, tripId: 't'));
+      await tap(t, find.textContaining('Bộ lọc'));
+      await tap(t, find.widgetWithText(InputDecorator, 'Danh mục'));
+      final tools = find.widgetWithText(ListTile, 'Dụng cụ xe');
+      final rain = find.widgetWithText(ListTile, 'Chống mưa, nắng');
+      expect(t.getSize(tools).height, greaterThanOrEqualTo(56));
+      expect(
+        t.getTopLeft(rain).dy - t.getBottomLeft(tools).dy,
+        greaterThanOrEqualTo(8),
+      );
+      await tap(t, find.widgetWithText(ListTile, 'Y tế'));
+      expect(find.textContaining('Băng gạc'), findsOneWidget);
+      expect(find.textContaining('Bơm'), findsNothing);
+      await tap(t, find.byTooltip('Thêm nhiều'));
+      await tap(
+        t,
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.widgetWithText(InputDecorator, 'Danh mục'),
+        ),
+      );
+      await tap(t, find.widgetWithText(ListTile, 'Chống mưa, nắng'));
+      await t.enterText(find.byType(TextFormField).last, 'Áo mưa');
+      await tap(
+        t,
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Thêm'),
+        ),
+      );
+      expect(added?['items'].single['category'], 'rain_weather');
+    },
+  );
+
   testWidgets('packing changes status and reloads readiness', (t) async {
     var packed = false;
     final api = backend((path, request) {
@@ -446,6 +644,171 @@ void main() {
     expect(liked, isTrue);
     expect(find.text('Thích · 1'), findsOneWidget);
   });
+  testWidgets('double tap likes immediately and rolls back on rejection', (
+    t,
+  ) async {
+    final response = Completer<http.Response>();
+    var requests = 0;
+    final api = RoadMateApi(
+      MockClient((r) async {
+        if (r.url.path.endsWith('/like')) {
+          requests++;
+          return response.future;
+        }
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'items': [trip],
+            }),
+          ),
+          200,
+        );
+      }),
+      baseUrl: 'https://example.test/api/v1',
+    );
+    await show(t, CommunityPage(api: api));
+    final card = find
+        .ancestor(of: find.text('Về miền Tây'), matching: find.byType(Card))
+        .first;
+    final position = t.getTopLeft(card) + const Offset(100, 120);
+    await t.tapAt(position);
+    await t.pump(const Duration(milliseconds: 60));
+    await t.tapAt(position);
+    await t.pump();
+    expect(requests, 1);
+    expect(find.byTooltip('Bỏ thích'), findsOneWidget);
+    await t.tap(find.byTooltip('Bỏ thích'));
+    expect(requests, 1);
+    response.complete(http.Response('{}', 500));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Thích'), findsOneWidget);
+  });
+
+  testWidgets(
+    'reply stays inline, survives failed send and updates feed count',
+    (t) async {
+      var sent = false;
+      var attempts = 0;
+      const comment = {
+        'id': 'c',
+        'author': {'id': 'u', 'name': 'Minh'},
+        'content': 'Đi cùng nhé',
+      };
+      final api = backend((path, r) {
+        switch (path) {
+          case 'GET /api/v1/feed/trips':
+            return {
+              'items': [trip],
+            };
+          case 'GET /api/v1/me':
+            return {'id': 'me'};
+          case 'GET /api/v1/public/trips/t/comments':
+            if (r.url.queryParameters['parentId'] == 'c') {
+              return {
+                'items': [
+                  if (sent)
+                    {
+                      ...comment,
+                      'id': 'reply',
+                      'parentCommentId': 'c',
+                      'content': 'Đồng ý',
+                    },
+                ],
+              };
+            }
+            return {
+              'items': [comment],
+            };
+          case 'POST /api/v1/public/trips/t/comments':
+            expect(jsonDecode(r.body), {
+              'content': 'Đồng ý',
+              'parentCommentId': 'c',
+            });
+            if (++attempts == 1) throw Exception('offline');
+            sent = true;
+            return {};
+          case 'GET /api/v1/public/trips/t':
+            return {...trip, 'commentCount': 2};
+          default:
+            return {};
+        }
+      });
+      await show(t, CommunityPage(api: api));
+      await tap(t, find.byTooltip('Bình luận'));
+      await tap(t, find.text('Trả lời'));
+      await t.enterText(find.byType(TextField).last, 'Đồng ý');
+      await tap(t, find.byTooltip('Gửi'));
+      expect(sent, false);
+      expect(find.text('Đồng ý'), findsOneWidget);
+      await tap(t, find.byTooltip('Gửi'));
+      expect(sent, true);
+      expect(find.text('Đồng ý'), findsOneWidget);
+      expect(find.text('Ẩn phản hồi'), findsOneWidget);
+      await tap(t, find.byTooltip('Đóng'));
+      expect(find.text('2'), findsOneWidget);
+      expect(find.text('Về miền Tây'), findsOneWidget);
+    },
+  );
+
+  testWidgets('copy a route from the feed and keep sorting when returning', (
+    t,
+  ) async {
+    String? sort;
+    Json? cloned;
+    final api = backend((path, r) {
+      if (path == 'GET /api/v1/feed/trips') {
+        sort = r.url.queryParameters['sort'];
+        return {
+          'items': [trip],
+        };
+      }
+      if (path == 'POST /api/v1/public/trips/t/clone') {
+        cloned = jsonDecode(r.body);
+      }
+      return {};
+    });
+    await show(t, CommunityPage(api: api));
+    await tap(t, find.text('Phổ biến'));
+    expect(sort, 'popular');
+    await tap(t, find.text('Lưu thành chuyến đi'));
+    await t.enterText(find.byType(TextField).last, 'Chuyến sau');
+    await tap(t, find.text('Tạo bản nháp'));
+    expect(cloned, {'title': 'Chuyến sau'});
+    expect(find.text('Về miền Tây'), findsOneWidget);
+  });
+
+  testWidgets(
+    'swiping the post gallery opens the selected photo in fullscreen',
+    (t) async {
+      const cover = 'https://example.test/one.jpg';
+      final api = backend(
+        (path, r) => {
+          'items': [
+            {
+              ...trip,
+              'coverMediaUrl': cover,
+              'photoUrls': [cover, 'https://example.test/two.jpg'],
+            },
+          ],
+        },
+      );
+      await show(t, CommunityPage(api: api));
+      expect(find.text('1 / 2'), findsOneWidget);
+      final gallery = find.byType(PageView).last;
+      await t.drag(gallery, const Offset(-275, 0));
+      await t.pumpAndSettle();
+      expect(find.text('2 / 2'), findsOneWidget);
+      await t.tap(gallery);
+      // Wait out the double-tap recognizer before settling the route transition.
+      await t.pump(const Duration(milliseconds: 350));
+      await t.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsWidgets);
+      expect(find.text('2 / 2'), findsOneWidget);
+      await tap(t, find.byTooltip('Đóng'));
+      expect(find.text('2 / 2'), findsOneWidget);
+    },
+  );
+
   testWidgets('journal sharing preserves existing owner metadata', (t) async {
     Json? saved;
     final api = backend((path, request) {

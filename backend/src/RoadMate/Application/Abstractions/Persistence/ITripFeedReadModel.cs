@@ -13,7 +13,9 @@ public sealed record PublicTripFeedQuery(
   Guid? OwnerId,
   CursorPosition? RecentCursor,
   PopularTripCursor? PopularCursor,
-  int Limit);
+  int Limit,
+  double? NearLat = null,
+  double? NearLng = null);
 
 public interface ITripFeedReadModel
 {

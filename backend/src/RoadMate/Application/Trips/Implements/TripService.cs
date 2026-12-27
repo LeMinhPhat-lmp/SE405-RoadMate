@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Options;
 using RoadMate.Application.Abstractions.Persistence;
 using RoadMate.Application.Common;
+using RoadMate.Application.Abstractions.Storage;
 using RoadMate.Application.Shared;
 using RoadMate.Application.Tracking;
 using RoadMate.Application.Trips.DTOs.Requests;
@@ -12,14 +13,23 @@ using RoadMate.Domain.Trips;
 
 namespace RoadMate.Application.Trips.Implements;
 
-public class TripService(ITripRepository tripRepository, IEmergencyContactRepository emergencyContactRepository, IUnitOfWork unitOfWork, IOptions<TrackingOptions> trackingOptions) : ITripService
+public class TripService(ITripRepository tripRepository, IEmergencyContactRepository emergencyContactRepository, IUnitOfWork unitOfWork, IOptions<TrackingOptions> trackingOptions,
+  IMemoryRepository memories, IMediaStorage storage) : ITripService
 {
   public async Task<Result<List<TripListItemResponse>>> ListAsync(Guid userId, string? status, CancellationToken cancellationToken)
   {
     TripStatus? statusFilter = null;
     if (status is not null && EnumWire.TryParse<TripStatus>(status, out var parsedStatus)) statusFilter = parsedStatus;
     else if (status is not null) return new List<TripListItemResponse>();       // unknown status: legacy returned an empty list
-    return (await tripRepository.ListByOwnerAsync(userId, statusFilter, cancellationToken)).Select(trip => trip.ToListItem()).ToList();
+    var trips = await tripRepository.ListByOwnerAsync(userId, statusFilter, cancellationToken);
+    var covers = await memories.ListCoverPathsAsync(trips.Where(t => t.Status == TripStatus.Finished && t.CoverMediaPath == null)
+      .Select(t => t.Id).ToList(), cancellationToken);
+    return trips.Select(trip =>
+    {
+      var path = trip.CoverMediaPath ?? covers.GetValueOrDefault(trip.Id)?.FirstOrDefault();
+      var url = path != null && storage.CreateDownloadUrl(path) is { IsSuccess: true } signed ? signed.Value.Url : null;
+      return trip.ToListItem() with { CoverMediaUrl = url, Visibility = EnumWire.ToWire(trip.Visibility) };
+    }).ToList();
   }
 
   public async Task<Result<CursorPageResponse<TripListItemResponse>>> ListPageAsync(Guid userId, string? status, string? cursor, int? limit, CancellationToken cancellationToken)

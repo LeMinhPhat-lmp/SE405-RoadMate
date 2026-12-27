@@ -83,14 +83,22 @@ class _InventoryPageState extends State<InventoryPage> {
       item == null ? 'Thêm vật dụng' : 'Sửa vật dụng',
       (update) => [
         _field('Tên vật dụng', name, (v) => name = v),
-        _choice('Danh mục', kind, _categories, (v) => kind = v),
+        _InventoryPicker(
+          'Danh mục',
+          kind,
+          _categories,
+          (v) => update(() => kind = v),
+        ),
         _field('Số lượng', quantity, (v) => quantity = v, number: true),
         _field('Đơn vị', unit, (v) => unit = v),
         if (shared && leader)
-          _choice('Người phụ trách', assigned, {
-            '': 'Chưa phân công',
-            ...members,
-          }, (v) => assigned = v),
+          _InventoryPicker(
+            'Người phụ trách',
+            assigned,
+            {'': 'Chưa phân công', ...members},
+            (v) => update(() => assigned = v),
+            fallbackIcon: Icons.person_outline,
+          ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Thiết yếu'),
@@ -157,15 +165,35 @@ class _InventoryPageState extends State<InventoryPage> {
             shared ? 'Thêm vào đồ chung của nhóm' : 'Thêm vào hành lý cá nhân',
           ),
           if (template) ...[
-            _choice('Mẫu', key, {
+            _InventoryPicker('Mẫu', key, {
               for (final t in options) t['key']: t['name'],
             }, (v) => update(() => key = v)),
             for (final t in options.where((e) => e['key'] == key)) ...[
               Text(t['description']),
-              Text(_joined(_rows(t['items']).map((e) => e['name']), ', ')),
+              for (final item in _rows(t['items']))
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      _inventoryIcons[item['category']] ??
+                          Icons.category_outlined,
+                      size: 20,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(item['name'])),
+                    const SizedBox(width: 8),
+                    Text('× ${item['quantity'] ?? 1}'),
+                  ],
+                ),
             ],
           ] else ...[
-            _choice('Danh mục', kind, _categories, (v) => kind = v),
+            _InventoryPicker(
+              'Danh mục',
+              kind,
+              _categories,
+              (v) => update(() => kind = v),
+            ),
             _field('Mỗi dòng một vật dụng', names, (v) => names = v, lines: 5),
           ],
         ],
@@ -353,10 +381,13 @@ class _InventoryPageState extends State<InventoryPage> {
               ],
             ),
             ExpansionTile(
-              tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+              tilePadding: const EdgeInsets.symmetric(
+                horizontal: 4,
+                vertical: 4,
+              ),
               leading: const Icon(Icons.tune, size: 20),
               shape: const Border(),
-              childrenPadding: const EdgeInsets.only(bottom: 12),
+              childrenPadding: const EdgeInsets.only(top: 8, bottom: 20),
               title: Text('Bộ lọc · ${list.length} món'),
               trailing:
                   status.isNotEmpty ||
@@ -372,20 +403,24 @@ class _InventoryPageState extends State<InventoryPage> {
                     )
                   : null,
               children: [
-                _choice('Trạng thái', status, {
+                _InventoryPicker('Trạng thái', status, {
                   '': 'Tất cả',
                   ..._states,
                 }, (v) => setState(() => status = v)),
-                _choice('Danh mục', category, {
+                const SizedBox(height: 18),
+                _InventoryPicker('Danh mục', category, {
                   '': 'Tất cả',
                   ..._categories,
                 }, (v) => setState(() => category = v)),
+                if (shared) const SizedBox(height: 18),
                 if (shared)
-                  _choice('Người phụ trách', assignee, {
-                    '': 'Tất cả',
-                    '-': 'Chưa phân công',
-                    ...members,
-                  }, (v) => setState(() => assignee = v)),
+                  _InventoryPicker(
+                    'Người phụ trách',
+                    assignee,
+                    {'': 'Tất cả', '-': 'Chưa phân công', ...members},
+                    (v) => setState(() => assignee = v),
+                    fallbackIcon: Icons.person_outline,
+                  ),
               ],
             ),
             if (busy) const LinearProgressIndicator(),
@@ -507,5 +542,138 @@ class _InventoryPageState extends State<InventoryPage> {
         ),
       );
     }),
+  );
+}
+
+const _inventoryIcons = <String, IconData>{
+  '': Icons.apps_rounded,
+  'needed': Icons.check_box_outline_blank,
+  'packed': Icons.check_box_outlined,
+  'missing': Icons.error_outline,
+  'used': Icons.done_all,
+  'bike_tools': Icons.build_outlined,
+  'rain_weather': Icons.umbrella_outlined,
+  'medical': Icons.medical_services_outlined,
+  'camping': Icons.forest_outlined,
+  'electronics': Icons.devices_outlined,
+  'documents': Icons.badge_outlined,
+  'clothing': Icons.checkroom_outlined,
+  'food_water': Icons.restaurant_outlined,
+  'other': Icons.category_outlined,
+};
+
+class _InventoryPicker extends StatelessWidget {
+  const _InventoryPicker(
+    this.label,
+    this.value,
+    this.options,
+    this.onChanged, {
+    this.fallbackIcon = Icons.checklist_rounded,
+  });
+  final IconData fallbackIcon;
+  final String label, value;
+  final Map<String, String> options;
+  final ValueChanged<String> onChanged;
+
+  Future<void> _choose(BuildContext context) async {
+    FocusScope.of(context).unfocus();
+    final selection = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        final colors = theme.colorScheme;
+        return SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * .76,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 8, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(label, style: theme.textTheme.titleLarge),
+                      ),
+                      IconButton(
+                        tooltip: 'Đóng',
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                ),
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    itemCount: options.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (_, i) {
+                      final key = options.keys.elementAt(i);
+                      final selected = value == key;
+                      return Material(
+                        color: selected
+                            ? colors.primaryContainer
+                            : theme.scaffoldBackgroundColor,
+                        borderRadius: BorderRadius.circular(16),
+                        clipBehavior: Clip.antiAlias,
+                        child: ListTile(
+                          minTileHeight: 58,
+                          minVerticalPadding: 14,
+                          horizontalTitleGap: 14,
+                          selected: selected,
+                          selectedColor: colors.onPrimaryContainer,
+                          leading: Icon(_inventoryIcons[key] ?? fallbackIcon),
+                          title: Text(
+                            options[key]!,
+                            style: TextStyle(
+                              fontWeight: selected
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              height: 1.35,
+                            ),
+                          ),
+                          trailing: selected
+                              ? const Icon(Icons.check_circle_rounded)
+                              : null,
+                          onTap: () => Navigator.pop(ctx, key),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (selection != null && context.mounted) onChanged(selection);
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => _choose(context),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          suffixIcon: const Icon(Icons.expand_more_rounded),
+        ),
+        child: Text(
+          options[value] ?? value,
+          style: Theme.of(context).textTheme.bodyLarge,
+        ),
+      ),
+    ),
   );
 }

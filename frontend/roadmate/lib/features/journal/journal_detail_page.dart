@@ -96,6 +96,11 @@ class _JournalDetailPageState extends State<JournalDetailPage> {
         .map((day) => Map<String, dynamic>.from(day as Map))
         .toList();
     final active = journal?['status'] == 'active';
+    final photos = _allEntries
+        .where((e) => e['type'] == 'photo')
+        .map((e) => e['mediaUrl'])
+        .whereType<String>()
+        .toList();
     return Scaffold(
       appBar: AppBar(
         title: Text(journal?['title'] as String? ?? 'Nhật ký'),
@@ -198,6 +203,16 @@ class _JournalDetailPageState extends State<JournalDetailPage> {
               child: ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
+                  if (photos.isNotEmpty) ...[
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: AspectRatio(
+                        aspectRatio: 1.6,
+                        child: _Gallery(photos, key: ValueKey(photos.first)),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
                   Wrap(
                     spacing: 16,
                     children: [
@@ -214,7 +229,10 @@ class _JournalDetailPageState extends State<JournalDetailPage> {
                   const SizedBox(height: 12),
                   SegmentedButton<bool>(
                     segments: const [
-                      ButtonSegment(value: false, label: Text('Timeline')),
+                      ButtonSegment(
+                        value: false,
+                        label: Text('Dòng thời gian'),
+                      ),
                       ButtonSegment(value: true, label: Text('Bản đồ ảnh')),
                     ],
                     selected: {showMap},
@@ -365,12 +383,15 @@ class _TimelineEntry extends StatelessWidget {
                     else if (mediaUrl != null)
                       AspectRatio(
                         aspectRatio: 4 / 3,
-                        child: Image.network(
-                          mediaUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => const ColoredBox(
-                            color: RoadMateColors.primarySoft,
-                            child: Center(child: Icon(Icons.broken_image)),
+                        child: GestureDetector(
+                          onTap: () => _viewPhotos(context, [mediaUrl]),
+                          child: Image.network(
+                            mediaUrl,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const ColoredBox(
+                              color: RoadMateColors.primarySoft,
+                              child: Center(child: Icon(Icons.broken_image)),
+                            ),
                           ),
                         ),
                       )

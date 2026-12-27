@@ -29,4 +29,5 @@ public sealed record PublicTripDetailDto(
   int BookmarkCount,
   int CloneCount,
   bool IsLikedByMe,
-  bool IsBookmarkedByMe);
+  bool IsBookmarkedByMe,
+  IReadOnlyList<string>? PhotoUrls = null);

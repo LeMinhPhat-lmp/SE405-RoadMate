@@ -24,10 +24,7 @@ class _GroupsPageState extends State<GroupsPage>
   @override
   ValueListenable<int>? get refreshSignal => widget.refresh;
 
-  final code = TextEditingController();
   late Future<_GroupsData> data = _load();
-  bool joining = false;
-  String? joinError;
   String? myUserId;
   Timer? _clock;
 
@@ -43,7 +40,6 @@ class _GroupsPageState extends State<GroupsPage>
   @override
   void dispose() {
     _clock?.cancel();
-    code.dispose();
     super.dispose();
   }
 
@@ -60,12 +56,34 @@ class _GroupsPageState extends State<GroupsPage>
     final details = await Future.wait(
       active.map((item) async {
         try {
-          return await widget.api.getGroup(item['id'] as String);
+          return {...item, ...await widget.api.getGroup(item['id'] as String)};
         } on Object {
           return item;
         }
       }),
     );
+    final prefs = await SharedPreferences.getInstance();
+    for (final g in details) {
+      final latest = g['lastMessage'];
+      final seen = prefs.getString(_seenKey(myUserId, g['id']));
+      g['unread'] =
+          latest != null &&
+          myUserId != null &&
+          latest['senderId'] != myUserId &&
+          latest['id'] != seen;
+    }
+    details.sort((a, b) {
+      int rank(_Json g) => g['status'] == 'riding'
+          ? 0
+          : g['unread'] == true
+          ? 1
+          : 2;
+      final status = rank(a).compareTo(rank(b));
+      if (status != 0) return status;
+      return (b['lastMessage']?['createdAt'] ?? '').toString().compareTo(
+        (a['lastMessage']?['createdAt'] ?? '').toString(),
+      );
+    });
     return _GroupsData(active: details, closed: closed);
   }
 
@@ -90,39 +108,32 @@ class _GroupsPageState extends State<GroupsPage>
   }
 
   Future<void> _join() async {
-    if (joining) return;
-    final value = code.text.trim().toUpperCase();
-    if (value.length != 6) {
-      setState(() => joinError = 'Mã phòng gồm 6 ký tự.');
-      return;
-    }
-    setState(() {
-      joining = true;
-      joinError = null;
-    });
-    try {
-      final group = await widget.api.joinGroup(value);
-      if (!mounted) return;
-      code.clear();
-      FocusScope.of(context).unfocus();
-      await _openRoom(group['id'] as String);
-    } on Object catch (exception) {
-      if (mounted) setState(() => joinError = '$exception');
-    } finally {
-      if (mounted) setState(() => joining = false);
-    }
+    final group = await showModalBottomSheet<_Json>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _JoinRoom(widget.api),
+    );
+    if (group != null && mounted) await _openRoom(group['id']);
+  }
+
+  Future<void> _chat(_Json group) async {
+    await _open(
+      context,
+      GroupChatPage(
+        api: widget.api,
+        group: group,
+        myUserId: myUserId,
+        runtime: widget.runtime,
+      ),
+    );
+    if (mounted) reload();
   }
 
   Future<void> _create() async {
-    final created = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => SafeArea(
-        child: SingleChildScrollView(child: _CreateGroupSheet(api: widget.api)),
-      ),
-    );
-    if (created == null || !mounted) return;
-    await _openRoom(created['id'] as String);
+    await _createRoom(context, widget.api, widget.runtime);
+    if (mounted) reload();
   }
 
   @override
@@ -162,90 +173,32 @@ class _GroupsPageState extends State<GroupsPage>
                 ),
               ],
             ),
-            const SizedBox(height: 14),
-            _JourneyBanner(
-              scene: _Scene.dusk,
-              onTap: () async {
-                await _open(
-                  context,
-                  CommunityPage(
-                    api: widget.api,
-                    runtime: widget.runtime,
-                    groups: true,
-                  ),
-                );
-                if (mounted) reload();
-              },
-              child: const Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      'Tìm đoàn công khai',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: 6),
-                  Icon(
-                    Icons.arrow_forward_rounded,
-                    size: 19,
-                    color: Colors.white,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(
-                      'Tham gia bằng mã 6 ký tự',
-                      style: TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: code,
-                      maxLength: 6,
-                      textAlign: TextAlign.center,
-                      textCapitalization: TextCapitalization.characters,
-                      textInputAction: TextInputAction.go,
-                      onSubmitted: (_) => _join(),
-                      inputFormatters: [
-                        FilteringTextInputFormatter.allow(
-                          RegExp('[a-zA-Z0-9]'),
-                        ),
-                      ],
-                      style: const TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 10,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: '••••••',
-                        hintStyle: TextStyle(
-                          letterSpacing: 10,
-                          fontSize: 22,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                        counterText: '',
-                        errorText: joinError,
-                        errorMaxLines: 3,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    FilledButton(
-                      onPressed: joining ? null : _join,
-                      child: Text(joining ? 'Đang vào phòng…' : 'Tham gia'),
-                    ),
-                  ],
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _join,
+                  icon: const Icon(Icons.key_outlined),
+                  label: const Text('Nhập mã'),
                 ),
-              ),
+                FilledButton.tonalIcon(
+                  onPressed: () async {
+                    await _open(
+                      context,
+                      CommunityPage(
+                        api: widget.api,
+                        runtime: widget.runtime,
+                        groups: true,
+                      ),
+                    );
+                    if (mounted) reload();
+                  },
+                  icon: const Icon(Icons.travel_explore),
+                  label: const Text('Tìm đoàn'),
+                ),
+              ],
             ),
             if (snapshot.connectionState == ConnectionState.waiting &&
                 value == null)
@@ -269,6 +222,7 @@ class _GroupsPageState extends State<GroupsPage>
                   now: now,
                   myUserId: myUserId,
                   onOpen: () => _openRoom(group['id'] as String),
+                  onChat: () => _chat(group),
                 ),
               if (value.closed.isNotEmpty) ...[
                 const SectionLabel('Đã kết thúc'),
@@ -303,11 +257,12 @@ class _GroupCard extends StatelessWidget {
     required this.now,
     required this.myUserId,
     required this.onOpen,
+    required this.onChat,
   });
   final Map<String, dynamic> group;
   final DateTime now;
   final String? myUserId;
-  final VoidCallback onOpen;
+  final VoidCallback onOpen, onChat;
 
   @override
   Widget build(BuildContext context) {
@@ -323,150 +278,150 @@ class _GroupCard extends StatelessWidget {
       now,
       group['status'],
     ).length;
+    final latest = group['lastMessage'];
+    final unread = group['unread'] == true;
+    final route = _joined([
+      meeting?['name'] ?? group['originName'],
+      group['destName'],
+    ], ' → ');
+    final colors = Theme.of(context).colorScheme;
     return Card(
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
         onTap: onOpen,
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(14, 14, 10, 6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  Expanded(
-                    child: Text(
-                      group['name'] as String? ?? 'Nhóm',
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  if (group['code'] != null)
-                    Chip(
-                      visualDensity: VisualDensity.compact,
-                      backgroundColor: Theme.of(context)
-                          .colorScheme
-                          .primaryContainer,
-                      side: BorderSide.none,
-                      label: Text(
-                        group['code'] as String,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: .6,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              if (members.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4, bottom: 6),
-                  child: SizedBox(
-                    height: 34,
+                  SizedBox(
+                    width: 60,
+                    height: 58,
                     child: Stack(
                       children: [
-                        for (var i = 0; i < members.length && i < 7; i++)
+                        for (
+                          var i = math.min(2, members.length) - 1;
+                          i >= 0;
+                          i--
+                        )
                           Positioned(
-                            left: i * 24.0,
+                            left: i * 18,
+                            top: i * 16,
                             child: CircleAvatar(
-                              radius: 17,
-                              backgroundColor: Theme.of(context)
-                                  .colorScheme
-                                  .surface,
-                              child: InitialAvatar(
-                                members[i]['name'] as String?,
-                                radius: 15,
-                              ),
+                              radius: 21,
+                              backgroundColor: colors.surface,
+                              child: _avatar(members[i]),
                             ),
+                          ),
+                        if (members.isEmpty)
+                          const _IconTile(Icons.groups_outlined),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          group['name'] ?? 'Nhóm',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        Text(
+                          '$count thành viên · ${groupStatusLabel(group['status'])}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        if (leader != null)
+                          Text(
+                            "Trưởng đoàn · ${leader['userId'] == myUserId ? 'Bạn' : leader['name']}",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall,
                           ),
                       ],
                     ),
                   ),
-                ),
-              Text(
-                '$count thành viên · ${groupStatusLabel(group['status'] as String?)}'
-                '${leader == null ? '' : ' · trưởng đoàn: ${leader['userId'] == myUserId ? 'bạn' : leader['name']}'}',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
+                  IconButton.filledTonal(
+                    tooltip: 'Mở trò chuyện',
+                    onPressed: onChat,
+                    icon: Badge(
+                      isLabelVisible: unread,
+                      child: const Icon(Icons.chat_bubble_outline),
+                    ),
+                  ),
+                ],
               ),
+              if (latest != null)
+                InkWell(
+                  onTap: onChat,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 12, bottom: 6),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            "${latest['senderId'] == myUserId ? 'Bạn' : latest['senderName']}: ${latest['text']}",
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: unread
+                                  ? FontWeight.w800
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          _elapsed(latest['createdAt']),
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               if (stragglers > 0)
+                Text(
+                  '$stragglers người cách trưởng đoàn hơn 2 km',
+                  style: TextStyle(
+                    color: RoadMateColors.warningText(context),
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              if (route.isNotEmpty)
                 Padding(
-                  padding: const EdgeInsets.only(top: 4),
+                  padding: const EdgeInsets.only(top: 10),
                   child: Row(
                     children: [
                       Icon(
-                        Icons.warning_amber_rounded,
-                        size: 18,
-                        color: RoadMateColors.warningText(context),
+                        Icons.push_pin_outlined,
+                        size: 16,
+                        color: colors.primary,
                       ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          '$stragglers người cách trưởng đoàn hơn 2 km',
-                          style: TextStyle(
-                            color: RoadMateColors.warningText(context),
-                            fontWeight: FontWeight.w700,
-                          ),
+                          route,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ],
                   ),
                 ),
-              if (group['destName'] != null)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.route),
-                  title: Text(
-                    "${meeting?['name'] ?? group['originName'] ?? 'Điểm hẹn'} → ${group['destName']}",
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                )
-              else if (meeting != null)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.flag_outlined),
-                  title: const Text('Điểm tập trung'),
-                  subtitle: Text(
-                    meeting['name'] as String? ?? 'Đã chọn trên bản đồ',
-                  ),
-                ),
+              const Divider(height: 18),
               Row(
                 children: [
-                  if (countdown != null && group['status'] == 'open')
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Xuất phát sau',
-                            style: TextStyle(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
-                            ),
-                          ),
-                          Text(
-                            countdown,
-                            style: const TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w800,
-                              fontFeatures: [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  else
-                    const Spacer(),
-                  FilledButton(
-                    onPressed: onOpen,
-                    child: const Text('Vào phòng'),
+                  Expanded(
+                    child: Text(
+                      countdown != null && group['status'] == 'open'
+                          ? 'Xuất phát sau $countdown'
+                          : _departure(group),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   ),
+                  TextButton(onPressed: onOpen, child: const Text('Vào phòng')),
                 ],
               ),
             ],
@@ -475,6 +430,120 @@ class _GroupCard extends StatelessWidget {
       ),
     );
   }
+}
+
+String _seenKey(String? user, String group) => 'chat.seen.$user.$group';
+
+class _JoinRoom extends StatefulWidget {
+  const _JoinRoom(this.api);
+  final RoadMateApi api;
+  @override
+  State<_JoinRoom> createState() => _JoinRoomState();
+}
+
+class _JoinRoomState extends State<_JoinRoom> {
+  bool busy = false;
+  String code = '';
+  String? error;
+  Future<void> join() async {
+    if (busy) return;
+    if (code.length != 6) {
+      setState(() => error = 'Mã phòng gồm 6 ký tự.');
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final group = await widget.api.joinGroup(code.toUpperCase());
+      if (mounted) Navigator.pop(context, group);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          error = '$e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        0,
+        20,
+        20 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Tham gia bằng mã 6 ký tự',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            autofocus: true,
+            readOnly: busy,
+            maxLength: 6,
+            textAlign: TextAlign.center,
+            textCapitalization: TextCapitalization.characters,
+            textInputAction: TextInputAction.go,
+            onChanged: (v) => code = v,
+            onSubmitted: (_) => join(),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp('[a-zA-Z0-9]')),
+            ],
+            style: const TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 8,
+            ),
+            decoration: InputDecoration(
+              hintText: '••••••',
+              counterText: '',
+              errorText: error,
+              errorMaxLines: 3,
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: busy ? null : join,
+            child: Text(busy ? 'Đang vào phòng…' : 'Tham gia'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+Future<void> _createRoom(
+  BuildContext context,
+  RoadMateApi api,
+  TripRuntime? runtime,
+) async {
+  final created = await showModalBottomSheet<_Json>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (_) => SafeArea(
+      child: SingleChildScrollView(child: _CreateGroupSheet(api: api)),
+    ),
+  );
+  if (created == null || !context.mounted) return;
+  await _open(
+    context,
+    GroupRoomPage(
+      api: api,
+      groupId: created['id'],
+      runtime: runtime,
+      myUserId: created['leaderId'],
+    ),
+  );
 }
 
 class _CreateGroupSheet extends StatefulWidget {

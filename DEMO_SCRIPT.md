@@ -42,7 +42,7 @@
 
 > “Sáng nay Mai muốn đi một vòng Thủ Đức. Bạn ấy cần chuẩn bị hành lý, tìm người đi cùng và để gia đình biết mình đang ở đâu.”
 
-1. **A** mở **Trang chủ**, lướt qua thẻ chuyến sắp tới, chuyến gần đây và bốn tiện ích nhanh. Chạm từng thẻ ở thanh dưới rồi dừng tại **Tôi** ngoài cùng bên phải.
+1. **A** mở **Trang chủ**, lướt qua thẻ chuyến sắp tới, chuyến gần đây và bốn tiện ích nhanh. Chạm từng thẻ ở thanh dưới, mở rồi đóng bảng **Tạo**, sau đó dừng tại **Tôi** ngoài cùng bên phải.
 2. Quay lại Trang chủ, chạm ảnh ở góc trên để mở lại hồ sơ. Nếu quay thêm bản màn hình rộng, giữ nguyên một mục khi đổi kích thước để thấy thanh điều hướng chuyển sang bên.
 
 **Cắt cảnh khi** hồ sơ Mai hiện ra. Không cần quay đăng ký hoặc đăng nhập.
@@ -74,7 +74,7 @@
 
 > “Danh sách mẫu giúp Mai chuẩn bị nhanh. Món thiết yếu còn thiếu sẽ được kiểm tra trước khi đi.”
 
-1. **A → Chuyến đi → Khảo sát Thủ Đức → Hành lý** → **Dùng mẫu**. Áp dụng lại cùng mẫu, quay kết quả bỏ qua món trùng.
+1. **A → Tôi → Chuyến đi → Khảo sát Thủ Đức → Hành lý** → **Dùng mẫu**. Áp dụng lại cùng mẫu, quay kết quả bỏ qua món trùng.
 2. **Thêm đồ** → “Áo mưa xanh”, chọn danh mục, số lượng, đơn vị, đánh dấu **Thiết yếu**, nhập ghi chú. **Thêm nhiều** → nhập “Nước suối” và “Khăn giấy” trên hai dòng.
 3. Mở menu của một món → **Sửa / phân công**, đổi số lượng. Chọn **Còn thiếu**, thử bộ lọc danh mục và trạng thái, bỏ lọc. Tích **Đã xếp**, quay tỷ lệ sẵn sàng thay đổi. Thử **Đã dùng** rồi xóa một món phụ.
 
@@ -113,7 +113,7 @@
 4. **B → Thêm → Đi nhóm** → mở phòng, cho thấy khoảng cách, pin, thời điểm cập nhật. Tắt rồi bật **Chia sẻ vị trí chuyến đang đi**. Vị trí cũ có thể còn hiển thị tối đa năm phút. Chờ lượt cập nhật tiếp theo rồi quay lại bản đồ.
 5. **A → Thêm → Hành lý** → chuyển **Cá nhân / Cả nhóm** nếu chuyến đã gắn đoàn. Kiểm tra Minh đang mang bộ vá xe. Mở **Đổi giờ về**, chọn giờ muộn hơn trong tương lai.
 
-**Điểm kiểm tra** — Cả hai máy đều có chuyến đang chạy. Đóng màn hình dẫn đường bằng nút quay lại chỉ để chuyển tab. Chọn **Chuyến đi → Mở dẫn đường** để trở lại. Chưa chọn **Kết thúc**.
+**Điểm kiểm tra** — Cả hai máy đều có chuyến đang chạy. Đóng màn hình dẫn đường bằng nút quay lại chỉ để chuyển tab. Chọn **Tôi → Chuyến đi → Mở dẫn đường** để trở lại. Chưa chọn **Kết thúc**.
 
 ## 08 · 08:35–09:35 · Người thân theo dõi và thu hồi quyền xem
 
@@ -133,7 +133,7 @@
 2. **Thêm → Tiện ích** → chọn **Trạm xăng** hoặc **Quán ăn**, mở ghim → **Thêm làm điểm dừng tiếp theo**. Quay hướng dẫn sau khi tính lại đường. Nếu muốn giữ hai tuyến giống nhau, quay thao tác này ở chuyến phụ.
 3. **Thêm → RoadMate AI** → quay tên chuyến liên kết → chọn **Tóm tắt lộ trình của tôi**. Hỏi tiếp “Gợi ý một điểm nghỉ trước khi tới đích”, sao chép câu trả lời, mở **Lịch sử trò chuyện** và chọn lại đoạn chat. Tạo cuộc trò chuyện mới, gửi một câu ngắn rồi xóa cuộc thử trong lịch sử. Từ Trang chủ cũng có thể mở AI khi chưa chạy chuyến.
 4. **Thêm → Nghỉ chân → 30 phút**. Cho thấy bộ đếm, dòng tạm tắt cảnh báo dừng lâu, gia hạn **+15 phút**. Chọn **Chụp ảnh lưu vào nhật ký** rồi **Ghi chú nhanh**, nhập “Đã kiểm tra lốp tại điểm nghỉ”, chọn cảm xúc, lưu và bấm **Tiếp tục hành trình**.
-5. Từ bản đồ mở **Thêm → Ghi chú** để tạo một ghi chú phụ. Đóng bản đồ, mở **Nhật ký** của chuyến đang chạy, thêm video ngắn từ **Tuỳ chọn nhật ký → Thêm video**. Chỉ quay sau khi ảnh và ghi chú đã xuất hiện.
+5. Từ bản đồ mở **Thêm → Ghi chú** để tạo một ghi chú phụ. Đóng bản đồ, mở **Tôi → Nhật ký → Nhật ký chuyến đang đi**, thêm video ngắn từ **Tuỳ chọn nhật ký → Thêm video**. Chỉ quay sau khi ảnh và ghi chú đã xuất hiện.
 
 ## 10 · 11:00–13:00 · An toàn và xác nhận liên lạc
 
@@ -171,7 +171,7 @@ bash tool/tracking.sh demo
 
 > “Sau chuyến đi, mỗi người có bản tổng kết và nhật ký của riêng mình.”
 
-1. **B rồi A → Chuyến đi → Mở dẫn đường → Kết thúc chuyến đi → Kết thúc**. Quay màn hình tổng kết của A với quãng đường, thời gian lái, điểm dừng, tốc độ, độ cao và cảnh báo. Bấm **Chia sẻ** để xem nội dung chia sẻ thông thường rồi đóng bảng hệ thống.
+1. **B rồi A → Tôi → Chuyến đi → Mở dẫn đường → Kết thúc chuyến đi → Kết thúc**. Quay màn hình tổng kết của A với quãng đường, thời gian lái, điểm dừng, tốc độ, độ cao và cảnh báo. Bấm **Chia sẻ** để xem nội dung chia sẻ thông thường rồi đóng bảng hệ thống.
 2. **A → Xem nhật ký**. Đổi ngày nếu có nhiều ngày, chuyển **Timeline → Bản đồ ảnh**, mở **Tất cả kỷ niệm**. Phát video. Chọn bút chì trên một ghi chú để sửa nội dung, địa điểm, cảm xúc và đánh giá. Nhấn giữ ghi chú phụ ở cảnh 9 để xóa.
 3. Mở menu nhật ký → **Lịch sử cảnh báo**, chọn một bản ghi để xem thời gian, vị trí và trạng thái. Kiểm tra **Hành lý** rồi trở về nhật ký.
 4. **A → Nhóm → phòng chính → Kết thúc nhóm** sau khi hai chuyến riêng đã dừng. Quay mục **Đã kết thúc**. Nếu cần cảnh người thân thấy chuyến kết thúc, dùng liên kết còn hiệu lực từ cảnh 8.
@@ -182,9 +182,9 @@ bash tool/tracking.sh demo
 
 > “Minh muốn đi lại cung đường này. Lưu giúp tìm lại bài đăng, còn sao chép tạo ra một bản kế hoạch Minh có thể tự sửa.”
 
-1. **A → Nhật ký → Một vòng Thủ Đức → Tuỳ chọn nhật ký → Chia sẻ lên cộng đồng**. Kiểm tra điểm dừng, tọa độ, nội dung và ảnh trước khi công khai. Chọn **Cộng đồng**, nhập “Một buổi sáng quanh làng đại học”, thêm thẻ `thuduc, cuoituan` và ảnh bìa, lưu. Mở lại từ **Tổng kết & chia sẻ** để thấy thiết lập đã lưu.
+1. **A → Tôi → Nhật ký → Một vòng Thủ Đức → Tuỳ chọn nhật ký → Chia sẻ lên cộng đồng**. Kiểm tra điểm dừng, tọa độ, nội dung và ảnh trước khi công khai. Chọn **Cộng đồng**, nhập “Một buổi sáng quanh làng đại học”, thêm thẻ `thuduc, cuoituan` và ảnh bìa, lưu. Mở lại từ **Tổng kết & chia sẻ** để thấy thiết lập đã lưu.
 2. **B → Khám phá → Cung đường**. Tìm “Một vòng Thủ Đức”. Thử lọc theo thẻ, quãng đường, đổi **Mới nhất / Phổ biến**, bỏ lọc và tải thêm khi có nhiều bài. Chọn **Thích** và **Lưu** ngay trên thẻ. Sang **Đã lưu** để kiểm tra.
-3. **B** mở chi tiết → xem tuyến, các điểm, kỷ niệm, hồ sơ Mai và danh sách chuyến công khai. Bình luận “Điểm nghỉ có chỗ đổ xăng không?”. **A** mở bình luận → **Xem và trả lời**, phản hồi. **B** tải lại, quay câu trả lời. Tạo một bình luận phụ và tự xóa.
+3. **B** mở chi tiết → xem tuyến, các điểm, kỷ niệm, hồ sơ Mai và danh sách chuyến công khai. Bình luận “Điểm nghỉ có chỗ đổ xăng không?”. **A** mở bình luận → **Trả lời**, nhập phản hồi và gửi. **B** tải lại, bấm **Xem phản hồi** để quay câu trả lời. Tạo một bình luận phụ và tự xóa.
 4. **B → Sao chép thành chuyến nháp** → đặt tên “Thủ Đức lần hai” → **Tạo bản nháp**. Vào **Chuyến đi**, mở bản nháp, sửa một điểm, lưu. Quay lại **Đã lưu**, bỏ lưu và bỏ thích. Bản nháp vẫn ở **Chuyến đi**.
 5. **A** đổi hoặc bỏ bìa, chọn **Chỉ mình tôi** rồi lưu. **B** tải lại danh sách công khai và kiểm tra bản nháp vẫn còn. Không giới thiệu tùy chọn người theo dõi như một tính năng đang hoạt động.
 
@@ -206,7 +206,7 @@ Dùng **D** và các bản ghi thử riêng. Chuẩn bị sẵn một cảnh bá
 
 | Quay riêng | Trình tự và kết quả |
 |---|---|
-| Nhóm riêng và mã mời | A tạo phòng phụ riêng tư, mở **Mời bạn bè** rồi **Đổi mã mời**. B nhập mã mới gồm 6 ký tự tại **Nhóm → Tham gia**. Quay **Rời nhóm** → vào lại. A thử **Xoá khỏi nhóm**, B tải lại. Che mã khi dựng |
+| Nhóm riêng và mã mời | A tạo phòng phụ riêng tư, mở **Mời bạn bè** rồi **Đổi mã mời**. B nhập mã mới gồm 6 ký tự tại **Nhóm → Nhập mã → Tham gia**. Quay **Rời nhóm** → vào lại. A thử **Xoá khỏi nhóm**, B tải lại. Che mã khi dựng |
 | Từ chối và vào ngay | Dùng đoàn phụ còn mở. B gửi yêu cầu, A chọn **Từ chối** kèm lý do. B kiểm tra **Yêu cầu của tôi**. A tắt điều kiện cần duyệt, B thử **Tham gia ngay** từ đoàn công khai còn chỗ |
 | Chạy một mình | Sau cảnh 12, B bắt đầu từ bản nháp sao chép để thấy lựa chọn an toàn cá nhân. Giữ chế độ chia sẻ tắt, mở bản đồ rồi kết thúc. Nếu quay cảnh mở lại ứng dụng bên dưới, thực hiện trước khi kết thúc. Dùng một bản nháp phụ khác để quay **Xoá chuyến nháp** |
 | Mở lại ứng dụng | Trong chuyến phụ, đợi có vị trí rồi chuyển sang ứng dụng khác và quay lại. Sau đó mở lại RoadMate từ đầu, kiểm tra thẻ chuyến đang chạy và **Mở dẫn đường**. Dừng chuyến khi xong |

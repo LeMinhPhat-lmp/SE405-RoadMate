@@ -7,11 +7,12 @@ class CommunityPage extends StatelessWidget {
     required this.api,
     this.runtime,
     this.groups = false,
+    this.saved = false,
     super.key,
   });
   final RoadMateApi api;
   final TripRuntime? runtime;
-  final bool groups;
+  final bool groups, saved;
   @override
   Widget build(BuildContext context) {
     final scrollTabs =
@@ -19,7 +20,11 @@ class CommunityPage extends StatelessWidget {
         MediaQuery.sizeOf(context).width;
     return DefaultTabController(
       length: 3,
-      initialIndex: groups ? 1 : 0,
+      initialIndex: saved
+          ? 2
+          : groups
+          ? 1
+          : 0,
       child: Scaffold(
         appBar: AppBar(
           backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -63,7 +68,8 @@ class CommunityPage extends StatelessWidget {
             _PagedList(
               api,
               '/me/bookmarks',
-              (trip, refresh) => _TripPost(api, trip, refresh, saved: true),
+              (trip, refresh) => _TripPost(api, trip),
+              automatic: true,
               empty: 'Lưu chuyến đi để xem lại tại đây.',
             ),
           ],
@@ -82,7 +88,43 @@ class _Discover extends StatefulWidget {
   State<_Discover> createState() => _DiscoverState();
 }
 
-class _DiscoverState extends State<_Discover> {
+class _DiscoverState extends State<_Discover>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  bool locating = false;
+  Future<void> _nearby() async {
+    if (locating) return;
+    if (filters['nearLat'] != null) {
+      setState(() {
+        filters = {...filters}
+          ..remove('nearLat')
+          ..remove('nearLng')
+          ..remove('radiusKm');
+      });
+      return;
+    }
+    setState(() => locating = true);
+    try {
+      final pos = await currentPositionWithPermission();
+      if (mounted) {
+        setState(
+          () => filters = {
+            ...filters,
+            'nearLat': pos.latitude.toStringAsFixed(3),
+            'nearLng': pos.longitude.toStringAsFixed(3),
+            if (widget.groups) 'radiusKm': 25,
+          },
+        );
+      }
+    } catch (e) {
+      if (mounted) _notice(context, e);
+    } finally {
+      if (mounted) setState(() => locating = false);
+    }
+  }
+
   _Json filters = {};
   String query = '';
   Future<void> filter() async {
@@ -198,55 +240,103 @@ class _DiscoverState extends State<_Discover> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
-        child: Row(
-          children: [
-            Expanded(
-              child: TextField(
-                textInputAction: TextInputAction.search,
-                onSubmitted: (v) => setState(() => query = v),
-                onChanged: (v) {
-                  if (v.isEmpty) setState(() => query = '');
-                },
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: widget.groups
-                      ? 'Tìm đoàn, điểm đến'
-                      : 'Tìm cung đường',
-                  prefixIcon: const Icon(Icons.search),
+  Widget build(BuildContext context) {
+    super.build(context);
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (v) => setState(() => query = v),
+                  onChanged: (v) {
+                    if (v.isEmpty) setState(() => query = '');
+                  },
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: widget.groups
+                        ? 'Tìm đoàn, điểm đến'
+                        : 'Tìm cung đường',
+                    prefixIcon: const Icon(Icons.search),
+                  ),
                 ),
               ),
-            ),
-            IconButton(
-              tooltip: 'Bộ lọc',
-              onPressed: filter,
-              icon: const Icon(Icons.tune),
-            ),
-            if (filters.isNotEmpty)
               IconButton(
-                tooltip: 'Bỏ bộ lọc',
-                onPressed: () => setState(() => filters = {}),
-                icon: const Icon(Icons.filter_alt_off),
+                tooltip: 'Bộ lọc',
+                onPressed: filter,
+                icon: const Icon(Icons.tune),
               ),
-          ],
+              if (filters.isNotEmpty)
+                IconButton(
+                  tooltip: 'Bỏ bộ lọc',
+                  onPressed: () => setState(() => filters = {}),
+                  icon: const Icon(Icons.filter_alt_off),
+                ),
+            ],
+          ),
         ),
-      ),
-      Expanded(
-        child: _PagedList(
-          widget.api,
-          widget.groups ? '/groups/public' : '/feed/trips',
-          (item, refresh) => widget.groups
-              ? _GroupPost(widget.api, item, widget.runtime, refresh)
-              : _TripPost(widget.api, item, refresh),
-          params: {'q': query, ...filters},
-          empty: 'Chưa có kết quả phù hợp.',
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            spacing: 8,
+            children: [
+              if (!widget.groups)
+                for (final e in const {
+                  'recent': 'Mới nhất',
+                  'popular': 'Phổ biến',
+                }.entries)
+                  ChoiceChip(
+                    showCheckmark: false,
+                    label: Text(e.value),
+                    selected: (filters['sort'] ?? 'recent') == e.key,
+                    onSelected: (_) =>
+                        setState(() => filters = {...filters, 'sort': e.key}),
+                  ),
+              FilterChip(
+                label: Text(
+                  locating
+                      ? 'Đang tìm…'
+                      : filters['nearLat'] != null
+                      ? "Trong ${filters['radiusKm'] ?? 25} km"
+                      : 'Gần bạn',
+                ),
+                selected: filters['nearLat'] != null,
+                avatar: const Icon(Icons.near_me_outlined, size: 16),
+                onSelected: locating ? null : (_) => _nearby(),
+              ),
+              if (widget.groups)
+                FilterChip(
+                  label: const Text('Còn chỗ'),
+                  selected: filters['hasSlotsOnly'] ?? true,
+                  onSelected: (v) =>
+                      setState(() => filters = {...filters, 'hasSlotsOnly': v}),
+                ),
+            ],
+          ),
         ),
-      ),
-    ],
-  );
+        Expanded(
+          child: _PagedList(
+            widget.api,
+            widget.groups ? '/groups/public' : '/feed/trips',
+            (item, refresh) => widget.groups
+                ? _GroupPost(widget.api, item, widget.runtime, refresh)
+                : _TripPost(widget.api, item),
+            automatic: true,
+            params: {
+              'q': query,
+              if (widget.groups) 'hasSlotsOnly': true,
+              ...filters,
+            },
+            empty: 'Chưa có kết quả phù hợp.',
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 Widget _cover(String? url) => url == null
@@ -272,10 +362,19 @@ Widget _avatar(_Json person) {
         );
 }
 
-Widget _rider(BuildContext context, RoadMateApi api, _Json owner) => ListTile(
+Widget _rider(
+  BuildContext context,
+  RoadMateApi api,
+  _Json owner, {
+  String? time,
+}) => ListTile(
   leading: _avatar(owner),
   title: Text(owner['name']),
-  subtitle: owner['vehicleType'] == null ? null : Text(owner['vehicleType']),
+  subtitle: Text(
+    _joined([owner['vehicleType'], time]),
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+  ),
   trailing: const Icon(Icons.chevron_right),
   onTap: () => _open(context, _RiderProfile(api, owner['id'])),
 );

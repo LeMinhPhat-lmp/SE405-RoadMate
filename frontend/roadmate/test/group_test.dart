@@ -89,6 +89,7 @@ class FakeGroupBackend extends http.BaseClient {
           'status': 'riding',
           'myRole': 'member',
           'memberCount': 3,
+          if (messages.isNotEmpty) 'lastMessage': messages.last,
         },
       ];
     }
@@ -273,6 +274,37 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets('opening group chat marks the latest visible preview read', (
+      tester,
+    ) async {
+      final backend = FakeGroupBackend();
+      backend.messages.add({
+        'id': 'm1',
+        'groupId': 'g1',
+        'senderId': 'u-dat',
+        'senderName': 'Đạt',
+        'createdAt': DateTime.now().toUtc().toIso8601String(),
+        'type': 'text',
+        'text': 'Hẹn ở cổng trường',
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: GroupsPage(api: apiFor(backend))),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Đạt: Hẹn ở cổng trường'), findsOneWidget);
+      expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isTrue);
+      await tester.tap(find.byTooltip('Mở trò chuyện'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hẹn ở cổng trường'), findsOneWidget);
+      expect(find.text('Cây xăng Thủ Đức'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isFalse);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('join a room by code opens the room', (tester) async {
       final backend = FakeGroupBackend(leaderId: 'u-hung');
       await tester.pumpWidget(
@@ -283,10 +315,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Hội phượt SG – Đà Lạt'), findsOneWidget);
 
+      await tester.tap(find.text('Nhập mã'));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'rm7k2q');
       await tester.tap(find.text('Tham gia'));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
 
       expect(backend.bodies['POST /groups/join'], {'code': 'RM7K2Q'});
       expect(find.byType(GroupRoomPage), findsOneWidget);

@@ -8,6 +8,7 @@ class GroupChatPage extends StatefulWidget {
     required this.group,
     required this.myUserId,
     this.runtime,
+    this.pickPhoto,
     this.pollInterval = const Duration(seconds: 4),
     super.key,
   });
@@ -16,6 +17,7 @@ class GroupChatPage extends StatefulWidget {
   final String? myUserId;
   final TripRuntime? runtime;
   final Duration pollInterval;
+  final Future<XFile?> Function()? pickPhoto;
 
   @override
   State<GroupChatPage> createState() => _GroupChatPageState();
@@ -31,6 +33,46 @@ class _GroupChatPageState extends State<GroupChatPage> {
   final typing = <String, String>{};
   final expiry = <String, Timer>{};
   _Json? reply;
+  ImageProvider? _uploading;
+  // Keep only the most recent local preview outside the visible bubbles.
+  ({String id, ImageProvider image})? _sentPhoto;
+
+  void _clearConversation() {
+    messages.clear();
+    _sentPhoto = null;
+    _uploading = null;
+    reply = null;
+  }
+
+  String? lastRead;
+  void _markRead() {
+    final user = widget.myUserId;
+    if (user == null ||
+        !scroll.hasClients ||
+        scroll.position.extentAfter > 32 ||
+        _revoked ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    final latest = messages.reversed
+        .where((m) => m['isDeleted'] != true)
+        .firstOrNull;
+    final id = latest?['id'];
+    if (id == null || id == lastRead) return;
+    lastRead = id;
+    unawaited(_remember(user, id));
+  }
+
+  Future<void> _remember(String user, String id) async {
+    try {
+      final key = _seenKey(user, groupId);
+      final prefs = await SharedPreferences.getInstance();
+      if (lastRead == id) await prefs.setString(key, id);
+    } catch (_) {
+      // The conversation remains usable without device storage.
+    }
+  }
+
   void _event(String name, _Json event) {
     if (!mounted || _revoked) return;
     final user = event['userId'];
@@ -64,8 +106,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
         case 'RemovedFromGroup':
           _revoked = true;
           online.clear();
-          messages.clear();
-          reply = null;
+          _clearConversation();
           typing.clear();
           _poll?.cancel();
           unawaited(live.close());
@@ -95,6 +136,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
       }
       if (m['replyTo']?['id'] == id) m.remove('replyTo');
     }
+    if (_sentPhoto?.id == id) _sentPhoto = null;
     if (reply?['id'] == id) reply = null;
   }
 
@@ -147,6 +189,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
   @override
   void initState() {
     super.initState();
+    scroll.addListener(_markRead);
     unawaited(_fetch());
     unawaited(live.start());
     _poll = Timer.periodic(widget.pollInterval, (_) => unawaited(_fetch()));
@@ -187,7 +230,10 @@ class _GroupChatPageState extends State<GroupChatPage> {
         final byId = {for (final m in messages) m['id']: m};
         final before = byId.length;
         for (final item in fresh) {
-          if (byId[item['id']]?['isDeleted'] != true) byId[item['id']] = item;
+          final id = item['id'];
+          if (byId[id]?['isDeleted'] == true) continue;
+          if (item['isDeleted'] == true && byId.containsKey(id)) _deleted(id);
+          byId[id] = item;
         }
         setState(() {
           messages
@@ -214,8 +260,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
         if (_revoked) {
           online.clear();
           typing.clear();
-          messages.clear();
-          reply = null;
+          _clearConversation();
           unawaited(live.close());
           _poll?.cancel();
         }
@@ -231,7 +276,8 @@ class _GroupChatPageState extends State<GroupChatPage> {
 
   void _scrollToEnd() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (scroll.hasClients) {
+      if (mounted && scroll.hasClients) {
+        _markRead();
         scroll.animateTo(
           scroll.position.maxScrollExtent,
           duration: const Duration(milliseconds: 250),
@@ -253,15 +299,25 @@ class _GroupChatPageState extends State<GroupChatPage> {
     try {
       String? media;
       if (type == 'image') {
-        final photo = await ImagePicker().pickImage(
-          source: ImageSource.gallery,
-          maxWidth: 1800,
-          imageQuality: 85,
-        );
+        final photo =
+            await (widget.pickPhoto?.call() ??
+                ImagePicker().pickImage(
+                  source: ImageSource.gallery,
+                  maxWidth: 1800,
+                  maxHeight: 1800,
+                  imageQuality: 85,
+                  requestFullMetadata: false,
+                ));
         if (photo == null || _revoked || !mounted) return;
+        if (await photo.length() > 10 * 1024 * 1024) {
+          throw 'Vui lòng chọn ảnh tối đa 10 MB.';
+        }
+        final bytes = await photo.readAsBytes();
+        if (_revoked || !mounted) return;
+        setState(() => _uploading = _thumbnail(MemoryImage(bytes)));
         media = await widget.api.uploadFile(
           '/groups/$groupId/chat/upload-url',
-          photo,
+          XFile.fromData(bytes, name: photo.name, mimeType: photo.mimeType),
         );
         if (_revoked || !mounted) return;
       }
@@ -280,6 +336,12 @@ class _GroupChatPageState extends State<GroupChatPage> {
       setState(() {
         reply = null;
         live.typing('');
+        if (_uploading != null &&
+            !messages.any(
+              (m) => m['id'] == message['id'] && m['isDeleted'] == true,
+            )) {
+          _sentPhoto = (id: message['id'], image: _uploading!);
+        }
         if (!messages.any((item) => item['id'] == message['id'])) {
           messages.add(message);
         }
@@ -293,7 +355,12 @@ class _GroupChatPageState extends State<GroupChatPage> {
         ).showSnackBar(SnackBar(content: Text('Không gửi được: $exception')));
       }
     } finally {
-      if (mounted) setState(() => sending = false);
+      if (mounted) {
+        setState(() {
+          sending = false;
+          _uploading = null;
+        });
+      }
     }
   }
 
@@ -317,6 +384,10 @@ class _GroupChatPageState extends State<GroupChatPage> {
   @override
   Widget build(BuildContext context) {
     final members = groupMembers(widget.group);
+    final route = _joined([
+      widget.group['meeting']?['name'] ?? widget.group['originName'],
+      widget.group['destName'],
+    ], ' → ');
 
     return Scaffold(
       appBar: AppBar(
@@ -339,6 +410,26 @@ class _GroupChatPageState extends State<GroupChatPage> {
       ),
       body: Column(
         children: [
+          if (!_revoked &&
+              route.isNotEmpty &&
+              MediaQuery.viewInsetsOf(context).bottom == 0)
+            Container(
+              color: Theme.of(context).colorScheme.primaryContainer,
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  const Icon(Icons.push_pin_outlined, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      route,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (live.joined && online.isNotEmpty)
             SizedBox(
               height: 36,
@@ -386,14 +477,27 @@ class _GroupChatPageState extends State<GroupChatPage> {
                     controller: scroll,
                     padding: const EdgeInsets.all(16),
                     itemCount: messages.length,
-                    itemBuilder: (context, index) => GestureDetector(
-                      onLongPress: () => _options(messages[index]),
-                      onDoubleTap: () => _options(messages[index]),
-                      child: _MessageBubble(
-                        message: messages[index],
-                        mine: messages[index]['senderId'] == widget.myUserId,
-                      ),
-                    ),
+                    findChildIndexCallback: (key) {
+                      final i = messages.indexWhere(
+                        (m) => ValueKey(m['id']) == key,
+                      );
+                      return i < 0 ? null : i;
+                    },
+                    itemBuilder: (context, index) {
+                      final message = messages[index];
+                      return GestureDetector(
+                        key: ValueKey(message['id']),
+                        onLongPress: () => _options(message),
+                        onDoubleTap: () => _options(message),
+                        child: _MessageBubble(
+                          message: message,
+                          mine: message['senderId'] == widget.myUserId,
+                          preview: _sentPhoto?.id == message['id']
+                              ? _sentPhoto?.image
+                              : null,
+                        ),
+                      );
+                    },
                   ),
           ),
           if (!_revoked)
@@ -404,6 +508,28 @@ class _GroupChatPageState extends State<GroupChatPage> {
                 color: Theme.of(context).colorScheme.surface,
                 child: Column(
                   children: [
+                    if (_uploading != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Row(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Image(
+                                image: _uploading!,
+                                width: 54,
+                                height: 54,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) =>
+                                    const Icon(Icons.photo_outlined),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            const Expanded(child: Text('Đang gửi ảnh…')),
+                            const Icon(Icons.cloud_upload_outlined),
+                          ],
+                        ),
+                      ),
                     if (typing.isNotEmpty)
                       Text(
                         '${typing.values.join(', ')} đang nhập…',
@@ -503,7 +629,12 @@ class _GroupChatPageState extends State<GroupChatPage> {
 }
 
 class _MessageBubble extends StatelessWidget {
-  const _MessageBubble({required this.message, required this.mine});
+  const _MessageBubble({
+    required this.message,
+    required this.mine,
+    this.preview,
+  });
+  final ImageProvider? preview;
   final Map<String, dynamic> message;
   final bool mine;
 
@@ -544,16 +675,8 @@ class _MessageBubble extends StatelessWidget {
           ],
         ),
       );
-    } else if (type == 'image' && message['mediaUrl'] != null) {
-      content = ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: Image.network(
-          message['mediaUrl'] as String,
-          width: 200,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => const Icon(Icons.broken_image),
-        ),
-      );
+    } else if (type == 'image') {
+      content = _ChatPhoto(url: message['mediaUrl'], preview: preview);
     } else if (quick != null) {
       content = Text(
         '${quick.emoji} ${quick.label}',
@@ -577,7 +700,10 @@ class _MessageBubble extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           if (!mine) ...[
-            InitialAvatar(message['senderName'] as String?, radius: 15),
+            _avatar({
+              'name': message['senderName'],
+              'avatarUrl': message['senderAvatarUrl'],
+            }),
             const SizedBox(width: 8),
           ],
           Flexible(
@@ -585,7 +711,12 @@ class _MessageBubble extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
                 color: bubbleColor,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.only(
+                  topLeft: const Radius.circular(18),
+                  topRight: const Radius.circular(18),
+                  bottomLeft: Radius.circular(mine ? 18 : 4),
+                  bottomRight: Radius.circular(mine ? 4 : 18),
+                ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -593,10 +724,10 @@ class _MessageBubble extends StatelessWidget {
                   if (!mine)
                     Text(
                       message['senderName'] as String? ?? '',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
-                        color: RoadMateColors.primaryDeep,
+                        color: Theme.of(context).colorScheme.primary,
                       ),
                     ),
                   if (!deleted && message['replyTo'] != null)
@@ -627,6 +758,84 @@ class _MessageBubble extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+ImageProvider _thumbnail(ImageProvider image) =>
+    ResizeImage(image, width: 600, height: 480, policy: ResizeImagePolicy.fit);
+
+/// Each message has one immutable attachment. Polls can rotate its signed URL.
+/// Keep the decoded thumbnail and use the latest URL for fullscreen and retries.
+class _ChatPhoto extends StatefulWidget {
+  const _ChatPhoto({required this.url, required this.preview});
+  final String? url;
+  final ImageProvider? preview;
+
+  @override
+  State<_ChatPhoto> createState() => _ChatPhotoState();
+}
+
+class _ChatPhotoState extends State<_ChatPhoto> {
+  late ImageProvider? thumbnail = widget.preview ?? _remote();
+  int attempt = 0;
+
+  ImageProvider? _remote() {
+    final url = widget.url;
+    return url == null ? null : _thumbnail(NetworkImage(url));
+  }
+
+  @override
+  void didUpdateWidget(_ChatPhoto old) {
+    super.didUpdateWidget(old);
+    // A realtime echo can precede the upload acknowledgement.
+    if (widget.preview != null && widget.preview != old.preview) {
+      thumbnail = widget.preview;
+    }
+    thumbnail ??= _remote();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final url = widget.url;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: ColoredBox(
+        color: Theme.of(context).colorScheme.surfaceContainerHigh,
+        child: SizedBox(
+          width: 200,
+          height: 160,
+          child: thumbnail == null
+              ? const Center(child: Icon(Icons.image_not_supported_outlined))
+              : GestureDetector(
+                  onTap: url == null ? null : () => _viewPhotos(context, [url]),
+                  child: Image(
+                    key: ValueKey(attempt),
+                    image: thumbnail!,
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    semanticLabel: 'Ảnh trong nhóm',
+                    frameBuilder: (_, child, frame, _) => frame != null
+                        ? child
+                        : const Center(
+                            child: Icon(Icons.photo_outlined, size: 32),
+                          ),
+                    errorBuilder: (_, _, _) => Center(
+                      child: TextButton.icon(
+                        onPressed: url == null
+                            ? null
+                            : () => setState(() {
+                                thumbnail = _remote();
+                                attempt++;
+                              }),
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Tải lại ảnh'),
+                      ),
+                    ),
+                  ),
+                ),
+        ),
       ),
     );
   }
