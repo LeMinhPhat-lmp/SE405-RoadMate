@@ -18,6 +18,55 @@ public class GcsMediaStorage(ServiceAccountCredential serviceAccountCredential, 
   private const string SizeRangeHeader = "x-goog-content-length-range";
   private static readonly Error InvalidMediaPath = Error.Validation("INVALID_MEDIA_PATH", "Đường dẫn media không hợp lệ.");
 
+  private string AvatarPrefix(Guid userId) =>
+    $"https://firebasestorage.googleapis.com/v0/b/{storageOptions.Value.Bucket}/o/users%2F{userId:N}%2Favatars%2F";
+
+  public async Task<Result<string>> UploadAvatarAsync(Guid userId, byte[] png, CancellationToken cancellationToken)
+  {
+    var name = $"{Guid.NewGuid():N}.png";
+    // AvatarUrl is persisted on public profiles. A short-lived signed GET would expire.
+    var token = Guid.NewGuid().ToString();
+    var photo = new Google.Apis.Storage.v1.Data.Object
+    {
+      Bucket = storageOptions.Value.Bucket,
+      Name = $"users/{userId:N}/avatars/{name}",
+      ContentType = "image/png",
+      Metadata = new Dictionary<string, string> { ["firebaseStorageDownloadTokens"] = token }
+    };
+    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    deadline.CancelAfter(TimeSpan.FromSeconds(15));
+    try
+    {
+      using var image = new MemoryStream(png, writable: false);
+      await storageClient.UploadObjectAsync(photo, image, cancellationToken: deadline.Token);
+      return $"{AvatarPrefix(userId)}{name}?alt=media&token={token}";
+    }
+    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+    {
+      logger.LogWarning("Avatar upload timed out for {UserId}", userId);
+      return Error.External("AVATAR_TIMEOUT", "Máy chủ lưu ảnh quá lâu. Vui lòng thử lại.");
+    }
+    catch (Exception e) when (e is GoogleApiException or HttpRequestException or IOException or Google.Apis.Auth.OAuth2.Responses.TokenResponseException)
+    {
+      var status = e is GoogleApiException api ? api.HttpStatusCode : (e as HttpRequestException)?.StatusCode;
+      logger.LogWarning("Avatar upload failed for {UserId} ({Type}, HTTP {Status})", userId, e.GetType().Name, status);
+      return status == System.Net.HttpStatusCode.Forbidden
+        ? Error.External("AVATAR_STORAGE_DENIED", "Máy chủ chưa có quyền ghi ảnh vào kho lưu trữ.")
+        : Error.External("STORAGE_UNAVAILABLE", "Máy chủ không lưu được ảnh. Vui lòng thử lại.");
+    }
+  }
+
+  public Task DeleteAvatarAsync(Guid userId, string url, CancellationToken cancellationToken)
+  {
+    // Existing profiles can contain arbitrary HTTPS URLs. Never delete outside this user's avatar folder.
+    var prefix = AvatarPrefix(userId);
+    if (!url.StartsWith(prefix, StringComparison.Ordinal)) return Task.CompletedTask;
+    var file = url[prefix.Length..].Split('?')[0];
+    if (file.Length != 36 || !file.EndsWith(".png", StringComparison.Ordinal) ||
+        !Guid.TryParseExact(file[..32], "N", out var id)) return Task.CompletedTask;
+    return DeleteObjectAsync($"users/{userId:N}/avatars/{id:N}.png", cancellationToken);
+  }
+
   public static bool IsValidObjectPath(string? objectPath)
   {
     if (string.IsNullOrWhiteSpace(objectPath)) return false;

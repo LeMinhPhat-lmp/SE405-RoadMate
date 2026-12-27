@@ -8,5 +8,6 @@ public interface IAuthService
 {
   Task<Result<UserResponse>> SyncAsync(TokenIdentity tokenIdentity, SyncRequest request, CancellationToken cancellationToken);
   Task<Result<UserResponse>> GetMeAsync(Guid userId, CancellationToken cancellationToken);
+  Task<Result<UserResponse>> UploadAvatarAsync(Guid userId, byte[] png, CancellationToken cancellationToken);
   Task<Result<UserResponse>> UpdateMeAsync(Guid userId, UpdateProfileRequest request, CancellationToken cancellationToken);
 }

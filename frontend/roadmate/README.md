@@ -63,7 +63,7 @@ flutter run
 - Open a finished trip in **Nhật ký → Tổng kết & chia sẻ → Chia sẻ lên cộng đồng**. Public trips include the route and all memories, including coordinates. Select **Chỉ mình tôi** to remove the trip from the public feed. Live tracking links are managed separately under **Thêm** during a ride.
 - Leaders can change visibility, approval rules, pace, capacity and the cover in the room menu under **Cài đặt nhóm**. Review applicants under **Yêu cầu tham gia**. In chat, long-press a message to reply or delete it. Image and video uploads require configured backend storage.
 - On Home, the weather search icon opens a forecast for any place. During navigation, **Thêm → Tên đường** shows the current street and direct travel times to remaining stops. **Đổi giờ về** changes the expected return time. **Thu hồi link theo dõi** disables an existing viewer link.
-- **Tôi → Thông tin cá nhân** accepts an HTTPS avatar URL. The language preference is stored on the account. The interface is in Vietnamese.
+- Tap the photo in **Tôi → Thông tin cá nhân** to view, change or remove it. The language preference is stored on the account. The interface is in Vietnamese.
 
 Use the backend from the same branch for saved publishing settings and the initial chat presence list. Forward the SignalR hub at `/hubs/group-chat` on the API host. Chat can retrieve messages over HTTP during a hub outage. Use `flutter test --no-pub test/api_features_test.dart` for the mock API workflow tests.
 
@@ -77,20 +77,29 @@ Configure the model provider on the backend. The app uses the authenticated Road
 
 Tap the camera badge on **Tôi** or **Thông tin cá nhân** to view, replace or remove the profile photo. Choose a picture from the library or camera, pan and zoom, then tap **Dùng ảnh này**. This saves the photo separately from name and phone edits. The whole square is public, including corners outside the circular guide.
 
-New photos require Firebase sign-in and Cloud Storage. The app uploads a 512 × 512 PNG and sends its HTTPS download URL to `PUT /me`. Clearing the photo sends an empty string. Existing HTTPS photos can still be viewed and removed. Local development login without Firebase cannot upload a new photo.
+Deploy the matching API first, then rebuild the client. Confirm the phone's `ROAD_MATE_API_URL` points to that deployment. Run the following from `frontend/roadmate` with the HTTPS address of your updated API in place of the example host.
 
-For a bucket that denies client uploads by default, merge this block inside the existing `match /b/{bucket}/o` in Firebase Storage rules. Review other matching rules too, since [overlapping grants also apply](https://firebase.google.com/docs/storage/security/core-syntax#overlapping_match_statements). The app publishes the download URL on the profile, so treat the photo as public.
-
-```text
-match /avatars/{uid}/{photo} {
-  allow get, delete: if request.auth != null && request.auth.uid == uid;
-  allow create: if request.auth != null && request.auth.uid == uid
-                && photo.matches('[0-9]+[.]png')
-                && request.resource.contentType == 'image/png'
-                && request.resource.size > 0
-                && request.resource.size <= 2 * 1024 * 1024;
-}
+```bash
+flutter pub get
+flutter run --dart-define=ROAD_MATE_API_URL=https://your-api.example/api/v1
 ```
+
+A physical phone needs a reachable API address. The default configuration targets Northflank. Hot reload alone cannot remove the old native storage plugin or apply a new build-time URL.
+
+**Upload flow.** Tapping **Dùng ảnh này** sends a single authenticated `PUT /api/v1/me/avatar` with a JSON `png` field containing a base64-encoded 512 × 512 PNG (up to 2 MiB decoded). The API writes a unique object under `users/{internalUserId}/avatars/`, saves the download URL and returns the updated profile. The app no longer writes directly to Firebase Storage. The URL allows anyone who has it to see the photo. Treat the photo as public. Removing it uses `PUT /api/v1/me` with an empty `avatarUrl`. Cleanup of replaced API-managed files is best effort. Older client-uploaded and external files are left alone.
+
+**Backend setup.** Configure `Firebase__CredentialPath` with the path to a service account file mounted on the server and `Storage__Bucket` with the Firebase bucket name without `gs://`. The service account needs permission to create objects and to delete old ones in the avatar folder. Keep credentials on the server. No client write rule is needed. Restart the API after configuration changes.
+
+| Symptom | Check |
+|---|---|
+| No API call | Check the installed build, API origin and signed-in session. Canceling the picker or crop screen sends nothing. An accepted upload logs `Avatar upload started` before the bucket write. The standard HTTP log appears at completion. |
+| 404 or 405 | Check that the API version and reverse proxy serve `PUT /api/v1/me/avatar`. |
+| 401 or 403 from RoadMate | Check the account session and access to the API. |
+| `STORAGE_NOT_CONFIGURED` | Check the bucket name and whether the API loaded its credential file at startup. |
+| `AVATAR_STORAGE_DENIED` | Check the backend service account's write access to that bucket. Changing phone gallery permissions will not fix this error. |
+| `AVATAR_TIMEOUT` or no confirmation | The storage operation has a 15-second deadline. The client stops waiting after 25 seconds. Pull down on **Tôi** to reload before retrying in case the write completed. |
+
+For a smoke test, save a new photo, reload **Tôi**, check the public profile from a second test account, then replace and remove the photo. Keep the URL token, authorization headers and image body out of logs and recordings.
 
 Open **Tôi → Thông tin cá nhân** or the pencil. The name syncs to the account. An old email-as-name is repaired automatically when the Firebase account provides a display name. Use the editor when that name is unavailable.
 

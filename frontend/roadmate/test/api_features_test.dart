@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -40,23 +41,12 @@ Future<void> tap(WidgetTester t, Finder finder) async {
 
 class _Photos extends AvatarPhotos {
   Uint8List? selected;
-  Uint8List? uploaded;
   ImageSource? source;
-  final removed = <String>[];
   @override
   Future<Uint8List?> pick(ImageSource value) async {
     source = value;
     return selected;
   }
-
-  @override
-  Future<String> upload(Uint8List png) async {
-    uploaded = png;
-    return 'https://example.test/new.png';
-  }
-
-  @override
-  Future<void> removeOwned(String url) async => removed.add(url);
 }
 
 // Image codecs complete on the engine thread, outside the fake test clock.
@@ -118,11 +108,14 @@ void main() {
     'avatar selection can be cancelled and only publishes a confirmed square crop',
     (t) async {
       final photos = _Photos();
+      Uint8List? uploaded;
       String? saved;
       String? shown;
       final api = backend((path, request) {
-        expect(path, 'PUT /api/v1/me');
-        saved = jsonDecode(request.body)['avatarUrl'];
+        expect(path, 'PUT /api/v1/me/avatar');
+        expect(request.headers['X-Dev-Uid'], 'user1');
+        uploaded = base64Decode(jsonDecode(request.body)['png']);
+        saved = 'https://example.test/new.png';
         return {'avatarUrl': saved};
       });
       await show(
@@ -148,7 +141,7 @@ void main() {
       await choose();
       await t.pumpAndSettle();
       expect(photos.source, ImageSource.gallery);
-      expect(photos.uploaded, isNull);
+      expect(uploaded, isNull);
       await tap(t, find.byTooltip('Thay đổi ảnh đại diện'));
       await tap(t, find.text('Chụp ảnh mới'));
       expect(photos.source, ImageSource.camera);
@@ -169,7 +162,7 @@ void main() {
         () => find.text('Dùng ảnh này').evaluate().isNotEmpty,
       );
       await tap(t, find.text('Huỷ'));
-      expect(photos.uploaded, isNull);
+      expect(uploaded, isNull);
       expect(saved, isNull);
       await choose();
       await _pumpUntil(
@@ -182,10 +175,41 @@ void main() {
       await _pumpUntil(t, () => shown != null);
       expect(saved, 'https://example.test/new.png');
       expect(shown, saved);
-      expect(photos.removed, ['https://example.test/old.png']);
-      final png = ByteData.sublistView(photos.uploaded!);
+      final png = ByteData.sublistView(uploaded!);
       expect(png.getUint32(16), 512);
       expect(png.getUint32(20), 512);
+    },
+  );
+
+  testWidgets(
+    'a stalled avatar save releases the busy state after 25 seconds',
+    (t) async {
+      final stalled = Completer<http.Response>();
+      final api = RoadMateApi(MockClient((_) => stalled.future));
+      await show(
+        t,
+        Scaffold(
+          body: EditableAvatar(
+            api: api,
+            name: 'Mai',
+            url: 'https://example.test/old.png',
+            onChanged: (_) =>
+                fail('A timed out write cannot confirm a photo change'),
+          ),
+        ),
+      );
+      final photo = find.byTooltip('Thay đổi ảnh đại diện');
+      await tap(t, photo);
+      await tap(t, find.text('Xoá ảnh đại diện'));
+      await t.tap(find.text('Xoá'));
+      await t.pump();
+      await t.pump(const Duration(seconds: 26));
+      await t.pump(const Duration(milliseconds: 500));
+      expect(find.textContaining('Chưa nhận được xác nhận'), findsOneWidget);
+      await tap(t, photo);
+      expect(find.text('Xem ảnh đại diện'), findsOneWidget);
+      stalled.complete(http.Response('{}', 200));
+      await t.pumpAndSettle();
     },
   );
 
@@ -215,7 +239,6 @@ void main() {
     await tap(t, find.text('Xoá'));
     expect(find.text('Update failed'), findsOneWidget);
     expect(changed, isFalse);
-    expect(photos.removed, isEmpty);
   });
 
   const summary = {
