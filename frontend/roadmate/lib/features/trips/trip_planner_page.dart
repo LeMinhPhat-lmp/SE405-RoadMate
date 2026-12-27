@@ -302,7 +302,10 @@ class _TripPlannerPageState extends State<TripPlannerPage>
     ),
     title: Text(
       label,
-      style: const TextStyle(color: RoadMateColors.muted, fontSize: 12),
+      style: TextStyle(
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+        fontSize: 12,
+      ),
     ),
     subtitle: Text(
       place?['name']?.toString() ?? 'Chạm để chọn',
@@ -311,7 +314,9 @@ class _TripPlannerPageState extends State<TripPlannerPage>
       style: TextStyle(
         fontSize: 15,
         fontWeight: FontWeight.w700,
-        color: place == null ? RoadMateColors.muted : null,
+        color: place == null
+            ? Theme.of(context).colorScheme.onSurfaceVariant
+            : null,
       ),
     ),
     trailing: trailing,
@@ -497,9 +502,13 @@ class _TripPlannerPageState extends State<TripPlannerPage>
                         child: loading
                             ? const Text('Đang tính lộ trình…')
                             : route == null
-                            ? const Text(
+                            ? Text(
                                 'Chọn điểm đi và điểm đến',
-                                style: TextStyle(color: RoadMateColors.muted),
+                                style: TextStyle(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                ),
                               )
                             : Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -513,8 +522,10 @@ class _TripPlannerPageState extends State<TripPlannerPage>
                                   ),
                                   Text(
                                     '${waypoints.length} điểm dừng · xe máy',
-                                    style: const TextStyle(
-                                      color: RoadMateColors.muted,
+                                    style: TextStyle(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
                                     ),
                                   ),
                                 ],

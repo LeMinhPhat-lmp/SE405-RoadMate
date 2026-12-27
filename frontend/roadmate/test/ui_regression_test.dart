@@ -40,7 +40,14 @@ class _FakeBackend extends http.BaseClient {
     final path = request.url.path;
     paths.add(path);
     Object body = <String, Object>{};
+    if (path.endsWith('/trips/paged')) {
+      body = {
+        'items': [trip],
+        'hasMore': false,
+      };
+    }
     if (path.endsWith('/trips')) body = [trip];
+    if (path.endsWith('/feed/trips')) body = {'items': [], 'hasMore': false};
     if (path.endsWith('/emergency-contacts')) body = <Object>[];
     if (path.endsWith('/groups')) body = <Object>[];
     if (path.endsWith('/memories')) body = <Object>[];
@@ -319,10 +326,10 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    final tripsBefore = count(backend.paths, '/trips');
+    final tripsBefore = count(backend.paths, '/trips/paged');
     await openTab('Chuyến đi');
     expect(find.text('Chuyến đi của bạn'), findsOneWidget);
-    expect(count(backend.paths, '/trips'), greaterThan(tripsBefore));
+    expect(count(backend.paths, '/trips/paged'), greaterThan(tripsBefore));
 
     expect(find.textContaining('Nhấn +'), findsOneWidget);
     await openTab('Nhật ký');
@@ -336,7 +343,47 @@ void main() {
     await openTab('Tôi');
     expect(find.text('Minh Khang'), findsWidgets);
     expect(find.text('AN TOÀN'), findsOneWidget);
+    await openTab('Khám phá');
+    expect(find.text('Cộng đồng'), findsOneWidget);
+    expect(count(backend.paths, '/feed/trips'), 1);
   });
+
+  testWidgets(
+    'dark compact and tablet navigation keep the current page when resized',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: RoadMateTheme.dark(),
+          home: Shell(
+            api: RoadMateApi(_FakeBackend(), baseUrl: 'http://x/api/v1'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('SOS'), findsOneWidget);
+      final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+      expect((bar.destinations.last as NavigationDestination).label, 'Tôi');
+      await tester.tap(find.byTooltip('Hồ sơ của tôi'));
+      await tester.pumpAndSettle();
+      expect(find.text('AN TOÀN'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.book_outlined));
+      await tester.pumpAndSettle();
+      expect(find.text('CHUYẾN ĐÃ ĐI'), findsOneWidget);
+      tester.view.physicalSize = const Size(1024, 768);
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigationRail), findsOneWidget);
+      final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
+      expect((rail.destinations.last.label as Text).data, 'Tôi');
+      expect(find.byType(NavigationBar), findsNothing);
+      expect(find.text('CHUYẾN ĐÃ ĐI'), findsOneWidget);
+      await tester.tap(find.text('Khám phá'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cộng đồng'), findsOneWidget);
+    },
+  );
 
   testWidgets('trip summary has no overflow on a narrow phone', (tester) async {
     tester.view.physicalSize = const Size(1080, 2340);

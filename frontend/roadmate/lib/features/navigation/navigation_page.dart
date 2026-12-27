@@ -217,6 +217,27 @@ class _NavigationPageState extends State<NavigationPage> {
     }
   }
 
+  Future<void> _revoke(String id) async {
+    if (!await _confirm(
+      context,
+      'Thu hồi link theo dõi?',
+      'Thu hồi',
+      detail: 'Người nhận sẽ không thể tiếp tục theo dõi bằng link này.',
+    )) {
+      return;
+    }
+    try {
+      await widget.api._request('DELETE', '/trips/$id/tracking-link');
+      runtime.updateActiveTrip(id, {'trackingUrl': null, 'liveShare': false});
+      if (mounted) {
+        setState(() => trackingUrl = null);
+        _notice(context, 'Đã thu hồi link');
+      }
+    } catch (e) {
+      if (mounted) _notice(context, e);
+    }
+  }
+
   Future<void> _share() async {
     final id = runtime.activeTripId;
     if (id == null) return;
@@ -224,6 +245,10 @@ class _NavigationPageState extends State<NavigationPage> {
       if (trackingUrl == null) {
         final link = await widget.api.createTrackingLink(id);
         trackingUrl = link['url'] as String? ?? link['token'] as String?;
+        runtime.updateActiveTrip(id, {
+          'trackingUrl': trackingUrl,
+          'liveShare': true,
+        });
       }
       if (trackingUrl == null) throw Exception('Chưa tạo được link theo dõi.');
       final url = trackingShareUrl(
@@ -285,6 +310,21 @@ class _NavigationPageState extends State<NavigationPage> {
         ),
       ),
       (Icons.local_cafe_outlined, 'Nghỉ chân', _rest),
+      (
+        Icons.backpack_outlined,
+        'Hành lý',
+        () => _openTool(InventoryPage(api: widget.api, tripId: tripId)),
+      ),
+      (
+        Icons.schedule,
+        'Đổi giờ về',
+        () => _extendReturn(context, runtime, tripId),
+      ),
+      (
+        Icons.signpost_outlined,
+        'Tên đường',
+        () => _openTool(_RoadInfo(runtime)),
+      ),
       (
         Icons.photo_camera_outlined,
         'Chụp ảnh',
@@ -457,6 +497,15 @@ class _NavigationPageState extends State<NavigationPage> {
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => Navigator.pop(sheet, _share),
                       ),
+                      if (trackingUrl != null)
+                        ListTile(
+                          leading: const Icon(Icons.link_off),
+                          title: const Text('Thu hồi link theo dõi'),
+                          onTap: () => Navigator.pop<VoidCallback>(
+                            sheet,
+                            () => _revoke(tripId),
+                          ),
+                        ),
                       const Divider(height: 1),
                       const SectionLabel('Giao diện bản đồ'),
                       FittedBox(

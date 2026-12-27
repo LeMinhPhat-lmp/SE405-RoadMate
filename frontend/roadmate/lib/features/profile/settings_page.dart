@@ -21,6 +21,8 @@ class _SettingsPageState extends State<SettingsPage> {
       widget.me['crashSensitivity'] as String? ?? 'medium';
   late int idleMinutes = (widget.me['idleMinutes'] as num?)?.toInt() ?? 15;
   String? error;
+  late String language = widget.me['language'] ?? 'vi';
+  bool savingLanguage = false;
 
   Future<void> _sync({String? crashSensitivity, int? idle}) async {
     try {
@@ -146,9 +148,32 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
               ),
-              const ListTile(
-                title: Text('Ngôn ngữ'),
-                trailing: Text('Tiếng Việt'),
+              ListTile(
+                title: const Text('Ngôn ngữ ưu tiên'),
+                subtitle: const Text(
+                  'Lưu trong hồ sơ. Giao diện hiện dùng tiếng Việt.',
+                ),
+                trailing: DropdownButton<String>(
+                  value: language.startsWith('en') ? 'en' : 'vi',
+                  items: const [
+                    DropdownMenuItem(value: 'vi', child: Text('Tiếng Việt')),
+                    DropdownMenuItem(value: 'en', child: Text('English')),
+                  ],
+                  onChanged: savingLanguage
+                      ? null
+                      : (v) async {
+                          if (v == null) return;
+                          setState(() => savingLanguage = true);
+                          try {
+                            await widget.api.updateMe(language: v);
+                            if (mounted) setState(() => language = v);
+                          } catch (e) {
+                            if (mounted) setState(() => error = '$e');
+                          } finally {
+                            if (mounted) setState(() => savingLanguage = false);
+                          }
+                        },
+                ),
               ),
               if (widget.runtime != null)
                 AnimatedBuilder(

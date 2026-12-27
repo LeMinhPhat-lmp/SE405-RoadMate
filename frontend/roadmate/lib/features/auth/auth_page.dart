@@ -116,21 +116,31 @@ class _AuthPageState extends State<AuthPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Container(
-                    width: 56,
-                    height: 56,
-                    decoration: BoxDecoration(
-                      color: RoadMateColors.rideHeader,
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: const Icon(Icons.navigation, color: Colors.white),
+                const _JourneyBanner(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.navigation_rounded,
+                        color: Color(0xffb9f5aa),
+                        size: 32,
+                      ),
+                      SizedBox(height: 10),
+                      Text(
+                        'RoadMate',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 25,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -.5,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 20),
                 Text(
-                  registering ? 'Tạo tài khoản' : 'Chào mừng trở lại 👋',
+                  registering ? 'Tạo tài khoản' : 'Chào mừng trở lại',
                   style: const TextStyle(
                     fontSize: 28,
                     fontWeight: FontWeight.w800,
@@ -141,7 +151,9 @@ class _AuthPageState extends State<AuthPage> {
                   registering
                       ? 'Chỉ mất 1 phút để sẵn sàng lên đường'
                       : 'Đăng nhập để tiếp tục hành trình của bạn',
-                  style: const TextStyle(color: RoadMateColors.muted),
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
                 const SizedBox(height: 28),
                 if (registering)
@@ -150,14 +162,20 @@ class _AuthPageState extends State<AuthPage> {
                     maxLength: 200,
                     textInputAction: TextInputAction.next,
                     textCapitalization: TextCapitalization.words,
-                    decoration: const InputDecoration(labelText: 'Họ và tên'),
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.person_outline),
+                      labelText: 'Họ và tên',
+                    ),
                   ),
                 if (registering) const SizedBox(height: 12),
                 TextField(
                   controller: email,
                   keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(labelText: 'Email'),
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.mail_outline),
+                    labelText: 'Email',
+                  ),
                 ),
                 const SizedBox(height: 12),
                 TextField(
@@ -167,6 +185,7 @@ class _AuthPageState extends State<AuthPage> {
                   autocorrect: false,
                   onSubmitted: (_) => submit(),
                   decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.lock_outline),
                     labelText: 'Mật khẩu',
                     suffixIcon: IconButton(
                       tooltip: revealPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu',

@@ -29,6 +29,7 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
     text: widget.me['devicePhone'] as String?,
   );
   bool saving = false;
+  late String? avatar = widget.me['avatarUrl'];
   String? error;
 
   @override
@@ -57,7 +58,9 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
       error = null;
     });
     try {
-      if (displayName.isNotEmpty && displayName != widget.me['name']) {
+      final changed =
+          displayName.isNotEmpty && displayName != widget.me['name'];
+      if (changed) {
         await widget.api.updateMe(name: displayName);
         if (FirebaseBridge.available) {
           await FirebaseAuth.instance.currentUser?.updateDisplayName(
@@ -85,7 +88,15 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
     body: ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        Center(child: InitialAvatar(name.text, radius: 40)),
+        Center(
+          child: EditableAvatar(
+            api: widget.api,
+            name: name.text,
+            url: avatar,
+            radius: 44,
+            onChanged: (value) => setState(() => avatar = value),
+          ),
+        ),
         const SizedBox(height: 20),
         TextField(
           controller: name,
@@ -118,6 +129,7 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
             helperText: 'Chỉ lưu trên thiết bị này, chưa xác minh. Không dùng để nhận cảnh báo. Để trống để xoá.',
           ),
         ),
+        const SizedBox(height: 12),
         if (error != null) ErrorBanner(error!),
         const SizedBox(height: 24),
         FilledButton(

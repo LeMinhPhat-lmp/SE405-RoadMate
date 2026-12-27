@@ -239,7 +239,7 @@ class _ShellState extends State<Shell> {
   /// One signal per tab: bumped when the tab is opened again, and for all
   /// tabs after a trip starts or finishes, so no tab shows stale data.
   final List<ValueNotifier<int>> _refresh = List.generate(
-    5,
+    6,
     (_) => ValueNotifier(0),
   );
   int _seenDataVersion = 0;
@@ -361,87 +361,144 @@ class _ShellState extends State<Shell> {
         tripId: runtime.activeTripId ?? activeTripId,
         refresh: _refresh[2],
       ),
-      // Emergency contacts moved to the profile tab (Figma RM/31).
       GroupsPage(api: widget.api, runtime: runtime, refresh: _refresh[3]),
-      ProfilePage(api: widget.api, runtime: runtime, refresh: _refresh[4]),
+      if (index == 4)
+        CommunityPage(
+          api: widget.api,
+          runtime: runtime,
+          key: ValueKey(_refresh[4].value),
+        )
+      else
+        const SizedBox.shrink(),
+      ProfilePage(api: widget.api, runtime: runtime, refresh: _refresh[5]),
     ];
+    const destinations = [
+      NavigationDestination(
+        icon: Icon(Icons.home_outlined),
+        selectedIcon: Icon(Icons.home),
+        label: 'Trang chủ',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.route_outlined),
+        selectedIcon: Icon(Icons.route),
+        label: 'Chuyến đi',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.book_outlined),
+        selectedIcon: Icon(Icons.book),
+        label: 'Nhật ký',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.groups_outlined),
+        selectedIcon: Icon(Icons.groups),
+        label: 'Nhóm',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.explore_outlined),
+        selectedIcon: Icon(Icons.explore),
+        label: 'Khám phá',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.person_outline),
+        selectedIcon: Icon(Icons.person),
+        label: 'Tôi',
+      ),
+    ];
+    final width = MediaQuery.sizeOf(context).width;
+    final rail = width >= 900;
+    final compact =
+        width < 350 || MediaQuery.textScalerOf(context).scale(11) > 12.5;
     return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            if (widget.startupError != null)
-              MaterialBanner(
-                content: Text(
-                  'Chưa đồng bộ được tài khoản: ${widget.startupError}',
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: widget.onRetryStartup,
-                    child: const Text('Thử lại'),
+      body: Row(
+        children: [
+          if (rail)
+            NavigationRail(
+              scrollable: true,
+              minWidth: 104,
+              groupAlignment: 0,
+              labelType: NavigationRailLabelType.all,
+              selectedIndex: index,
+              onDestinationSelected: _selectTab,
+              destinations: [
+                for (final d in destinations)
+                  NavigationRailDestination(
+                    icon: d.icon,
+                    selectedIcon: d.selectedIcon,
+                    label: Text(d.label),
                   ),
-                ],
-              ),
-            if (runtime.alerts.active)
-              _ActiveBanner(
-                color: RoadMateColors.danger,
-                icon: Icons.emergency,
-                text: 'Cảnh báo khẩn cấp đang hoạt động',
-                onTap: () => unawaited(
-                  Navigator.of(context).push(AlertActivePage.route(runtime)),
+              ],
+            ),
+          Expanded(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 800),
+                child: SafeArea(
+                  child: Column(
+                    children: [
+                      if (widget.startupError != null)
+                        MaterialBanner(
+                          content: Text(
+                            'Chưa đồng bộ được tài khoản: ${widget.startupError}',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: widget.onRetryStartup,
+                              child: const Text('Thử lại'),
+                            ),
+                          ],
+                        ),
+                      if (runtime.alerts.active)
+                        _ActiveBanner(
+                          color: RoadMateColors.danger,
+                          icon: Icons.emergency,
+                          text: 'Cảnh báo khẩn cấp đang hoạt động',
+                          onTap: () => unawaited(
+                            Navigator.of(context)
+                                .push(AlertActivePage.route(runtime)),
+                          ),
+                        )
+                      else if (runtime.isTracking)
+                        _ActiveBanner(
+                          color: RoadMateColors.primaryDeep,
+                          icon: Icons.navigation,
+                          text: runtime.resting
+                              ? 'Đang nghỉ chân · chạm để mở dẫn đường'
+                              : 'Chuyến đi đang chạy · chạm để mở dẫn đường',
+                          onTap: _openNavigation,
+                        ),
+                      Expanded(
+                        child: IndexedStack(
+                          index: index,
+                          children: [
+                            for (var i = 0; i < pages.length; i++)
+                              KeyedSubtree(
+                                key: ValueKey('tab-$i'),
+                                child: pages[i],
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              )
-            else if (runtime.isTracking)
-              _ActiveBanner(
-                color: RoadMateColors.primaryDeep,
-                icon: Icons.navigation,
-                text: runtime.resting
-                    ? 'Đang nghỉ chân · chạm để mở dẫn đường'
-                    : 'Chuyến đi đang chạy · chạm để mở dẫn đường',
-                onTap: _openNavigation,
-              ),
-            Expanded(
-              child: IndexedStack(
-                index: index,
-                children: [
-                  for (var i = 0; i < pages.length; i++)
-                    KeyedSubtree(key: ValueKey('tab-$i'), child: pages[i]),
-                ],
               ),
             ),
-          ],
-        ),
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: index,
-        onDestinationSelected: _selectTab,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Trang chủ',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.route_outlined),
-            selectedIcon: Icon(Icons.route),
-            label: 'Chuyến đi',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.book_outlined),
-            selectedIcon: Icon(Icons.book),
-            label: 'Nhật ký',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.groups_outlined),
-            selectedIcon: Icon(Icons.groups),
-            label: 'Nhóm',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person),
-            label: 'Tôi',
           ),
         ],
       ),
+      bottomNavigationBar: rail
+          ? null
+          : NavigationBar(
+              height: MediaQuery.textScalerOf(context).scale(11) > 12.5
+                  ? 90
+                  : null,
+              selectedIndex: index,
+              onDestinationSelected: _selectTab,
+              labelBehavior: compact
+                  ? NavigationDestinationLabelBehavior.onlyShowSelected
+                  : NavigationDestinationLabelBehavior.alwaysShow,
+              destinations: destinations,
+            ),
     );
   }
 }

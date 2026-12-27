@@ -128,9 +128,11 @@ class _NoteSheetState extends State<_NoteSheet> {
           'Ghi chú nhanh',
           style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
         ),
-        const Text(
+        Text(
           'Tự động gắn vị trí & thời gian vào nhật ký',
-          style: TextStyle(color: RoadMateColors.muted),
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
         const SizedBox(height: 12),
         TextField(

@@ -19,31 +19,23 @@ class _TripsPageState extends State<TripsPage> with RefreshableTab<TripsPage> {
   @override
   ValueListenable<int>? get refreshSignal => widget.refresh;
 
-  late Future<List<Map<String, dynamic>>> trips;
-
+  int version = 0;
   @override
-  void initState() {
-    super.initState();
-    trips = widget.api.getTrips();
+  void reload() {
+    if (mounted) setState(() => version++);
   }
 
   @override
-  void reload() => setState(() {
-    trips = widget.api.getTrips();
-  });
-
-  @override
-  Widget build(BuildContext context) => RefreshIndicator(
-    onRefresh: () async => reload(),
-    child: ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        Row(
+  Widget build(BuildContext context) => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+        child: Row(
           children: [
-            const Expanded(
+            Expanded(
               child: Text(
                 'Chuyến đi của bạn',
-                style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
+                style: Theme.of(context).textTheme.headlineSmall,
               ),
             ),
             IconButton.filledTonal(
@@ -75,40 +67,25 @@ class _TripsPageState extends State<TripsPage> with RefreshableTab<TripsPage> {
             ),
           ],
         ),
-        const SizedBox(height: 16),
-        FutureBuilder<List<Map<String, dynamic>>>(
-          future: trips,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError) {
-              return ErrorBanner(snapshot.error.toString());
-            }
-            final values = (snapshot.data ?? []).where(
-              (trip) => trip['status'] != 'finished',
-            );
-            if (values.isEmpty) {
-              return const EmptyState(
-                text: 'Nhấn + để lập chuyến mới. Xem các chuyến đã đi trong Nhật ký.',
-              );
-            }
-            return Column(
-              children: values
-                  .map(
-                    (trip) => TripCard(
-                      api: widget.api,
-                      runtime: widget.runtime,
-                      trip: trip,
-                      onChanged: reload,
-                    ),
-                  )
-                  .toList(),
-            );
-          },
+      ),
+      Expanded(
+        child: _PagedList(
+          widget.api,
+          '/trips/paged',
+          (trip, refresh) => TripCard(
+            key: ValueKey(trip['id']),
+            api: widget.api,
+            runtime: widget.runtime,
+            trip: trip,
+            onChanged: refresh,
+          ),
+          key: ValueKey(version),
+          include: (trip) => trip['status'] != 'finished',
+          empty:
+              'Nhấn + để lập chuyến mới. Xem các chuyến đã đi trong Nhật ký.',
         ),
-      ],
-    ),
+      ),
+    ],
   );
 }
 
@@ -223,104 +200,262 @@ class _TripCardState extends State<TripCard> {
   Widget build(BuildContext context) {
     final active = status == 'active';
     final start = parseTime(widget.trip['startTime']);
+    return _TripPanel(
+      trip: widget.trip,
+      busy: loading,
+      startLabel: active
+          ? 'Mở dẫn đường'
+          : status == 'finished'
+          ? 'Tổng kết'
+          : 'Bắt đầu',
+      onStart: active
+          ? _resume
+          : status == 'finished'
+          ? _summary
+          : _start,
+      onWeather: status == 'finished'
+          ? null
+          : () => _open(context, TripWeatherPage(api: widget.api, tripId: id)),
+      onEdit: status == 'draft' ? _edit : null,
+      onDelete: status == 'draft' ? _delete : null,
+      onInventory: () =>
+          _open(context, InventoryPage(api: widget.api, tripId: id)),
+      onHistory: active
+          ? () => _open(context, _AlertHistory(widget.api, id))
+          : null,
+      statusLabel: statusLabel(status),
+      date: start == null ? null : formatDate(start),
+    );
+  }
+}
+
+/// The same controls stay in the same position on Home and Trips.
+class _TripPanel extends StatelessWidget {
+  const _TripPanel({
+    required this.trip,
+    required this.onStart,
+    required this.onInventory,
+    this.onWeather,
+    this.onHistory,
+    this.onEdit,
+    this.onDelete,
+    this.statusLabel = 'Bản nháp',
+    this.startLabel = 'Bắt đầu',
+    this.date,
+    this.busy = false,
+  });
+  final _Json trip;
+  final bool busy;
+  final String statusLabel, startLabel;
+  final String? date;
+  final VoidCallback onInventory;
+  final VoidCallback? onStart;
+  final VoidCallback? onEdit, onWeather, onHistory, onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final draft = trip['status'] == 'draft';
+    final tint = draft ? RoadMateColors.warningText(context) : scheme.primary;
     return Card(
+      clipBehavior: Clip.antiAlias,
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                CircleAvatar(
-                  backgroundColor: active
-                      ? RoadMateColors.primary
-                      : RoadMateColors.primarySoft,
-                  child: Icon(
-                    active ? Icons.navigation : Icons.route,
-                    color: active ? Colors.white : RoadMateColors.primaryDeep,
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tint.withValues(alpha: .1),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    statusLabel,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: tint,
+                    ),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.trip['title'] as String? ?? 'Chuyến đi',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 16,
+                  child: Text(
+                    _joined([date, formatKm(asDouble(trip['distanceKm']))]),
+                    style: TextStyle(
+                      color: scheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+                if (onEdit != null || onDelete != null)
+                  PopupMenuButton<String>(
+                    tooltip: 'Tuỳ chọn chuyến đi',
+                    enabled: !busy,
+                    icon: const Icon(Icons.more_horiz),
+                    constraints: const BoxConstraints(minWidth: 162),
+                    onSelected: (v) {
+                      if (v == 'edit') {
+                        onEdit?.call();
+                      } else {
+                        onDelete?.call();
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      if (onEdit != null)
+                        const PopupMenuItem(
+                          value: 'edit',
+                          child: Row(
+                            children: [
+                              Icon(Icons.edit_outlined, size: 20),
+                              SizedBox(width: 10),
+                              Text('Sửa chuyến'),
+                            ],
+                          ),
                         ),
-                      ),
-                      Text(
-                        '${widget.trip['originName']} → ${widget.trip['destName']}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        '${statusLabel(status)} · ${formatKm(asDouble(widget.trip['distanceKm']))}'
-                        '${start == null ? '' : ' · ${formatDate(start)}'}',
-                        style: const TextStyle(color: RoadMateColors.muted),
-                      ),
+                      if (onDelete != null)
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.delete_outline,
+                                size: 20,
+                                color: scheme.error,
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                'Xoá',
+                                style: TextStyle(color: scheme.error),
+                              ),
+                            ],
+                          ),
+                        ),
                     ],
                   ),
-                ),
               ],
             ),
+            Text(
+              trip['title'] ?? 'Chuyến đi',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 12),
+            _Endpoints(trip['originName'], trip['destName']),
+            const SizedBox(height: 12),
+            const Divider(height: 1),
             const SizedBox(height: 10),
             Row(
               children: [
-                if (status != 'finished')
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: busy ? null : onStart,
+                    icon: busy
+                        ? SizedBox.square(
+                            dimension: 17,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: scheme.primary,
+                            ),
+                          )
+                        : Icon(
+                            draft
+                                ? Icons.near_me_rounded
+                                : Icons.navigation_rounded,
+                            size: 19,
+                          ),
+                    label: Text(
+                      busy ? 'Đang xử lý…' : startLabel,
+                      textAlign: TextAlign.center,
+                    ),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (MediaQuery.sizeOf(context).width >= 350 && draft)
+                  TextButton.icon(
+                    onPressed: onInventory,
+                    icon: const Icon(Icons.backpack_outlined, size: 20),
+                    label: const Text('Hành lý'),
+                  )
+                else
+                  IconButton(
+                    tooltip: 'Hành lý',
+                    onPressed: onInventory,
+                    icon: const Icon(Icons.backpack_outlined),
+                  ),
+                if (onHistory != null)
+                  IconButton(
+                    tooltip: 'Cảnh báo',
+                    icon: const Icon(Icons.history),
+                    onPressed: onHistory,
+                  ),
+                if (onWeather != null)
                   IconButton(
                     tooltip: 'Thời tiết trên tuyến',
                     icon: const Icon(Icons.cloud_outlined),
-                    onPressed: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (_) =>
-                            TripWeatherPage(api: widget.api, tripId: id),
-                      ),
-                    ),
-                  ),
-                if (status == 'draft') ...[
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: loading ? null : _start,
-                      child: Text(loading ? 'Đang bắt đầu…' : 'Bắt đầu'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    tooltip: 'Sửa',
-                    onPressed: loading ? null : _edit,
-                    icon: const Icon(Icons.edit_outlined),
-                  ),
-                  IconButton(
-                    tooltip: 'Xoá',
-                    onPressed: loading ? null : _delete,
-                    icon: const Icon(Icons.delete_outline),
-                  ),
-                ],
-                if (active)
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: loading ? null : _resume,
-                      icon: const Icon(Icons.navigation),
-                      label: const Text('Mở dẫn đường'),
-                    ),
-                  ),
-                if (status == 'finished')
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _summary,
-                      icon: const Icon(Icons.insights),
-                      label: const Text('Xem tổng kết'),
-                    ),
+                    onPressed: onWeather,
                   ),
               ],
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _Endpoints extends StatelessWidget {
+  const _Endpoints(this.from, this.to);
+  final String? from, to;
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        Column(
+          children: [
+            Icon(Icons.radio_button_checked, size: 15, color: scheme.primary),
+            Container(height: 10, width: 1.5, color: scheme.outlineVariant),
+            Icon(
+              Icons.location_on_rounded,
+              size: 17,
+              color: scheme.brightness == Brightness.dark
+                  ? RoadMateColors.amber
+                  : const Color(0xffcc5c2c),
+            ),
+          ],
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final place in [from, to])
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Text(
+                    place ?? '—',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

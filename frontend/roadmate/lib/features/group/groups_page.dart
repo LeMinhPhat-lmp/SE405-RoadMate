@@ -162,7 +162,42 @@ class _GroupsPageState extends State<GroupsPage>
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
+            _JourneyBanner(
+              scene: _Scene.dusk,
+              onTap: () async {
+                await _open(
+                  context,
+                  CommunityPage(
+                    api: widget.api,
+                    runtime: widget.runtime,
+                    groups: true,
+                  ),
+                );
+                if (mounted) reload();
+              },
+              child: const Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      'Tìm đoàn công khai',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: 6),
+                  Icon(
+                    Icons.arrow_forward_rounded,
+                    size: 19,
+                    color: Colors.white,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -193,6 +228,11 @@ class _GroupsPageState extends State<GroupsPage>
                       ),
                       decoration: InputDecoration(
                         hintText: '••••••',
+                        hintStyle: TextStyle(
+                          letterSpacing: 10,
+                          fontSize: 22,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                         counterText: '',
                         errorText: joinError,
                         errorMaxLines: 3,
@@ -306,7 +346,18 @@ class _GroupCard extends StatelessWidget {
                   if (group['code'] != null)
                     Chip(
                       visualDensity: VisualDensity.compact,
-                      label: Text(group['code'] as String),
+                      backgroundColor: Theme.of(context)
+                          .colorScheme
+                          .primaryContainer,
+                      side: BorderSide.none,
+                      label: Text(
+                        group['code'] as String,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: .6,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
                     ),
                 ],
               ),
@@ -320,9 +371,15 @@ class _GroupCard extends StatelessWidget {
                         for (var i = 0; i < members.length && i < 7; i++)
                           Positioned(
                             left: i * 24.0,
-                            child: InitialAvatar(
-                              members[i]['name'] as String?,
+                            child: CircleAvatar(
                               radius: 17,
+                              backgroundColor: Theme.of(context)
+                                  .colorScheme
+                                  .surface,
+                              child: InitialAvatar(
+                                members[i]['name'] as String?,
+                                radius: 15,
+                              ),
                             ),
                           ),
                       ],

@@ -271,6 +271,7 @@ class SafetyAlertController extends ChangeNotifier {
   String? error;
   bool sending = false;
   bool _resolvePending = false;
+  bool _falseAlarm = false;
   bool _resolutionRequestedDuringSend = false;
   Timer? _timer;
   bool _disposed = false;
@@ -299,6 +300,7 @@ class SafetyAlertController extends ChangeNotifier {
         ? null
         : Map<String, dynamic>.from(alertJson as Map);
     _resolvePending = json['resolvePending'] == true;
+    _falseAlarm = json['falseAlarm'] == true;
     notifyListeners();
     _schedule(
       _resolvePending || alert == null ? Duration.zero : repeatInterval,
@@ -318,6 +320,7 @@ class SafetyAlertController extends ChangeNotifier {
         'raisedAt': raisedAt?.toUtc().toIso8601String(),
         'alert': alert,
         'resolvePending': _resolvePending,
+        'falseAlarm': _falseAlarm,
       }),
     );
   }
@@ -374,7 +377,11 @@ class SafetyAlertController extends ChangeNotifier {
           }
           return;
         }
-        await api.resolveAlert(resolvingAlertId);
+        if (_falseAlarm) {
+          await api.cancelAlert(resolvingAlertId);
+        } else {
+          await api.resolveAlert(resolvingAlertId);
+        }
         if (!active ||
             tripId != id ||
             clientId != requestClientId ||
@@ -505,7 +512,12 @@ class SafetyAlertController extends ChangeNotifier {
   }
 
   /// The rider is safe: closes the alert on the server and stops repeating.
-  Future<void> resolve() async {
+  Future<void> resolve({bool falseAlarm = false}) async {
+    if (_resolvePending) {
+      if (!sending) await _send();
+      return;
+    }
+    _falseAlarm = falseAlarm;
     final id = alertId;
     _timer?.cancel();
     if (type != 'offroute' && type != 'lowBattery' && SafetyAlarm.playing) {
@@ -546,6 +558,7 @@ class SafetyAlertController extends ChangeNotifier {
     nextUpdateAt = null;
     error = null;
     _resolvePending = false;
+    _falseAlarm = false;
     _resolutionRequestedDuringSend = false;
     try {
       final prefs = await SharedPreferences.getInstance();

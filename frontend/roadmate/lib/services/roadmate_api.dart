@@ -257,6 +257,8 @@ class RoadMateApi {
     int? idleMinutes,
     String? crashSensitivity,
     String? theme,
+    String? avatarUrl,
+    String? language,
   }) async => _map(
     await _request(
       'PUT',
@@ -270,6 +272,8 @@ class RoadMateApi {
         'idleMinutes': idleMinutes,
         'crashSensitivity': crashSensitivity,
         'theme': theme,
+        'avatarUrl': ?avatarUrl,
+        'language': ?language,
       },
     ),
   );
@@ -821,6 +825,8 @@ class RoadMateApi {
     String id, {
     required String type,
     required String clientId,
+    String? mediaPath,
+    String? replyToMessageId,
     String? quickType,
     String? text,
     double? lat,
@@ -833,6 +839,8 @@ class RoadMateApi {
       body: {
         'type': type,
         'clientId': clientId,
+        'mediaPath': ?mediaPath,
+        'replyToMessageId': ?replyToMessageId,
         'quickType': quickType,
         'text': text,
         'lat': lat,

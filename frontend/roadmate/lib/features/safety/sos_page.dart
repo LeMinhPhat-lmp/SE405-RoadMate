@@ -65,10 +65,12 @@ class _SosPageState extends State<SosPage> {
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             'Thả tay để huỷ. Sẽ gửi vị trí, bật còi và mở bàn phím gọi.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: RoadMateColors.muted),
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
           if (!widget.runtime.isTracking)
             const ErrorBanner(

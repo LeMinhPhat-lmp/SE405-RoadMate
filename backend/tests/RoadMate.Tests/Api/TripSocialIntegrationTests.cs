@@ -48,6 +48,26 @@ public class TripSocialIntegrationTests(ApiFixture fixture)
   }
 
   [Fact]
+  public async Task Avatar_changes_are_visible_on_the_public_profile_and_can_be_cleared()
+  {
+    var (owner, id) = await SyncedClientAsync("Mai");
+    var (viewer, _) = await SyncedClientAsync("Minh");
+    const string url = "https://example.test/photos/mai.png?alt=media&token=example";
+    var profile = $"/api/v1/users/{id}";
+
+    var saved = await owner.PutAsJsonAsync("/api/v1/me", new { avatarUrl = url });
+    saved.EnsureSuccessStatusCode();
+    Assert.Equal(url, (await owner.GetFromJsonAsync<JsonElement>("/api/v1/me")).GetProperty("avatarUrl").GetString());
+    Assert.Equal(url, (await viewer.GetFromJsonAsync<JsonElement>(profile)).GetProperty("avatarUrl").GetString());
+
+    var cleared = await owner.PutAsJsonAsync("/api/v1/me", new { avatarUrl = "" });
+    cleared.EnsureSuccessStatusCode();
+    var current = await viewer.GetFromJsonAsync<JsonElement>(profile);
+    Assert.Equal("Mai", current.GetProperty("name").GetString());
+    Assert.True(!current.TryGetProperty("avatarUrl", out var avatar) || avatar.ValueKind == JsonValueKind.Null);
+  }
+
+  [Fact]
   public async Task Finished_only_publishing_public_feed_privacy_and_clone_work_end_to_end()
   {
     var (owner, _) = await SyncedClientAsync("Anh Hùng", phone: "0988222333");
@@ -85,6 +105,11 @@ public class TripSocialIntegrationTests(ApiFixture fixture)
       tags = new[] { "Da-Lat", "Pass" }
     });
     Assert.Equal(HttpStatusCode.OK, publishResponse.StatusCode);
+
+    var ownerTrip = await ReadJsonAsync(await owner.GetAsync($"/api/v1/trips/{tripId}"));
+    Assert.Equal("public", ownerTrip.GetProperty("visibility").GetString());
+    Assert.Equal("Đèo Bảo Lộc sương mù rất đẹp", ownerTrip.GetProperty("shareCaption").GetString());
+    Assert.Equal("da-lat", ownerTrip.GetProperty("tags")[0].GetString());
 
     var (viewer, _) = await SyncedClientAsync("Khách Phượt");
 

@@ -76,7 +76,7 @@ class _MedicalInfoPageState extends State<MedicalInfoPage> {
           Text('Thông tin y tế & xe'),
           Text(
             'Gửi kèm khi có cảnh báo cứu hộ',
-            style: TextStyle(fontSize: 13, color: RoadMateColors.muted),
+            style: TextStyle(fontSize: 13, color: Colors.white70),
           ),
         ],
       ),

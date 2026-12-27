@@ -86,7 +86,7 @@ class _DebugSimulatorPageState extends State<DebugSimulatorPage> {
               Text('Debug Simulator'),
               Text(
                 'Chỉ dùng để demo',
-                style: TextStyle(fontSize: 13, color: RoadMateColors.muted),
+                style: TextStyle(fontSize: 13, color: Colors.white70),
               ),
             ],
           ),
@@ -268,7 +268,10 @@ class _SimulatorTile extends StatelessWidget {
             Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
             Text(
               subtitle,
-              style: const TextStyle(color: RoadMateColors.muted, fontSize: 12),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontSize: 12,
+              ),
             ),
           ],
         ),

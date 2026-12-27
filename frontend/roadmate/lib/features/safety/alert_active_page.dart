@@ -299,15 +299,41 @@ class _AlertActivePageState extends State<AlertActivePage> {
                           ),
                         ),
                       ),
+                    if (!isOffRoute && !alerts.resolutionPending)
+                      TextButton.icon(
+                        onPressed: resolving
+                            ? null
+                            : () async {
+                                final client = alerts.clientId;
+                                if (!await _confirm(
+                                      context,
+                                      'Đánh dấu là báo nhầm?',
+                                      'Dừng cảnh báo',
+                                    ) ||
+                                    !mounted ||
+                                    alerts.clientId != client) {
+                                  return;
+                                }
+                                setState(() => resolving = true);
+                                await alerts.resolve(falseAlarm: true);
+                                if (mounted) Navigator.pop(this.context);
+                              },
+                        icon: const Icon(Icons.notifications_off_outlined),
+                        label: const Text('Báo nhầm'),
+                      ),
                     if (!isOffRoute) const SectionLabel('Gọi khẩn cấp'),
                     if (!isOffRoute) const EmergencyDialRow(),
                     if (!isOffRoute)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 8),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
                         child: Text(
                           'Chỉ mở trình quay số, không tự động gọi.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: RoadMateColors.muted),
+                          style: TextStyle(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
                         ),
                       ),
                     if (alerts.error != null && !alerts.queued)
@@ -368,7 +394,9 @@ class EmergencyDialRow extends StatelessWidget {
                       ),
                       Text(
                         label,
-                        style: const TextStyle(color: RoadMateColors.muted),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ),

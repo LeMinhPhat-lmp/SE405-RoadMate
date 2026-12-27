@@ -1,7 +1,7 @@
 part of '../../main.dart';
 
 /// RM/26 – group chat: preset quick messages, free text and "share my
-/// location". New messages are polled every few seconds.
+/// location". Periodic reconciliation also works without SignalR.
 class GroupChatPage extends StatefulWidget {
   const GroupChatPage({
     required this.api,
@@ -26,6 +26,117 @@ class _GroupChatPageState extends State<GroupChatPage> {
   final scroll = ScrollController();
   final List<Map<String, dynamic>> messages = [];
   Timer? _poll;
+  late final live = _ChatConnection(widget.api, groupId, _event);
+  final online = <String>{};
+  final typing = <String, String>{};
+  final expiry = <String, Timer>{};
+  _Json? reply;
+  void _event(String name, _Json event) {
+    if (!mounted || _revoked) return;
+    final user = event['userId'];
+    setState(() {
+      switch (name) {
+        case 'offline':
+          online.clear();
+          typing.clear();
+        case 'GroupPresence':
+          online
+            ..clear()
+            ..addAll((event['userIds'] as List).cast<String>());
+        case 'MemberPresenceChanged':
+          if (event['isOnline'] == true) {
+            online.add(user);
+          } else {
+            online.remove(user);
+            typing.remove(user);
+          }
+        case 'MemberTyping':
+          if (user == widget.myUserId) return;
+          expiry.remove(user)?.cancel();
+          if (event['isTyping'] == true) {
+            typing[user] = event['userName'];
+            expiry[user] = Timer(const Duration(seconds: 4), () {
+              if (mounted) setState(() => typing.remove(user));
+            });
+          } else {
+            typing.remove(user);
+          }
+        case 'RemovedFromGroup':
+          _revoked = true;
+          online.clear();
+          messages.clear();
+          reply = null;
+          typing.clear();
+          _poll?.cancel();
+          unawaited(live.close());
+          error = 'Bạn không còn quyền xem cuộc trò chuyện.';
+        case 'MessageDeleted':
+          _deleted(event['messageId']);
+        case 'MessageReceived':
+          typing.remove(event['senderId']);
+          if (!messages.any((m) => m['id'] == event['id'])) {
+            messages.add(event);
+            if (!scroll.hasClients || scroll.position.extentAfter < 80) {
+              _scrollToEnd();
+            }
+          }
+        case 'sync':
+          unawaited(_fetch());
+      }
+    });
+  }
+
+  void _deleted(String id) {
+    for (final m in messages) {
+      if (m['id'] == id) {
+        m['isDeleted'] = true;
+        m.remove('mediaUrl');
+        m.remove('text');
+      }
+      if (m['replyTo']?['id'] == id) m.remove('replyTo');
+    }
+    if (reply?['id'] == id) reply = null;
+  }
+
+  Future<void> _options(_Json m) async {
+    if (m['isDeleted'] == true) return;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.reply),
+              title: const Text('Trả lời'),
+              onTap: () => Navigator.pop(ctx, 'reply'),
+            ),
+            if (m['senderId'] == widget.myUserId ||
+                widget.group['leaderId'] == widget.myUserId)
+              ListTile(
+                leading: const Icon(Icons.delete_outline),
+                title: const Text('Xoá tin nhắn'),
+                onTap: () => Navigator.pop(ctx, 'delete'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || _revoked) return;
+    if (action == 'reply') setState(() => reply = m);
+    if (action == 'delete' && await _confirm(context, 'Xoá tin nhắn?', 'Xoá')) {
+      try {
+        await widget.api._request(
+          'DELETE',
+          '/groups/$groupId/messages/${m['id']}',
+        );
+        if (mounted) setState(() => _deleted(m['id']));
+      } catch (e) {
+        if (mounted) _notice(context, e);
+      }
+    }
+  }
+
   bool loading = true;
   bool sending = false;
   bool _polling = false;
@@ -37,12 +148,17 @@ class _GroupChatPageState extends State<GroupChatPage> {
   void initState() {
     super.initState();
     unawaited(_fetch());
+    unawaited(live.start());
     _poll = Timer.periodic(widget.pollInterval, (_) => unawaited(_fetch()));
   }
 
   @override
   void dispose() {
     _poll?.cancel();
+    unawaited(live.close());
+    for (final timer in expiry.values) {
+      timer.cancel();
+    }
     text.dispose();
     scroll.dispose();
     super.dispose();
@@ -71,7 +187,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
         final byId = {for (final m in messages) m['id']: m};
         final before = byId.length;
         for (final item in fresh) {
-          byId[item['id']] = item;
+          if (byId[item['id']]?['isDeleted'] != true) byId[item['id']] = item;
         }
         setState(() {
           messages
@@ -90,13 +206,17 @@ class _GroupChatPageState extends State<GroupChatPage> {
         if (follow && messages.length > before) _scrollToEnd();
       }
     } on Object catch (exception) {
-      if (!mounted) return;
+      if (!mounted || _revoked) return;
       setState(() {
         _revoked =
             exception is RoadMateApiException &&
             [403, 404].contains(exception.statusCode);
         if (_revoked) {
+          online.clear();
+          typing.clear();
           messages.clear();
+          reply = null;
+          unawaited(live.close());
           _poll?.cancel();
         }
         error = _revoked
@@ -131,17 +251,35 @@ class _GroupChatPageState extends State<GroupChatPage> {
     if (!mounted || _revoked || sending) return;
     setState(() => sending = true);
     try {
+      String? media;
+      if (type == 'image') {
+        final photo = await ImagePicker().pickImage(
+          source: ImageSource.gallery,
+          maxWidth: 1800,
+          imageQuality: 85,
+        );
+        if (photo == null || _revoked || !mounted) return;
+        media = await widget.api.uploadFile(
+          '/groups/$groupId/chat/upload-url',
+          photo,
+        );
+        if (_revoked || !mounted) return;
+      }
       final message = await widget.api.sendGroupMessage(
         groupId,
         type: type,
         clientId: '$type-${DateTime.now().microsecondsSinceEpoch}',
         quickType: quickType,
+        mediaPath: media,
+        replyToMessageId: reply?['id'],
         text: body,
         lat: lat,
         lng: lng,
       );
       if (!mounted || _revoked) return;
       setState(() {
+        reply = null;
+        live.typing('');
         if (!messages.any((item) => item['id'] == message['id'])) {
           messages.add(message);
         }
@@ -191,7 +329,9 @@ class _GroupChatPageState extends State<GroupChatPage> {
               overflow: TextOverflow.ellipsis,
             ),
             Text(
-              '${members.length} thành viên',
+              '${members.length} thành viên${live.joined ? ' · Trực tuyến' : ' '}${online.isEmpty ? '' : ' · ${online.length} đang hoạt động'}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 13, color: Colors.white70),
             ),
           ],
@@ -199,6 +339,33 @@ class _GroupChatPageState extends State<GroupChatPage> {
       ),
       body: Column(
         children: [
+          if (live.joined && online.isNotEmpty)
+            SizedBox(
+              height: 36,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                children: [
+                  for (final member in members.where(
+                    (m) => online.contains(m['userId']),
+                  ))
+                    Padding(
+                      padding: const EdgeInsets.only(right: 12),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.circle,
+                            size: 9,
+                            color: Colors.green,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(member['name']),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
           if (error != null)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -219,9 +386,13 @@ class _GroupChatPageState extends State<GroupChatPage> {
                     controller: scroll,
                     padding: const EdgeInsets.all(16),
                     itemCount: messages.length,
-                    itemBuilder: (context, index) => _MessageBubble(
-                      message: messages[index],
-                      mine: messages[index]['senderId'] == widget.myUserId,
+                    itemBuilder: (context, index) => GestureDetector(
+                      onLongPress: () => _options(messages[index]),
+                      onDoubleTap: () => _options(messages[index]),
+                      child: _MessageBubble(
+                        message: messages[index],
+                        mine: messages[index]['senderId'] == widget.myUserId,
+                      ),
                     ),
                   ),
           ),
@@ -233,6 +404,24 @@ class _GroupChatPageState extends State<GroupChatPage> {
                 color: Theme.of(context).colorScheme.surface,
                 child: Column(
                   children: [
+                    if (typing.isNotEmpty)
+                      Text(
+                        '${typing.values.join(', ')} đang nhập…',
+                        maxLines: 1,
+                      ),
+                    if (reply != null)
+                      ListTile(
+                        dense: true,
+                        title: Text('Trả lời ${reply!['senderName']}'),
+                        subtitle: Text(
+                          reply!['text'] ?? reply!['type'],
+                          maxLines: 1,
+                        ),
+                        trailing: IconButton(
+                          onPressed: () => setState(() => reply = null),
+                          icon: const Icon(Icons.close),
+                        ),
+                      ),
                     if (MediaQuery.viewInsetsOf(context).bottom == 0)
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
@@ -258,6 +447,13 @@ class _GroupChatPageState extends State<GroupChatPage> {
                     Row(
                       children: [
                         IconButton(
+                          tooltip: 'Gửi ảnh',
+                          onPressed: sending
+                              ? null
+                              : () => _send(type: 'image'),
+                          icon: const Icon(Icons.photo_outlined),
+                        ),
+                        IconButton(
                           tooltip: 'Gửi vị trí của tôi',
                           onPressed: sending ? null : _sendLocation,
                           icon: const Icon(Icons.my_location),
@@ -265,6 +461,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
                         Expanded(
                           child: TextField(
                             controller: text,
+                            onChanged: live.typing,
                             minLines: 1,
                             maxLines: 3,
                             textInputAction: TextInputAction.send,
@@ -401,6 +598,13 @@ class _MessageBubble extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                         color: RoadMateColors.primaryDeep,
                       ),
+                    ),
+                  if (!deleted && message['replyTo'] != null)
+                    Text(
+                      '↪ ${message['replyTo']['senderName']} · ${message['replyTo']['preview']}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
                     ),
                   DefaultTextStyle.merge(
                     style: TextStyle(

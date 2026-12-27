@@ -1,0 +1,500 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:roadmate/main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+typedef Json = Map<String, dynamic>;
+RoadMateApi backend(Object? Function(String, http.Request) handle) =>
+    RoadMateApi(
+      MockClient((request) async {
+        final result = handle('${request.method} ${request.url.path}', request);
+        return http.Response.bytes(
+          utf8.encode(jsonEncode(result)),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+      baseUrl: 'https://example.test/api/v1',
+    );
+
+Future<void> show(WidgetTester t, Widget page) async {
+  t.view.physicalSize = const Size(360, 780);
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
+  await t.pumpWidget(MaterialApp(theme: RoadMateTheme.light(), home: page));
+  await t.pumpAndSettle();
+}
+
+Future<void> tap(WidgetTester t, Finder finder) async {
+  await t.ensureVisible(finder);
+  await t.tap(finder);
+  await t.pumpAndSettle();
+}
+
+class _Photos extends AvatarPhotos {
+  Uint8List? selected;
+  Uint8List? uploaded;
+  ImageSource? source;
+  final removed = <String>[];
+  @override
+  Future<Uint8List?> pick(ImageSource value) async {
+    source = value;
+    return selected;
+  }
+
+  @override
+  Future<String> upload(Uint8List png) async {
+    uploaded = png;
+    return 'https://example.test/new.png';
+  }
+
+  @override
+  Future<void> removeOwned(String url) async => removed.add(url);
+}
+
+// Image codecs complete on the engine thread, outside the fake test clock.
+Future<void> _pumpUntil(WidgetTester t, bool Function() ready) async {
+  for (var i = 0; i < 100 && !ready(); i++) {
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await t.pump(const Duration(milliseconds: 30));
+  }
+  expect(ready(), isTrue);
+  await t.pumpAndSettle();
+}
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets('profile avatar can be viewed or removed without typing a URL', (
+    t,
+  ) async {
+    String? avatar = 'https://example.test/old.jpg';
+    var writes = 0;
+    final api = backend((path, request) {
+      if (path == 'GET /api/v1/emergency-contacts') return [];
+      if (path == 'PUT /api/v1/me') {
+        expect(jsonDecode(request.body)['avatarUrl'], '');
+        writes++;
+        avatar = null;
+      }
+      return {'id': 'u', 'name': 'Anh', 'avatarUrl': avatar};
+    });
+    await show(t, Scaffold(body: ProfilePage(api: api)));
+    final photo = find.byTooltip('Thay đổi ảnh đại diện');
+    await tap(t, photo);
+    await tap(t, find.text('Xem ảnh đại diện'));
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await tap(t, photo);
+    await tap(t, find.text('Xoá ảnh đại diện'));
+    await tap(t, find.text('Huỷ'));
+    expect(writes, 0);
+    await tap(t, photo);
+    await tap(t, find.text('Xoá ảnh đại diện'));
+    await tap(t, find.text('Xoá'));
+    expect(writes, 1);
+    await tap(t, photo);
+    expect(find.text('Xem ảnh đại diện'), findsNothing);
+    expect(find.text('Chọn ảnh từ thư viện'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await show(
+      t,
+      PersonalInfoPage(api: api, me: const {'id': 'u', 'name': 'Anh'}),
+    );
+    expect(find.textContaining('Liên kết ảnh'), findsNothing);
+    expect(photo, findsOneWidget);
+  });
+
+  testWidgets(
+    'avatar selection can be cancelled and only publishes a confirmed square crop',
+    (t) async {
+      final photos = _Photos();
+      String? saved;
+      String? shown;
+      final api = backend((path, request) {
+        expect(path, 'PUT /api/v1/me');
+        saved = jsonDecode(request.body)['avatarUrl'];
+        return {'avatarUrl': saved};
+      });
+      await show(
+        t,
+        Scaffold(
+          body: Center(
+            child: EditableAvatar(
+              api: api,
+              name: 'Anh',
+              url: 'https://example.test/old.png',
+              photos: photos,
+              onChanged: (value) => shown = value,
+            ),
+          ),
+        ),
+      );
+      Future<void> choose() async {
+        await tap(t, find.byTooltip('Thay đổi ảnh đại diện'));
+        await t.tap(find.text('Chọn ảnh từ thư viện'));
+        await t.pump();
+      }
+
+      await choose();
+      await t.pumpAndSettle();
+      expect(photos.source, ImageSource.gallery);
+      expect(photos.uploaded, isNull);
+      await tap(t, find.byTooltip('Thay đổi ảnh đại diện'));
+      await tap(t, find.text('Chụp ảnh mới'));
+      expect(photos.source, ImageSource.camera);
+      expect(saved, isNull);
+      photos.selected = await t.runAsync(() async {
+        final image = await createTestImage(
+          width: 128,
+          height: 80,
+          cache: false,
+        );
+        final data = await image.toByteData(format: ui.ImageByteFormat.png);
+        image.dispose();
+        return data!.buffer.asUint8List();
+      });
+      await choose();
+      await _pumpUntil(
+        t,
+        () => find.text('Dùng ảnh này').evaluate().isNotEmpty,
+      );
+      await tap(t, find.text('Huỷ'));
+      expect(photos.uploaded, isNull);
+      expect(saved, isNull);
+      await choose();
+      await _pumpUntil(
+        t,
+        () => find.text('Dùng ảnh này').evaluate().isNotEmpty,
+      );
+      await t.drag(find.byType(InteractiveViewer), const Offset(20, 0));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Dùng ảnh này'));
+      await _pumpUntil(t, () => shown != null);
+      expect(saved, 'https://example.test/new.png');
+      expect(shown, saved);
+      expect(photos.removed, ['https://example.test/old.png']);
+      final png = ByteData.sublistView(photos.uploaded!);
+      expect(png.getUint32(16), 512);
+      expect(png.getUint32(20), 512);
+    },
+  );
+
+  testWidgets('failed avatar removal keeps the previous photo', (t) async {
+    final photos = _Photos();
+    var changed = false;
+    final api = RoadMateApi(
+      MockClient((_) async => http.Response('{"detail":"Update failed"}', 409)),
+      baseUrl: 'https://example.test/api/v1',
+    );
+    await show(
+      t,
+      Scaffold(
+        body: Center(
+          child: EditableAvatar(
+            api: api,
+            name: 'Mai',
+            url: 'https://example.test/old.png',
+            photos: photos,
+            onChanged: (_) => changed = true,
+          ),
+        ),
+      ),
+    );
+    await tap(t, find.byTooltip('Thay đổi ảnh đại diện'));
+    await tap(t, find.text('Xoá ảnh đại diện'));
+    await tap(t, find.text('Xoá'));
+    expect(find.text('Update failed'), findsOneWidget);
+    expect(changed, isFalse);
+    expect(photos.removed, isEmpty);
+  });
+
+  const summary = {
+    'totalCount': 1,
+    'packedCount': 0,
+    'essentialMissingCount': 1,
+    'readinessPercent': 0,
+  };
+  const gear = {
+    'id': 'g',
+    'category': 'medical',
+    'name': 'Băng gạc',
+    'isEssential': true,
+    'quantity': 2,
+    'ownerUserId': 'other',
+    'status': 'needed',
+  };
+  testWidgets('packing changes status and reloads readiness', (t) async {
+    var packed = false;
+    final api = backend((path, request) {
+      if (path == 'PATCH /api/v1/inventory/g') {
+        packed = jsonDecode(request.body)['status'] == 'packed';
+        return {};
+      }
+      return {
+        'personalItems': [
+          {...gear, if (packed) 'status': 'packed'},
+        ],
+        'summary': {...summary, if (packed) 'readinessPercent': 100},
+      };
+    });
+    await show(t, InventoryPage(api: api, tripId: 't'));
+    expect(find.textContaining('Băng gạc'), findsOneWidget);
+    await tap(t, find.byType(Checkbox));
+    expect(packed, isTrue);
+    expect(find.text('100% sẵn sàng'), findsOneWidget);
+  });
+  testWidgets(
+    'a group member can claim an unassigned item but cannot edit it',
+    (t) async {
+      bool claimed = false;
+      final api = backend((path, request) {
+        if (path == 'GET /api/v1/me') return {'id': 'me'};
+        if (path == 'GET /api/v1/groups/a') {
+          return {
+            'leaderId': 'other',
+            'members': [
+              {'userId': 'me', 'name': 'Phát'},
+            ],
+          };
+        }
+        if (path == 'POST /api/v1/inventory/g/claim') {
+          claimed = true;
+          return {};
+        }
+        return {
+          'groupId': 'a',
+          'items': [
+            {...gear, if (claimed) 'assignedToUserId': 'me'},
+          ],
+          'summary': summary,
+        };
+      });
+      await show(t, InventoryPage(api: api, groupId: 'a'));
+      expect(t.widget<Checkbox>(find.byType(Checkbox)).onChanged, isNull);
+      await tap(t, find.byIcon(Icons.more_vert));
+      expect(find.text('Xoá'), findsNothing);
+      await tap(t, find.text('Nhận mang'));
+      expect(claimed, isTrue);
+      expect(t.widget<Checkbox>(find.byType(Checkbox)).onChanged, isNotNull);
+    },
+  );
+  testWidgets(
+    'template applies to personal scope and shows skipped duplicates',
+    (t) async {
+      Json? body;
+      final api = backend((path, request) {
+        if (path == 'GET /api/v1/inventory/templates') {
+          return [
+            {
+              'key': 'rain',
+              'name': 'Mùa mưa',
+              'description': 'Đồ đi mưa',
+              'items': [gear],
+            },
+          ];
+        }
+        if (path == 'POST /api/v1/trips/t/inventory/apply-template') {
+          body = jsonDecode(request.body);
+          return {'addedCount': 1, 'skippedDuplicateCount': 2};
+        }
+        return {'personalItems': [], 'summary': summary};
+      });
+      await show(t, InventoryPage(api: api, tripId: 't'));
+      await tap(t, find.text('Dùng mẫu'));
+      await tap(
+        t,
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Thêm'),
+        ),
+      );
+      expect(body, {'templateKey': 'rain', 'scope': 'personal'});
+      expect(find.textContaining('Bỏ qua 2'), findsOneWidget);
+    },
+  );
+  const trip = {
+    'id': 't',
+    'title': 'Về miền Tây',
+    'originName': 'Sài Gòn',
+    'destName': 'Cần Thơ',
+    'distanceKm': 166,
+    'etaMinutes': 210,
+    'owner': {'name': 'Minh', 'id': 'u'},
+    'likeCount': 0,
+    'bookmarkCount': 0,
+    'commentCount': 0,
+    'isLikedByMe': false,
+    'isBookmarkedByMe': false,
+    'tags': ['tour'],
+  };
+  testWidgets(
+    'feed actions update likes and saved trips without opening a detail page',
+    (t) async {
+      var saved = false, liked = false;
+      final api = backend((path, request) {
+        switch (path) {
+          case 'POST /api/v1/public/trips/t/like':
+            liked = true;
+            return {'liked': true, 'likeCount': 1};
+          case 'POST /api/v1/public/trips/t/bookmark':
+          case 'DELETE /api/v1/public/trips/t/bookmark':
+            saved = request.method == 'POST';
+            return {'bookmarked': saved, 'bookmarkCount': saved ? 1 : 0};
+          case 'GET /api/v1/feed/trips':
+          case 'GET /api/v1/me/bookmarks':
+            return {
+              'items': [
+                if (saved || path.endsWith('/feed/trips'))
+                  {
+                    ...trip,
+                    'isBookmarkedByMe': saved,
+                    'bookmarkCount': saved ? 1 : 0,
+                  },
+              ],
+            };
+          default:
+            return {'items': []};
+        }
+      });
+      await show(t, CommunityPage(api: api));
+      await tap(t, find.byTooltip('Thích'));
+      expect(liked, isTrue);
+      expect(find.byTooltip('Bỏ thích'), findsOneWidget);
+      await tap(t, find.byTooltip('Lưu'));
+      expect(saved, isTrue);
+      await tap(t, find.text('Đã lưu'));
+      await tap(t, find.byTooltip('Bỏ lưu'));
+      expect(saved, isFalse);
+      expect(find.text('Lưu chuyến đi để xem lại tại đây.'), findsOneWidget);
+    },
+  );
+
+  testWidgets('community loads a second page and likes a public trip', (
+    t,
+  ) async {
+    bool liked = false, loadedMore = false;
+    final api = backend((path, request) {
+      if (path == 'GET /api/v1/feed/trips') {
+        if (request.url.queryParameters['cursor'] == 'a+/=') {
+          loadedMore = true;
+          return {
+            'items': [
+              trip,
+              {...trip, 'title': 'Miền Đông', 'id': 'b'},
+            ],
+            'hasMore': false,
+          };
+        }
+        return {
+          'items': [trip],
+          'nextCursor': 'a+/=',
+          'hasMore': true,
+        };
+      }
+      if (path == 'GET /api/v1/public/trips/t') {
+        return {
+          ...trip,
+          'origin': {'name': 'Sài Gòn'},
+          'destination': {'name': 'Cần Thơ'},
+        };
+      }
+      if (path == 'POST /api/v1/public/trips/t/like') {
+        liked = true;
+        return {'liked': true, 'likeCount': 1};
+      }
+      return {'items': []};
+    });
+    await show(t, CommunityPage(api: api));
+    await tap(t, find.text('Xem thêm'));
+    expect(loadedMore, isTrue);
+    expect(find.text('Về miền Tây'), findsOneWidget);
+    await tap(t, find.text('Về miền Tây'));
+    await tap(t, find.text('Thích · 0'));
+    expect(liked, isTrue);
+    expect(find.text('Thích · 1'), findsOneWidget);
+  });
+  testWidgets('journal sharing preserves existing owner metadata', (t) async {
+    Json? saved;
+    final api = backend((path, request) {
+      if (path == 'PUT /api/v1/trips/t/visibility') {
+        saved = jsonDecode(request.body);
+        return {};
+      }
+      return {
+        'id': 't',
+        'title': 'Đà Lạt',
+        'status': 'finished',
+        'visibility': 'public',
+        'shareCaption': 'Đi thôi',
+        'coverMediaPath': 'owned/photo.jpg',
+        'tags': ['tour'],
+        'days': [],
+      };
+    });
+    await show(t, JournalDetailPage(api: api, tripId: 't'));
+    await tap(t, find.byTooltip('Tuỳ chọn nhật ký'));
+    await tap(t, find.text('Chia sẻ lên cộng đồng'));
+    await tap(t, find.text('Lưu'));
+    expect(saved, {
+      'visibility': 'public',
+      'shareCaption': 'Đi thôi',
+      'coverMediaPath': 'owned/photo.jpg',
+      'tags': ['tour'],
+    });
+  });
+  testWidgets('public groups submit and withdraw requests', (t) async {
+    const group = {
+      'id': 'a',
+      'name': 'Đoàn biển',
+      'status': 'open',
+      'pace': 'chill',
+      'slotsLeft': 1,
+      'maxMembers': 8,
+      'requiresApproval': true,
+      'leader': {'id': 'l', 'name': 'Lan'},
+      'routePreview': {'originName': 'Phan Thiết', 'destName': 'Nha Trang'},
+    };
+    bool pending = false;
+    final api = backend((path, request) {
+      if (path == 'GET /api/v1/groups/public') {
+        return {
+          'items': [group],
+        };
+      }
+      if (path == 'GET /api/v1/groups/a/public') {
+        return {
+          ...group,
+          'callerJoinStatus': pending ? 'pending' : 'none',
+          'callerPendingRequestId': pending ? 'j' : null,
+        };
+      }
+      if (path == 'POST /api/v1/groups/a/join-requests') pending = true;
+      if (path == 'DELETE /api/v1/groups/a/join-requests/j') pending = false;
+      return {};
+    });
+    await show(t, CommunityPage(api: api, groups: true));
+    await tap(t, find.text('Đoàn biển'));
+    await tap(t, find.text('Xin tham gia'));
+    await tap(t, find.text('Gửi yêu cầu'));
+    expect(pending, isTrue);
+    await tap(t, find.text('Rút yêu cầu'));
+    await tap(
+      t,
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Rút yêu cầu'),
+      ),
+    );
+    expect(pending, isFalse);
+  });
+}

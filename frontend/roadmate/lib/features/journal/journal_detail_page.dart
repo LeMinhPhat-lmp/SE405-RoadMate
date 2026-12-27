@@ -100,6 +100,64 @@ class _JournalDetailPageState extends State<JournalDetailPage> {
       appBar: AppBar(
         title: Text(journal?['title'] as String? ?? 'Nhật ký'),
         actions: [
+          PopupMenuButton<String>(
+            tooltip: 'Tuỳ chọn nhật ký',
+            onSelected: (v) async {
+              if (v == 'publish' && trip != null) {
+                await _publish(context, widget.api, trip!, _load);
+              } else if (v == 'inventory') {
+                await _open(
+                  context,
+                  InventoryPage(api: widget.api, tripId: widget.tripId),
+                );
+              } else if (v == 'alerts') {
+                await _open(context, _AlertHistory(widget.api, widget.tripId));
+              } else if (v == 'list') {
+                await _open(
+                  context,
+                  _MemoryList(
+                    widget.api,
+                    '/trips/${widget.tripId}/memories/paged',
+                    tripId: widget.tripId,
+                  ),
+                );
+                if (mounted) await _load();
+              } else if (v == 'video') {
+                try {
+                  final file = await ImagePicker().pickVideo(
+                    source: ImageSource.gallery,
+                  );
+                  if (file != null &&
+                      context.mounted &&
+                      await _memoryEditor(
+                        context,
+                        widget.api,
+                        widget.tripId,
+                        video: file,
+                      ) &&
+                      mounted) {
+                    await _load();
+                  }
+                } catch (e) {
+                  if (context.mounted) _notice(context, e);
+                }
+              }
+            },
+            itemBuilder: (_) => [
+              if (trip?['status'] == 'finished')
+                const PopupMenuItem(
+                  value: 'publish',
+                  child: Text('Chia sẻ lên cộng đồng'),
+                ),
+              const PopupMenuItem(value: 'video', child: Text('Thêm video')),
+              const PopupMenuItem(value: 'list', child: Text('Tất cả kỷ niệm')),
+              const PopupMenuItem(
+                value: 'alerts',
+                child: Text('Lịch sử cảnh báo'),
+              ),
+              const PopupMenuItem(value: 'inventory', child: Text('Hành lý')),
+            ],
+          ),
           IconButton(
             tooltip: 'Tổng kết & chia sẻ',
             icon: const Icon(Icons.ios_share),
@@ -196,6 +254,17 @@ class _JournalDetailPageState extends State<JournalDetailPage> {
                         in ((days[dayIndex]['entries'] as List?) ?? const []))
                       _TimelineEntry(
                         entry: Map<String, dynamic>.from(entry as Map),
+                        onEdit: () async {
+                          if (await _memoryEditor(
+                                context,
+                                widget.api,
+                                widget.tripId,
+                                entry: entry as _Json,
+                              ) &&
+                              mounted) {
+                            await _load();
+                          }
+                        },
                         onLongPress: () =>
                             _delete(Map<String, dynamic>.from(entry)),
                       ),
@@ -229,7 +298,12 @@ class _JournalDetailPageState extends State<JournalDetailPage> {
 }
 
 class _TimelineEntry extends StatelessWidget {
-  const _TimelineEntry({required this.entry, required this.onLongPress});
+  const _TimelineEntry({
+    required this.entry,
+    required this.onLongPress,
+    this.onEdit,
+  });
+  final VoidCallback? onEdit;
   final Map<String, dynamic> entry;
   final VoidCallback onLongPress;
 
@@ -260,7 +334,10 @@ class _TimelineEntry extends StatelessWidget {
                   ),
                 ),
                 Expanded(
-                  child: Container(width: 2, color: RoadMateColors.primarySoft),
+                  child: Container(
+                    width: 2,
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                  ),
                 ),
               ],
             ),
@@ -273,7 +350,19 @@ class _TimelineEntry extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (mediaUrl != null)
+                    if (entry['type'] == 'video')
+                      ListTile(
+                        leading: const _IconTile(Icons.play_circle_outline),
+                        title: Text(
+                          mediaUrl == null
+                              ? 'Video chưa có liên kết'
+                              : 'Phát video',
+                        ),
+                        onTap: mediaUrl == null
+                            ? null
+                            : () => _open(context, _VideoPage(mediaUrl)),
+                      )
+                    else if (mediaUrl != null)
                       AspectRatio(
                         aspectRatio: 4 / 3,
                         child: Image.network(
@@ -295,15 +384,36 @@ class _TimelineEntry extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (entry['placeName'] != null)
-                            Text(
-                              entry['placeName'].toString(),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (entry['placeName'] != null)
+                                      Text(
+                                        entry['placeName'].toString(),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleMedium,
+                                      ),
+                                    if (entry['text'] != null)
+                                      Text(entry['text'].toString()),
+                                  ],
+                                ),
                               ),
-                            ),
-                          if (entry['text'] != null)
-                            Text(entry['text'].toString()),
+                              if (onEdit != null)
+                                IconButton(
+                                  tooltip: 'Sửa kỷ niệm',
+                                  onPressed: onEdit,
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 20,
+                                  ),
+                                ),
+                            ],
+                          ),
                           if (mood != null || entry['rating'] != null)
                             Padding(
                               padding: const EdgeInsets.only(top: 6),
@@ -312,7 +422,16 @@ class _TimelineEntry extends StatelessWidget {
                                 children: [
                                   if (mood != null) Chip(label: Text(mood)),
                                   if (entry['rating'] != null)
-                                    Chip(label: Text('★${entry['rating']}')),
+                                    Chip(
+                                      avatar: Icon(
+                                        Icons.star_rounded,
+                                        color: RoadMateColors.warningText(
+                                          context,
+                                        ),
+                                        size: 18,
+                                      ),
+                                      label: Text('${entry['rating']}'),
+                                    ),
                                 ],
                               ),
                             ),
@@ -384,7 +503,9 @@ class _MemoryMap extends StatelessWidget {
                       ],
                     ),
                     clipBehavior: Clip.antiAlias,
-                    child: entry['mediaUrl'] != null
+                    child: entry['type'] == 'video'
+                        ? const Icon(Icons.play_circle)
+                        : entry['mediaUrl'] != null
                         ? Image.network(
                             entry['mediaUrl'] as String,
                             fit: BoxFit.cover,

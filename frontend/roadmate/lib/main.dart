@@ -3,10 +3,17 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui'
+    as ui
+    show Image, ImageByteFormat, Path, PictureRecorder, instantiateImageCodec;
 
+import 'package:signalr_netcore/ihub_protocol.dart' show MessageHeaders;
+import 'package:signalr_netcore/signalr_client.dart' as signalr;
+import 'package:video_player/video_player.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:firebase_storage/firebase_storage.dart' as storage;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
@@ -27,6 +34,14 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:vibration/vibration.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+part 'widgets/api_views.dart';
+part 'features/inventory/inventory_page.dart';
+part 'features/community/community_page.dart';
+part 'features/community/social.dart';
+part 'features/community/public_groups.dart';
+part 'features/journal/media.dart';
+part 'features/trips/trip_tools.dart';
+part 'features/group/chat_connection.dart';
 part 'services/firebase_bridge.dart';
 part 'services/roadmate_api.dart';
 part 'services/mobile_config.dart';
@@ -61,6 +76,7 @@ part 'features/safety/sos_page.dart';
 part 'features/safety/idle_check_page.dart';
 part 'features/safety/rest_mode_page.dart';
 part 'features/safety/debug_simulator_page.dart';
+part 'features/safety/sensor_monitor_page.dart';
 part 'features/journal/journal_page.dart';
 part 'features/journal/journal_detail_page.dart';
 part 'features/journal/trip_summary_page.dart';
@@ -73,10 +89,12 @@ part 'features/group/group_chat_page.dart';
 part 'features/contacts/contacts_page.dart';
 part 'features/contacts/contact_form_page.dart';
 part 'features/profile/profile_page.dart';
+part 'features/profile/avatar.dart';
 part 'features/profile/personal_info_page.dart';
 part 'features/profile/medical_info_page.dart';
 part 'features/profile/settings_page.dart';
 part 'widgets/common_widgets.dart';
+part 'widgets/journey_art.dart';
 part 'widgets/map_surface.dart';
 
 const trackingOnly = bool.fromEnvironment('ROAD_MATE_TRACKING_ONLY');

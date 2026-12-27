@@ -16,6 +16,26 @@ ROAD_MATE_TRACKING_ORIGIN=
 - Stop and run the app again after editing. Already installed builds require a rebuild. Explicit `--dart-define` values take precedence over the file.
 - The local file is Git-ignored. Flutter packages the contents of `config/` on Android and iOS, so keep only public settings there. Never include credentials or tokens. The web viewer uses its own build settings.
 
+## Test the accelerometer on a phone
+
+With no trip active, open **Tôi → An toàn → Cảm biến trực tiếp**. For a standalone run without sign-in, use `flutter run -t tool/sensor_monitor.dart` from this directory. Run `flutter run` again to return to the full app.
+
+### Walking with real GPS
+
+Select **Đi bộ · GPS**, choose the speed and acceleration thresholds, and tap **Bắt đầu đi bộ**. Grant precise location access and keep the monitor open. Walk outdoors at a comfortable pace. Lower the speed threshold if needed. After exceeding the selected speed, stop, lift the phone gently and hold it still for five seconds. Do not strike or drop the phone.
+
+The defaults require a GPS reading **above 5 km/h** in the previous ten seconds, acceleration of **at least 1.3 g**, a new GPS reading **below 3 km/h** after the movement, and stability during the five-second check. GPS speed readings older than three seconds cannot confirm a stop. The result stays on screen, and **Đủ 4 điều kiện · Không gửi SOS** means all four checks passed. GPS stops when the trial ends. Leaving the foreground cancels a running trial.
+
+### Stationary comparison
+
+Select **Tại chỗ** for simulated speed and live acceleration.
+
+1. Rest the phone on a table. The sample count should rise and the magnitude should stay near 1 g. Tilt the phone to see X, Y and Z change.
+2. Select **40 → 0 km/h** and tap **Bắt đầu thử**. Gently lift the phone until the trace crosses the yellow line, then hold still for five seconds. Never drop or strike the phone.
+3. Repeat with **40 → 40 km/h**. The speed check should fail even if the phone stays still.
+
+Optional GPS in stationary mode is for display only. Both modes use a separate detector, leave trip settings unchanged and cannot send SOS alerts. The older **Debug Simulator** can trigger real alerts. These checks verify the sensor connection and detector logic. Real-world accuracy requires separate validation.
+
 ## Testing the integrated ride features
 
 The Android app needs the Firebase client file described below. Use a test account and consented test contacts. A live backend can persist telemetry and send real SMS or push alerts, including automatic low-battery alerts.
@@ -34,6 +54,18 @@ flutter run
 | Navigation | Tap **Thêm** or swipe up on the ETA. Open weather, nearby places or a group. Return to check the map orientation, voice guidance, recenter and night mode. |
 | Nhóm | Create a route, join from a second account, then follow the group ride steps below. |
 | Tôi | Manage emergency contacts. Use a staging API with delivery sinks for crash, SOS and low-battery tests. |
+| Khám phá | Search public routes, open a rider profile, comment, bookmark or copy a route. Use **Tìm đoàn** to request a place and the inbox icon to review or withdraw requests. |
+| Nhật ký | Open a trip and use the menu for videos, all memories and alert history. Tap the pencil to change the location label, mood or rating. |
+
+## Packing, publishing and group chat
+
+- Open **Chuyến đi → Hành lý**. Use a template or enter one item per line. For a trip attached to a group, choose **Cả nhóm** before adding shared items. The progress bar counts personal and shared items together. The room menu also opens **Đồ chung của nhóm**. Members can claim unassigned items and leaders can reassign them.
+- Open a finished trip in **Nhật ký → Tổng kết & chia sẻ → Chia sẻ lên cộng đồng**. Public trips include the route and all memories, including coordinates. Select **Chỉ mình tôi** to remove the trip from the public feed. Live tracking links are managed separately under **Thêm** during a ride.
+- Leaders can change visibility, approval rules, pace, capacity and the cover in the room menu under **Cài đặt nhóm**. Review applicants under **Yêu cầu tham gia**. In chat, long-press a message to reply or delete it. Image and video uploads require configured backend storage.
+- On Home, the weather search icon opens a forecast for any place. During navigation, **Thêm → Tên đường** shows the current street and direct travel times to remaining stops. **Đổi giờ về** changes the expected return time. **Thu hồi link theo dõi** disables an existing viewer link.
+- **Tôi → Thông tin cá nhân** accepts an HTTPS avatar URL. The language preference is stored on the account. The interface is in Vietnamese.
+
+Use the backend from the same branch for saved publishing settings and the initial chat presence list. Forward the SignalR hub at `/hubs/group-chat` on the API host. Chat can retrieve messages over HTTP during a hub outage. Use `flutter test --no-pub test/api_features_test.dart` for the mock API workflow tests.
 
 ## RoadMate AI
 
@@ -42,6 +74,23 @@ New chats use the active trip when you open the assistant. The server can includ
 Configure the model provider on the backend. The app uses the authenticated RoadMate API and needs no model key. Run `flutter test --no-pub test/assistant_test.dart` for chat tests with simulated HTTP responses.
 
 ## Profile and personal phone
+
+Tap the camera badge on **Tôi** or **Thông tin cá nhân** to view, replace or remove the profile photo. Choose a picture from the library or camera, pan and zoom, then tap **Dùng ảnh này**. This saves the photo separately from name and phone edits. The whole square is public, including corners outside the circular guide.
+
+New photos require Firebase sign-in and Cloud Storage. The app uploads a 512 × 512 PNG and sends its HTTPS download URL to `PUT /me`. Clearing the photo sends an empty string. Existing HTTPS photos can still be viewed and removed. Local development login without Firebase cannot upload a new photo.
+
+For a bucket that denies client uploads by default, merge this block inside the existing `match /b/{bucket}/o` in Firebase Storage rules. Review other matching rules too, since [overlapping grants also apply](https://firebase.google.com/docs/storage/security/core-syntax#overlapping_match_statements). The app publishes the download URL on the profile, so treat the photo as public.
+
+```text
+match /avatars/{uid}/{photo} {
+  allow get, delete: if request.auth != null && request.auth.uid == uid;
+  allow create: if request.auth != null && request.auth.uid == uid
+                && photo.matches('[0-9]+[.]png')
+                && request.resource.contentType == 'image/png'
+                && request.resource.size > 0
+                && request.resource.size <= 2 * 1024 * 1024;
+}
+```
 
 Open **Tôi → Thông tin cá nhân** or the pencil. The name syncs to the account. An old email-as-name is repaired automatically when the Firebase account provides a display name. Use the editor when that name is unavailable.
 

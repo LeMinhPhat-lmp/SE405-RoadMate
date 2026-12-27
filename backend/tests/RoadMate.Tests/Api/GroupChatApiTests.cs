@@ -219,7 +219,15 @@ public class GroupChatApiTests(ApiFixture fixture)
     await kickedJoinedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
     Assert.DoesNotContain(presenceEvents, presence => presence.UserId == kickedUserId && !presence.IsOnline);
 
+    var snapshot = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+    leaverHub.On<JsonElement>("GroupPresence", payload => { snapshot.TrySetResult(payload); });
     await leaverHub.InvokeAsync("JoinGroupChannel", createdGroup.Id);
+    var presenceSnapshot = await snapshot.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    Assert.Equal(createdGroup.Id, presenceSnapshot.GetProperty("groupId").GetGuid());
+    var online = presenceSnapshot.GetProperty("userIds").EnumerateArray().Select(user => user.GetGuid()).ToList();
+    Assert.Contains(createdGroup.LeaderId, online);
+    Assert.Contains(kickedUserId, online);
+    Assert.Contains(leaverUserId, online);
 
     // (b) SendMessage with null payload throws HubException
     var nullPayloadException = await Assert.ThrowsAsync<HubException>(() =>
