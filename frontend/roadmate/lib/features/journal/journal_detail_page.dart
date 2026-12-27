@@ -334,7 +334,10 @@ class _TimelineEntry extends StatelessWidget {
                   ),
                 ),
                 Expanded(
-                  child: Container(width: 2, color: RoadMateColors.primarySoft),
+                  child: Container(
+                    width: 2,
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                  ),
                 ),
               ],
             ),
@@ -349,7 +352,7 @@ class _TimelineEntry extends StatelessWidget {
                   children: [
                     if (entry['type'] == 'video')
                       ListTile(
-                        leading: const Icon(Icons.play_circle),
+                        leading: const _IconTile(Icons.play_circle_outline),
                         title: Text(
                           mediaUrl == null
                               ? 'Video chưa có liên kết'
@@ -381,24 +384,36 @@ class _TimelineEntry extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (onEdit != null)
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: IconButton(
-                                tooltip: 'Sửa kỷ niệm',
-                                onPressed: onEdit,
-                                icon: const Icon(Icons.edit_outlined),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (entry['placeName'] != null)
+                                      Text(
+                                        entry['placeName'].toString(),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleMedium,
+                                      ),
+                                    if (entry['text'] != null)
+                                      Text(entry['text'].toString()),
+                                  ],
+                                ),
                               ),
-                            ),
-                          if (entry['placeName'] != null)
-                            Text(
-                              entry['placeName'].toString(),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          if (entry['text'] != null)
-                            Text(entry['text'].toString()),
+                              if (onEdit != null)
+                                IconButton(
+                                  tooltip: 'Sửa kỷ niệm',
+                                  onPressed: onEdit,
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 20,
+                                  ),
+                                ),
+                            ],
+                          ),
                           if (mood != null || entry['rating'] != null)
                             Padding(
                               padding: const EdgeInsets.only(top: 6),
@@ -407,7 +422,16 @@ class _TimelineEntry extends StatelessWidget {
                                 children: [
                                   if (mood != null) Chip(label: Text(mood)),
                                   if (entry['rating'] != null)
-                                    Chip(label: Text('★${entry['rating']}')),
+                                    Chip(
+                                      avatar: Icon(
+                                        Icons.star_rounded,
+                                        color: RoadMateColors.warningText(
+                                          context,
+                                        ),
+                                        size: 18,
+                                      ),
+                                      label: Text('${entry['rating']}'),
+                                    ),
                                 ],
                               ),
                             ),

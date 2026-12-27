@@ -101,7 +101,9 @@ class _TripSummaryPageState extends State<TripSummaryPage> {
             ),
             Text(
               trip['title'] as String? ?? '',
-              style: const TextStyle(color: RoadMateColors.muted),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
             const SizedBox(height: 16),
             SizedBox(
@@ -140,9 +142,11 @@ class _TripSummaryPageState extends State<TripSummaryPage> {
             ),
             const SectionLabel('Ảnh & ghi chú'),
             if (memories.isEmpty)
-              const Text(
+              Text(
                 'Chưa có kỷ niệm nào.',
-                style: TextStyle(color: RoadMateColors.muted),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               )
             else
               SizedBox(
@@ -172,7 +176,9 @@ class _TripSummaryPageState extends State<TripSummaryPage> {
                     Center(
                       child: Text(
                         '${memories.length} kỷ niệm',
-                        style: const TextStyle(color: RoadMateColors.muted),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
                   ],

@@ -88,9 +88,13 @@ class _RestModePageState extends State<RestModePage> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text(
+                        Text(
                           'Đang nghỉ chân',
-                          style: TextStyle(color: RoadMateColors.muted),
+                          style: TextStyle(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
                         ),
                         Text(
                           formatCountdown(remaining),
@@ -101,7 +105,11 @@ class _RestModePageState extends State<RestModePage> {
                         ),
                         Text(
                           'còn lại · đến ${until == null ? '--' : formatClock(until)}',
-                          style: const TextStyle(color: RoadMateColors.muted),
+                          style: TextStyle(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
                         ),
                       ],
                     ),

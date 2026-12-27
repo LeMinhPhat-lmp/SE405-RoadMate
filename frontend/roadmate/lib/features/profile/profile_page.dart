@@ -105,15 +105,30 @@ class _ProfilePageState extends State<ProfilePage>
             if (snapshot.connectionState == ConnectionState.waiting)
               const LinearProgressIndicator(),
             if (snapshot.hasError) ErrorBanner(snapshot.error.toString()),
-            if (me['id'] != null)
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: () => _open(_RiderProfile(widget.api, me['id'])),
-                  icon: const Icon(Icons.public),
-                  label: const Text('Hồ sơ công khai'),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Hồ sơ',
+                    style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+                  ),
                 ),
-              ),
+                if (me['id'] != null)
+                  Expanded(
+                    flex: 2,
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: () =>
+                            _open(_RiderProfile(widget.api, me['id'])),
+                        icon: const Icon(Icons.public),
+                        label: const Text('Hồ sơ công khai'),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(18),
@@ -144,8 +159,10 @@ class _ProfilePageState extends State<ProfilePage>
                                     'Tài khoản phát triển',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: RoadMateColors.muted,
+                                style: TextStyle(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
                                 ),
                               ),
                             ],
@@ -164,8 +181,9 @@ class _ProfilePageState extends State<ProfilePage>
                     ),
                     const Divider(height: 28),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _ProfileValue(me['bloodType'], 'Nhóm máu', flex: 3),
+                        _ProfileValue(me['bloodType'], 'Nhóm máu', flex: 4),
                         _ProfileValue(me['plateNumber'], 'Biển số', flex: 5),
                         _ProfileValue(
                           (me['vehicleType'] as String?)?.split(' · ').last,
@@ -180,7 +198,7 @@ class _ProfilePageState extends State<ProfilePage>
             ),
             Card(
               child: ListTile(
-                leading: const Icon(Icons.person_outline),
+                leading: const _IconTile(Icons.person_outline),
                 title: const Text('Thông tin cá nhân'),
                 subtitle: Text(
                   phone == null || phone.isEmpty
@@ -200,7 +218,7 @@ class _ProfilePageState extends State<ProfilePage>
               child: Column(
                 children: [
                   ListTile(
-                    leading: const Icon(Icons.contact_phone_outlined),
+                    leading: const _IconTile(Icons.contact_phone_outlined),
                     title: const Text('Liên hệ khẩn cấp'),
                     subtitle: Text(
                       '${contacts.length}/${ContactsPage.maxContacts} người'
@@ -213,7 +231,9 @@ class _ProfilePageState extends State<ProfilePage>
                         _open(ContactsPage(api: widget.api, showBack: true)),
                   ),
                   ListTile(
-                    leading: const Icon(Icons.medical_information_outlined),
+                    leading: const _IconTile(
+                      Icons.medical_information_outlined,
+                    ),
                     title: const Text('Thông tin y tế & xe'),
                     subtitle: const Text('Nhóm máu, dị ứng, biển số'),
                     trailing: const Icon(Icons.chevron_right),
@@ -222,7 +242,7 @@ class _ProfilePageState extends State<ProfilePage>
                         : null,
                   ),
                   ListTile(
-                    leading: const Icon(Icons.tune),
+                    leading: const _IconTile(Icons.tune),
                     title: const Text('Ngưỡng cảnh báo & cài đặt'),
                     subtitle: Text(
                       'Dừng ${me['idleMinutes'] ?? 15}p · độ nhạy '
@@ -241,7 +261,7 @@ class _ProfilePageState extends State<ProfilePage>
                   ),
                   if (!kIsWeb && (Platform.isAndroid || Platform.isIOS))
                     ListTile(
-                      leading: const Icon(Icons.monitor_heart_outlined),
+                      leading: const _IconTile(Icons.monitor_heart_outlined),
                       title: const Text('Cảm biến trực tiếp'),
                       subtitle: const Text(
                         'Thử phát hiện va chạm, không gửi SOS',
@@ -258,7 +278,7 @@ class _ProfilePageState extends State<ProfilePage>
                     ),
                   if (widget.runtime != null)
                     ListTile(
-                      leading: const Icon(Icons.bug_report_outlined),
+                      leading: const _IconTile(Icons.bug_report_outlined),
                       title: const Text('Debug Simulator'),
                       subtitle: const Text(
                         'Giả lập va chạm, dừng lâu… để demo',
@@ -273,7 +293,7 @@ class _ProfilePageState extends State<ProfilePage>
                     ),
                   if (widget.runtime != null)
                     ListTile(
-                      leading: const Icon(
+                      leading: const _IconTile(
                         Icons.emergency_outlined,
                         color: RoadMateColors.danger,
                       ),
@@ -286,7 +306,7 @@ class _ProfilePageState extends State<ProfilePage>
                     ),
                   if (FirebaseBridge.available)
                     ListTile(
-                      leading: const Icon(
+                      leading: const _IconTile(
                         Icons.logout,
                         color: RoadMateColors.danger,
                       ),
@@ -300,10 +320,13 @@ class _ProfilePageState extends State<ProfilePage>
               ),
             ),
             const SizedBox(height: 12),
-            const Text(
+            Text(
               'RoadMate là sản phẩm học tập, không thay thế dịch vụ cứu hộ '
               'chuyên nghiệp. Hãy chủ động gọi cấp cứu khi có sự cố nghiêm trọng.',
-              style: TextStyle(color: RoadMateColors.muted, fontSize: 12),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontSize: 12,
+              ),
             ),
           ],
         );
@@ -348,8 +371,7 @@ class _ProfileValue extends StatelessWidget {
             ),
             Text(
               label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],

@@ -238,19 +238,69 @@ class _InventoryPageState extends State<InventoryPage> {
           padding: const EdgeInsets.all(16),
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
-            Text(
-              '${summary['readinessPercent']}% sẵn sàng',
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            const SizedBox(height: 8),
-            LinearProgressIndicator(
-              value: summary['readinessPercent'] / 100,
-              minHeight: 8,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Tổng cộng ${summary['packedCount']}/${summary['totalCount']} đã xếp · Thiếu ${summary['essentialMissingCount']} món thiết yếu',
+            Container(
+              decoration: BoxDecoration(
+                color: const Color(0xff074b42),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
+              child: Row(
+                children: [
+                  SizedBox.square(
+                    dimension: 60,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Positioned.fill(
+                          child: CircularProgressIndicator(
+                            value: summary['readinessPercent'] / 100,
+                            strokeCap: StrokeCap.round,
+                            strokeWidth: 5,
+                            color: const Color(0xffbef1a2),
+                            backgroundColor: Colors.white24,
+                          ),
+                        ),
+                        Icon(
+                          summary['readinessPercent'] == 100
+                              ? Icons.done_rounded
+                              : Icons.backpack_outlined,
+                          color: Colors.white,
+                          size: 28,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 18),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${summary['readinessPercent']}% sẵn sàng',
+                          style: const TextStyle(
+                            fontSize: 21,
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Đã xếp ${summary['packedCount']}/${summary['totalCount']} món',
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                        if (summary['essentialMissingCount'] > 0)
+                          Text(
+                            'Thiếu ${summary['essentialMissingCount']} món thiết yếu',
+                            style: const TextStyle(
+                              color: Color(0xffffdc91),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
             if (widget.tripId != null && group != null) ...[
               const SizedBox(height: 16),
@@ -264,31 +314,63 @@ class _InventoryPageState extends State<InventoryPage> {
               ),
             ],
             const SizedBox(height: 16),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
+            Row(
               children: [
-                FilledButton.icon(
-                  onPressed: () => edit(null, data, members, leader, refresh),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Thêm đồ'),
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                    ),
+                    onPressed: () => edit(null, data, members, leader, refresh),
+                    icon: const Icon(Icons.add, size: 19),
+                    label: const Text('Thêm đồ', textAlign: TextAlign.center),
+                  ),
                 ),
                 if (widget.tripId != null) ...[
-                  OutlinedButton(
-                    onPressed: () => batch(true, refresh),
-                    child: const Text('Dùng mẫu'),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                      ),
+                      onPressed: () => batch(true, refresh),
+                      child: const Text(
+                        'Dùng mẫu',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
                   ),
-                  OutlinedButton(
+                  const SizedBox(width: 8),
+                  IconButton.filledTonal(
+                    tooltip: 'Thêm nhiều',
                     onPressed: () => batch(false, refresh),
-                    child: const Text('Thêm nhiều'),
+                    icon: const Icon(Icons.playlist_add),
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size.square(48),
+                    ),
                   ),
                 ],
               ],
             ),
             ExpansionTile(
-              title: Text(
-                'Bộ lọc${status + category + (shared ? assignee : '') == '' ? '' : ' •'}',
-              ),
+              tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+              leading: const Icon(Icons.tune, size: 20),
+              shape: const Border(),
+              childrenPadding: const EdgeInsets.only(bottom: 12),
+              title: Text('Bộ lọc · ${list.length} món'),
+              trailing:
+                  status.isNotEmpty ||
+                      category.isNotEmpty ||
+                      (shared && assignee.isNotEmpty)
+                  ? TextButton(
+                      onPressed: () => setState(() {
+                        status = '';
+                        category = '';
+                        assignee = '';
+                      }),
+                      child: const Text('Xoá bộ lọc'),
+                    )
+                  : null,
               children: [
                 _choice('Trạng thái', status, {
                   '': 'Tất cả',
@@ -327,8 +409,38 @@ class _InventoryPageState extends State<InventoryPage> {
                               })
                             : null,
                       ),
-                      title: Text(
-                        '${e['isEssential'] == true ? '★ ' : ''}${e['name']} × ${e['quantity']} ${e['unit'] ?? ''}',
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 4,
+                      ),
+                      horizontalTitleGap: 8,
+                      title: Row(
+                        children: [
+                          if (e['isEssential'] == true)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 5),
+                              child: Tooltip(
+                                message: 'Thiết yếu',
+                                child: Icon(
+                                  Icons.star_rounded,
+                                  size: 18,
+                                  color: RoadMateColors.warningText(context),
+                                ),
+                              ),
+                            ),
+                          Flexible(
+                            child: Text(
+                              '${e['name']} × ${e['quantity']} ${e['unit'] ?? ''}'
+                                  .trim(),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: packed
+                                    ? Theme.of(context).colorScheme.primary
+                                    : null,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                       subtitle: Text(
                         _joined([

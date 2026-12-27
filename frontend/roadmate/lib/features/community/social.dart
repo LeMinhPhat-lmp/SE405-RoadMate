@@ -64,7 +64,8 @@ Future<void> _publish(
 }
 
 class _TripPost extends StatelessWidget {
-  const _TripPost(this.api, this.trip, this.refresh);
+  const _TripPost(this.api, this.trip, this.refresh, {this.saved = false});
+  final bool saved;
   final RoadMateApi api;
   final _Json trip;
   final VoidCallback refresh;
@@ -82,16 +83,48 @@ class _TripPost extends StatelessWidget {
           _cover(trip['coverMediaUrl']),
           _rider(context, api, trip['owner']),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  trip['title'],
-                  style: Theme.of(context).textTheme.titleLarge,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            trip['title'],
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 4),
+                          _Endpoints(trip['originName'], trip['destName']),
+                          const SizedBox(height: 4),
+                          Text(
+                            _distance(trip),
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (trip['coverMediaUrl'] == null) ...[
+                      const SizedBox(width: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: SizedBox(
+                          width: 86,
+                          height: 104,
+                          child: _Landscape(
+                            scene: _sceneFor(trip),
+                            compact: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-                Text('${trip['originName']} → ${trip['destName']}'),
-                Text(_distance(trip)),
+                const SizedBox(height: 10),
                 if (trip['shareCaption'] != null)
                   Text(
                     trip['shareCaption'],
@@ -99,27 +132,25 @@ class _TripPost extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 _tagLine(trip),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Icon(
-                      trip['isLikedByMe'] == true
-                          ? Icons.favorite
-                          : Icons.favorite_border,
-                      size: 19,
-                    ),
-                    Text(' ${trip['likeCount']}     '),
-                    const Icon(Icons.chat_bubble_outline, size: 18),
-                    Text(' ${trip['commentCount']}'),
-                    const Spacer(),
-                    Icon(
-                      trip['isBookmarkedByMe'] == true
-                          ? Icons.bookmark
-                          : Icons.bookmark_border,
-                      size: 20,
-                    ),
-                    Text(' ${trip['bookmarkCount']}'),
-                  ],
+                const Divider(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: _TripActions(
+                    api,
+                    trip,
+                    onRemove: saved ? refresh : null,
+                    onComments: () async {
+                      await _open(
+                        context,
+                        _Comments(
+                          api,
+                          '/public/trips/${trip['id']}',
+                          trip['owner']['id'],
+                        ),
+                      );
+                      refresh();
+                    },
+                  ),
                 ),
               ],
             ),
@@ -170,28 +201,38 @@ class _RiderProfile extends StatelessWidget {
   );
 }
 
-class _PublicTrip extends StatefulWidget {
-  const _PublicTrip(this.api, this.id);
+class _TripActions extends StatefulWidget {
+  const _TripActions(this.api, this.trip, {this.onComments, this.onRemove});
   final RoadMateApi api;
-  final String id;
+  final _Json trip;
+  final VoidCallback? onComments, onRemove;
+
   @override
-  State<_PublicTrip> createState() => _PublicTripState();
+  State<_TripActions> createState() => _TripActionsState();
 }
 
-class _PublicTripState extends State<_PublicTrip> {
-  String get path => '/public/trips/${widget.id}';
+class _TripActionsState extends State<_TripActions> {
   bool busy = false;
-  Future<void> interact(_Json trip, String kind) async {
-    final like = kind == 'like';
+
+  Future<void> interact(bool like) async {
+    if (busy) return;
+    final trip = widget.trip;
+    final kind = like ? 'like' : 'bookmark';
     final key = like ? 'isLikedByMe' : 'isBookmarkedByMe';
     setState(() => busy = true);
     try {
-      final response = await widget.api._request(
+      final result = await widget.api._request(
         trip[key] == true ? 'DELETE' : 'POST',
-        '$path/$kind',
+        '/public/trips/${trip['id']}/$kind',
       );
-      trip[key] = response[like ? 'liked' : 'bookmarked'];
-      trip['${kind}Count'] = response['${kind}Count'];
+      trip[key] = result[like ? 'liked' : 'bookmarked'];
+      trip['${kind}Count'] = result['${kind}Count'];
+      if (mounted &&
+          identical(trip, widget.trip) &&
+          !like &&
+          trip[key] == false) {
+        widget.onRemove?.call();
+      }
     } catch (e) {
       if (mounted) _notice(context, e);
     } finally {
@@ -200,15 +241,79 @@ class _PublicTripState extends State<_PublicTrip> {
   }
 
   @override
+  Widget build(BuildContext context) {
+    final trip = widget.trip;
+    final compact = widget.onComments != null;
+    final scheme = Theme.of(context).colorScheme;
+    Widget action(bool like) {
+      final active = trip[like ? 'isLikedByMe' : 'isBookmarkedByMe'] == true;
+      final icon = like
+          ? (active ? Icons.favorite : Icons.favorite_border)
+          : (active ? Icons.bookmark : Icons.bookmark_border);
+      final label = like ? 'Thích' : 'Lưu';
+      final count = trip[like ? 'likeCount' : 'bookmarkCount'] ?? 0;
+      final onPressed = busy ? null : () => interact(like);
+      if (!compact) {
+        return OutlinedButton.icon(
+          onPressed: onPressed,
+          icon: Icon(icon),
+          label: Text('$label · $count'),
+        );
+      }
+      return Tooltip(
+        message: active ? (like ? 'Bỏ thích' : 'Bỏ lưu') : label,
+        child: TextButton.icon(
+          style: TextButton.styleFrom(
+            foregroundColor: active
+                ? (like ? scheme.error : scheme.primary)
+                : scheme.onSurfaceVariant,
+          ),
+          onPressed: onPressed,
+          icon: Icon(icon, size: 21),
+          label: Text('$count'),
+        ),
+      );
+    }
+
+    return Wrap(
+      alignment: compact ? WrapAlignment.spaceBetween : WrapAlignment.start,
+      spacing: 8,
+      children: [
+        action(true),
+        if (compact)
+          Tooltip(
+            message: 'Bình luận',
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: scheme.onSurfaceVariant,
+              ),
+              onPressed: widget.onComments,
+              icon: const Icon(Icons.chat_bubble_outline, size: 19),
+              label: Text('${trip['commentCount'] ?? 0}'),
+            ),
+          ),
+        action(false),
+      ],
+    );
+  }
+}
+
+class _PublicTrip extends StatelessWidget {
+  const _PublicTrip(this.api, this.id);
+  final RoadMateApi api;
+  final String id;
+  String get path => '/public/trips/$id';
+
+  @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Chi tiết chuyến đi')),
     body: _Remote<_Json>(
-      () async => await widget.api._request('GET', path),
+      () async => await api._request('GET', path),
       (trip, refresh) => ListView(
         padding: const EdgeInsets.all(16),
         children: [
           _cover(trip['coverMediaUrl']),
-          _rider(context, widget.api, trip['owner']),
+          _rider(context, api, trip['owner']),
           Text(trip['title'], style: Theme.of(context).textTheme.headlineSmall),
           if (trip['shareCaption'] != null) Text(trip['shareCaption']),
           _tagLine(trip),
@@ -226,47 +331,19 @@ class _PublicTripState extends State<_PublicTrip> {
               leading: const Icon(Icons.trip_origin),
               title: Text(point['name']),
             ),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final like in [true, false])
-                OutlinedButton.icon(
-                  onPressed: busy
-                      ? null
-                      : () => interact(trip, like ? 'like' : 'bookmark'),
-                  icon: Icon(
-                    like
-                        ? (trip['isLikedByMe']
-                              ? Icons.favorite
-                              : Icons.favorite_border)
-                        : (trip['isBookmarkedByMe']
-                              ? Icons.bookmark
-                              : Icons.bookmark_border),
-                  ),
-                  label: Text(
-                    like
-                        ? 'Thích · ${trip['likeCount']}'
-                        : 'Lưu · ${trip['bookmarkCount']}',
-                  ),
-                ),
-            ],
-          ),
+          _TripActions(api, trip),
           ListTile(
             leading: const Icon(Icons.collections),
             title: const Text('Kỷ niệm'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () =>
-                _open(context, _MemoryList(widget.api, '$path/memories')),
+            onTap: () => _open(context, _MemoryList(api, '$path/memories')),
           ),
           ListTile(
             leading: const Icon(Icons.chat_bubble_outline),
             title: Text('Bình luận (${trip['commentCount']})'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () async {
-              await _open(
-                context,
-                _Comments(widget.api, path, trip['owner']['id']),
-              );
+              await _open(context, _Comments(api, path, trip['owner']['id']));
               refresh();
             },
           ),
@@ -280,7 +357,7 @@ class _PublicTripState extends State<_PublicTrip> {
                 'Sao chép cung đường',
                 (_) => [_field('Tên chuyến', title, (v) => title = v)],
                 () async {
-                  await widget.api._request(
+                  await api._request(
                     'POST',
                     '$path/clone',
                     body: {'title': title},

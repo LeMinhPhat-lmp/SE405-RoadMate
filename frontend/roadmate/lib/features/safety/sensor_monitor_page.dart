@@ -711,7 +711,7 @@ class _SensorMonitorState extends State<_SensorMonitor>
             : Icons.cancel_outlined,
         size: 18,
         color: passed == null
-            ? RoadMateColors.muted
+            ? Theme.of(context).colorScheme.onSurfaceVariant
             : passed
             ? Theme.of(context).colorScheme.primary
             : RoadMateColors.warningText(context),

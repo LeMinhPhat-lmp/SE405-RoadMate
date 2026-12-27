@@ -84,16 +84,28 @@ class _JournalPageState extends State<JournalPage>
               style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: MetricTile(value: '${values.length}', label: 'chuyến'),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: MetricTile(value: formatKm(totalKm), label: 'đã đi'),
-                ),
-              ],
+            _JourneyBanner(
+              scene: _Scene.coast,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    formatKm(totalKm),
+                    style: const TextStyle(
+                      fontSize: 27,
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Text(
+                    'Đã đi ${values.length} chuyến',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
             ),
             if (snapshot.connectionState == ConnectionState.waiting)
               const Padding(
@@ -138,17 +150,12 @@ class _JournalTripCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Container(
-                    width: 64,
-                    height: 64,
-                    decoration: BoxDecoration(
-                      color: RoadMateColors.primarySoft,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: const Icon(
-                      Icons.landscape_outlined,
-                      color: RoadMateColors.primaryDeep,
-                      size: 32,
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(13),
+                    child: SizedBox(
+                      width: 64,
+                      height: 74,
+                      child: _Landscape(scene: _sceneFor(trip), compact: true),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -167,13 +174,21 @@ class _JournalTripCard extends StatelessWidget {
                           start == null
                               ? 'Chưa bắt đầu'
                               : '${formatDate(start)} · $days ngày',
-                          style: const TextStyle(color: RoadMateColors.muted),
+                          style: TextStyle(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
                         ),
                         Text(
-                          '${formatKm(asDouble(trip['distanceKm']))} · ${trip['originName']} → ${trip['destName']}',
+                          '${formatKm(asDouble(trip['distanceKm']))} · ${trip['originName']} – ${trip['destName']}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: RoadMateColors.muted),
+                          style: TextStyle(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
                         ),
                       ],
                     ),

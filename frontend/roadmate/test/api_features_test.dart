@@ -156,6 +156,48 @@ void main() {
     'isBookmarkedByMe': false,
     'tags': ['tour'],
   };
+  testWidgets(
+    'feed actions update likes and saved trips without opening a detail page',
+    (t) async {
+      var saved = false, liked = false;
+      final api = backend((path, request) {
+        switch (path) {
+          case 'POST /api/v1/public/trips/t/like':
+            liked = true;
+            return {'liked': true, 'likeCount': 1};
+          case 'POST /api/v1/public/trips/t/bookmark':
+          case 'DELETE /api/v1/public/trips/t/bookmark':
+            saved = request.method == 'POST';
+            return {'bookmarked': saved, 'bookmarkCount': saved ? 1 : 0};
+          case 'GET /api/v1/feed/trips':
+          case 'GET /api/v1/me/bookmarks':
+            return {
+              'items': [
+                if (saved || path.endsWith('/feed/trips'))
+                  {
+                    ...trip,
+                    'isBookmarkedByMe': saved,
+                    'bookmarkCount': saved ? 1 : 0,
+                  },
+              ],
+            };
+          default:
+            return {'items': []};
+        }
+      });
+      await show(t, CommunityPage(api: api));
+      await tap(t, find.byTooltip('Thích'));
+      expect(liked, isTrue);
+      expect(find.byTooltip('Bỏ thích'), findsOneWidget);
+      await tap(t, find.byTooltip('Lưu'));
+      expect(saved, isTrue);
+      await tap(t, find.text('Đã lưu'));
+      await tap(t, find.byTooltip('Bỏ lưu'));
+      expect(saved, isFalse);
+      expect(find.text('Lưu chuyến đi để xem lại tại đây.'), findsOneWidget);
+    },
+  );
+
   testWidgets('community loads a second page and likes a public trip', (
     t,
   ) async {

@@ -544,8 +544,10 @@ class _UtilityDetailPageState extends State<_UtilityDetailPage> {
                           if (distance != null)
                             Text(
                               '${formatDistance(distance)} từ vị trí hiện tại',
-                              style: const TextStyle(
-                                color: RoadMateColors.muted,
+                              style: TextStyle(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
                               ),
                             ),
                         ],

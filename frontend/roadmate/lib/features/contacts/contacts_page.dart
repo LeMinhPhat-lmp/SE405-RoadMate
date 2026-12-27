@@ -135,9 +135,11 @@ class _ContactsPageState extends State<ContactsPage>
                   'Liên hệ khẩn cấp',
                   style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
                 ),
-              const Text(
+              Text(
                 'Tối đa 5 người · kéo để đổi thứ tự ưu tiên',
-                style: TextStyle(color: RoadMateColors.muted),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
               const SizedBox(height: 12),
               Card(
@@ -231,10 +233,14 @@ class _ContactsPageState extends State<ContactsPage>
                             'Gửi thử cảnh báo',
                             style: TextStyle(fontWeight: FontWeight.w800),
                           ),
-                          const Text(
+                          Text(
                             'Gửi tin nhắn mẫu để chắc chắn người thân nhận được. '
                             'Không kích hoạt cảnh báo thật.',
-                            style: TextStyle(color: RoadMateColors.muted),
+                            style: TextStyle(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
                           ),
                           const SizedBox(height: 10),
                           FilledButton.icon(

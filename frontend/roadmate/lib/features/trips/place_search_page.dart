@@ -277,7 +277,12 @@ class _PlaceSearchPageState extends State<PlaceSearchPage> {
         : Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
     trailing: trailing == null
         ? null
-        : Text(trailing, style: const TextStyle(color: RoadMateColors.muted)),
+        : Text(
+            trailing,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
   );
 
   @override

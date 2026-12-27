@@ -300,7 +300,10 @@ class _TripSafetyPageState extends State<TripSafetyPage> {
           const Text('An toàn cho chuyến'),
           Text(
             '${formatKm(asDouble(widget.draft.route['distanceKm']))} · ${formatMinutes(widget.draft.route['etaMinutes'] as num?)}',
-            style: const TextStyle(fontSize: 13, color: RoadMateColors.muted),
+            style: TextStyle(
+              fontSize: 13,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
         ],
       ),

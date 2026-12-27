@@ -324,12 +324,16 @@ class _AlertActivePageState extends State<AlertActivePage> {
                     if (!isOffRoute) const SectionLabel('Gọi khẩn cấp'),
                     if (!isOffRoute) const EmergencyDialRow(),
                     if (!isOffRoute)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 8),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
                         child: Text(
                           'Chỉ mở trình quay số, không tự động gọi.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: RoadMateColors.muted),
+                          style: TextStyle(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
                         ),
                       ),
                     if (alerts.error != null && !alerts.queued)
@@ -390,7 +394,9 @@ class EmergencyDialRow extends StatelessWidget {
                       ),
                       Text(
                         label,
-                        style: const TextStyle(color: RoadMateColors.muted),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ),

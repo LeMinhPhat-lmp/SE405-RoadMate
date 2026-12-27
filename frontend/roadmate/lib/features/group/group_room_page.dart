@@ -655,7 +655,11 @@ class _GroupRoomPageState extends State<GroupRoomPage> {
           attached
               ? 'Vị trí và pin được cập nhật khi có kết nối'
               : 'Bật để cả đoàn thấy vị trí của bạn trên bản đồ',
-          style: TextStyle(color: attached ? RoadMateColors.muted : null),
+          style: TextStyle(
+            color: attached
+                ? Theme.of(context).colorScheme.onSurfaceVariant
+                : null,
+          ),
         ),
       ),
     );

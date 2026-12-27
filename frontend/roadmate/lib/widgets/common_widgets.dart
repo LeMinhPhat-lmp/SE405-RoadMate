@@ -20,7 +20,12 @@ class StatCard extends StatelessWidget {
         children: [
           Icon(icon, color: Theme.of(context).colorScheme.primary),
           const SizedBox(height: 8),
-          Text(label, style: const TextStyle(color: RoadMateColors.muted)),
+          Text(
+            label,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
           Text(value, style: const TextStyle(fontWeight: FontWeight.bold)),
         ],
       ),
@@ -41,18 +46,32 @@ class ChecklistItem extends StatelessWidget {
 }
 
 class EmptyState extends StatelessWidget {
-  const EmptyState({required this.text, super.key});
+  const EmptyState({
+    required this.text,
+    this.icon = Icons.explore_outlined,
+    super.key,
+  });
   final String text;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 32),
-    child: Center(
-      child: Text(
-        text,
-        textAlign: TextAlign.center,
-        style: const TextStyle(color: RoadMateColors.muted),
-      ),
+    padding: const EdgeInsets.symmetric(vertical: 25, horizontal: 20),
+    child: Column(
+      children: [
+        _IconTile(icon, size: 46),
+        const SizedBox(height: 12),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 340),
+          child: Text(
+            text,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
     ),
   );
 }
@@ -62,30 +81,45 @@ class ErrorBanner extends StatelessWidget {
   final String message;
 
   @override
-  Widget build(BuildContext context) => Card(
-    color: Colors.red.shade50,
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Text(message, style: TextStyle(color: Colors.red.shade900)),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: colors.errorContainer,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.error_outline, color: colors.onErrorContainer, size: 21),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(color: colors.onErrorContainer),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-/// Small uppercase section header ("NGƯỜI NHẬN CẢNH BÁO" in Figma).
 class SectionLabel extends StatelessWidget {
   const SectionLabel(this.text, {super.key});
   final String text;
-
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
+    padding: const EdgeInsets.fromLTRB(2, 18, 2, 8),
     child: Text(
       text.toUpperCase(),
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 12,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.6,
-        color: RoadMateColors.muted,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 1.05,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
       ),
     ),
   );
@@ -110,11 +144,13 @@ class InitialAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CircleAvatar(
     radius: radius,
-    backgroundColor: color ?? RoadMateColors.primarySoft,
+    backgroundColor: color ?? Theme.of(context).colorScheme.primaryContainer,
     child: Text(
       initials(name),
       style: TextStyle(
-        color: RoadMateColors.primaryDeep,
+        color: color == null
+            ? Theme.of(context).colorScheme.primary
+            : RoadMateColors.primaryDeep,
         fontWeight: FontWeight.w800,
         fontSize: radius * 0.7,
       ),
@@ -163,7 +199,9 @@ class MetricTile extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: 12,
-            color: inverted ? Colors.white70 : RoadMateColors.muted,
+            color: inverted
+                ? Colors.white70
+                : Theme.of(context).colorScheme.onSurfaceVariant,
           ),
         ),
       ],

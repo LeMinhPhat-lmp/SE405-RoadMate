@@ -373,88 +373,133 @@ class _ShellState extends State<Shell> {
       else
         const SizedBox.shrink(),
     ];
+    const destinations = [
+      NavigationDestination(
+        icon: Icon(Icons.home_outlined),
+        selectedIcon: Icon(Icons.home),
+        label: 'Trang chủ',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.route_outlined),
+        selectedIcon: Icon(Icons.route),
+        label: 'Chuyến đi',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.book_outlined),
+        selectedIcon: Icon(Icons.book),
+        label: 'Nhật ký',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.groups_outlined),
+        selectedIcon: Icon(Icons.groups),
+        label: 'Nhóm',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.person_outline),
+        selectedIcon: Icon(Icons.person),
+        label: 'Tôi',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.explore_outlined),
+        selectedIcon: Icon(Icons.explore),
+        label: 'Khám phá',
+      ),
+    ];
+    final width = MediaQuery.sizeOf(context).width;
+    final rail = width >= 900;
+    final compact =
+        width < 350 || MediaQuery.textScalerOf(context).scale(11) > 12.5;
     return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            if (widget.startupError != null)
-              MaterialBanner(
-                content: Text(
-                  'Chưa đồng bộ được tài khoản: ${widget.startupError}',
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: widget.onRetryStartup,
-                    child: const Text('Thử lại'),
+      body: Row(
+        children: [
+          if (rail)
+            NavigationRail(
+              scrollable: true,
+              minWidth: 104,
+              groupAlignment: 0,
+              labelType: NavigationRailLabelType.all,
+              selectedIndex: index,
+              onDestinationSelected: _selectTab,
+              destinations: [
+                for (final d in destinations)
+                  NavigationRailDestination(
+                    icon: d.icon,
+                    selectedIcon: d.selectedIcon,
+                    label: Text(d.label),
                   ),
-                ],
-              ),
-            if (runtime.alerts.active)
-              _ActiveBanner(
-                color: RoadMateColors.danger,
-                icon: Icons.emergency,
-                text: 'Cảnh báo khẩn cấp đang hoạt động',
-                onTap: () => unawaited(
-                  Navigator.of(context).push(AlertActivePage.route(runtime)),
+              ],
+            ),
+          Expanded(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 800),
+                child: SafeArea(
+                  child: Column(
+                    children: [
+                      if (widget.startupError != null)
+                        MaterialBanner(
+                          content: Text(
+                            'Chưa đồng bộ được tài khoản: ${widget.startupError}',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: widget.onRetryStartup,
+                              child: const Text('Thử lại'),
+                            ),
+                          ],
+                        ),
+                      if (runtime.alerts.active)
+                        _ActiveBanner(
+                          color: RoadMateColors.danger,
+                          icon: Icons.emergency,
+                          text: 'Cảnh báo khẩn cấp đang hoạt động',
+                          onTap: () => unawaited(
+                            Navigator.of(context)
+                                .push(AlertActivePage.route(runtime)),
+                          ),
+                        )
+                      else if (runtime.isTracking)
+                        _ActiveBanner(
+                          color: RoadMateColors.primaryDeep,
+                          icon: Icons.navigation,
+                          text: runtime.resting
+                              ? 'Đang nghỉ chân · chạm để mở dẫn đường'
+                              : 'Chuyến đi đang chạy · chạm để mở dẫn đường',
+                          onTap: _openNavigation,
+                        ),
+                      Expanded(
+                        child: IndexedStack(
+                          index: index,
+                          children: [
+                            for (var i = 0; i < pages.length; i++)
+                              KeyedSubtree(
+                                key: ValueKey('tab-$i'),
+                                child: pages[i],
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              )
-            else if (runtime.isTracking)
-              _ActiveBanner(
-                color: RoadMateColors.primaryDeep,
-                icon: Icons.navigation,
-                text: runtime.resting
-                    ? 'Đang nghỉ chân · chạm để mở dẫn đường'
-                    : 'Chuyến đi đang chạy · chạm để mở dẫn đường',
-                onTap: _openNavigation,
-              ),
-            Expanded(
-              child: IndexedStack(
-                index: index,
-                children: [
-                  for (var i = 0; i < pages.length; i++)
-                    KeyedSubtree(key: ValueKey('tab-$i'), child: pages[i]),
-                ],
               ),
             ),
-          ],
-        ),
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: index,
-        onDestinationSelected: _selectTab,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Trang chủ',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.route_outlined),
-            selectedIcon: Icon(Icons.route),
-            label: 'Chuyến đi',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.book_outlined),
-            selectedIcon: Icon(Icons.book),
-            label: 'Nhật ký',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.groups_outlined),
-            selectedIcon: Icon(Icons.groups),
-            label: 'Nhóm',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person),
-            label: 'Tôi',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.explore_outlined),
-            selectedIcon: Icon(Icons.explore),
-            label: 'Khám phá',
           ),
         ],
       ),
+      bottomNavigationBar: rail
+          ? null
+          : NavigationBar(
+              height: MediaQuery.textScalerOf(context).scale(11) > 12.5
+                  ? 90
+                  : null,
+              selectedIndex: index,
+              onDestinationSelected: _selectTab,
+              labelBehavior: compact
+                  ? NavigationDestinationLabelBehavior.onlyShowSelected
+                  : NavigationDestinationLabelBehavior.alwaysShow,
+              destinations: destinations,
+            ),
     );
   }
 }

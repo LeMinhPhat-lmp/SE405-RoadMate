@@ -13,41 +13,64 @@ class CommunityPage extends StatelessWidget {
   final TripRuntime? runtime;
   final bool groups;
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-    length: 3,
-    initialIndex: groups ? 1 : 0,
-    child: Scaffold(
-      appBar: AppBar(
-        title: const Text('Cộng đồng'),
-        actions: [
-          IconButton(
-            tooltip: 'Yêu cầu của tôi',
-            onPressed: () => _open(context, _Requests(api)),
-            icon: const Icon(Icons.mark_email_unread_outlined),
+  Widget build(BuildContext context) {
+    final scrollTabs =
+        MediaQuery.textScalerOf(context).scale(14) * 21 >
+        MediaQuery.sizeOf(context).width;
+    return DefaultTabController(
+      length: 3,
+      initialIndex: groups ? 1 : 0,
+      child: Scaffold(
+        appBar: AppBar(
+          backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+          foregroundColor: Theme.of(context).colorScheme.onSurface,
+          titleTextStyle: Theme.of(context).textTheme.headlineSmall
+              ?.copyWith(fontWeight: FontWeight.w800),
+          title: const Text('Cộng đồng'),
+          actions: [
+            IconButton(
+              tooltip: 'Yêu cầu của tôi',
+              onPressed: () => _open(context, _Requests(api)),
+              icon: const Icon(Icons.mark_email_unread_outlined),
+            ),
+          ],
+          bottom: TabBar(
+            isScrollable: scrollTabs,
+            tabAlignment: scrollTabs ? TabAlignment.start : TabAlignment.fill,
+            labelColor: Theme.of(context).colorScheme.primary,
+            unselectedLabelColor: Theme.of(context)
+                .colorScheme
+                .onSurfaceVariant,
+            labelStyle: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+            ),
+            labelPadding: EdgeInsets.symmetric(horizontal: scrollTabs ? 14 : 4),
+            indicatorSize: TabBarIndicatorSize.tab,
+            indicatorPadding: const EdgeInsets.symmetric(horizontal: 12),
+            dividerColor: Theme.of(context).colorScheme.outlineVariant,
+            tabs: const [
+              Tab(text: 'Cung đường'),
+              Tab(text: 'Tìm đoàn'),
+              Tab(text: 'Đã lưu'),
+            ],
           ),
-        ],
-        bottom: const TabBar(
-          tabs: [
-            Tab(text: 'Cung đường'),
-            Tab(text: 'Tìm đoàn'),
-            Tab(text: 'Đã lưu'),
+        ),
+        body: TabBarView(
+          children: [
+            _Discover(api, runtime, false),
+            _Discover(api, runtime, true),
+            _PagedList(
+              api,
+              '/me/bookmarks',
+              (trip, refresh) => _TripPost(api, trip, refresh, saved: true),
+              empty: 'Lưu chuyến đi để xem lại tại đây.',
+            ),
           ],
         ),
       ),
-      body: TabBarView(
-        children: [
-          _Discover(api, runtime, false),
-          _Discover(api, runtime, true),
-          _PagedList(
-            api,
-            '/me/bookmarks',
-            (trip, refresh) => _TripPost(api, trip, refresh),
-            empty: 'Lưu chuyến đi để xem lại tại đây.',
-          ),
-        ],
-      ),
-    ),
-  );
+    );
+  }
 }
 
 class _Discover extends StatefulWidget {
@@ -257,13 +280,24 @@ Widget _rider(BuildContext context, RoadMateApi api, _Json owner) => ListTile(
   onTap: () => _open(context, _RiderProfile(api, owner['id'])),
 );
 Widget _tagLine(_Json item) => Wrap(
-  spacing: 6,
+  spacing: 10,
   children: [
     for (final tag in item['tags'] ?? [])
-      Chip(label: Text('#$tag'), visualDensity: VisualDensity.compact),
+      Builder(
+        builder: (context) => Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            '#$tag',
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.primary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
   ],
 );
 String _distance(_Json trip) => _joined([
   formatKm(asDouble(trip['distanceKm'])),
-  if (trip['etaMinutes'] != null) '${trip['etaMinutes']} phút',
+  if (trip['etaMinutes'] != null) formatMinutes(trip['etaMinutes']),
 ]);

@@ -348,6 +348,36 @@ void main() {
     expect(count(backend.paths, '/feed/trips'), 1);
   });
 
+  testWidgets(
+    'dark compact and tablet navigation keep the current page when resized',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: RoadMateTheme.dark(),
+          home: Shell(
+            api: RoadMateApi(_FakeBackend(), baseUrl: 'http://x/api/v1'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('SOS'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.book_outlined));
+      await tester.pumpAndSettle();
+      expect(find.text('CHUYẾN ĐÃ ĐI'), findsOneWidget);
+      tester.view.physicalSize = const Size(1024, 768);
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigationRail), findsOneWidget);
+      expect(find.byType(NavigationBar), findsNothing);
+      expect(find.text('CHUYẾN ĐÃ ĐI'), findsOneWidget);
+      await tester.tap(find.text('Khám phá'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cộng đồng'), findsOneWidget);
+    },
+  );
+
   testWidgets('trip summary has no overflow on a narrow phone', (tester) async {
     tester.view.physicalSize = const Size(1080, 2340);
     tester.view.devicePixelRatio = 3; // 360 x 780 logical, like a Pixel 5

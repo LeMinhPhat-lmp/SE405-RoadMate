@@ -401,7 +401,11 @@ class _WeatherMetric extends StatelessWidget {
     ),
     child: Column(
       children: [
-        Icon(icon, size: 18, color: RoadMateColors.muted),
+        Icon(
+          icon,
+          size: 18,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
         const SizedBox(height: 4),
         Text(
           value,

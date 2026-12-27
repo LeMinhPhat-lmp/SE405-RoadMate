@@ -144,7 +144,7 @@ class _IdleCheckPageState extends State<IdleCheckPage> {
                       style: TextStyle(
                         color: escalated
                             ? RoadMateColors.danger
-                            : RoadMateColors.muted,
+                            : Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
                     const SizedBox(height: 16),

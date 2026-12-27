@@ -123,326 +123,296 @@ class _HomePageState extends State<HomePage> with RefreshableTab<HomePage> {
             .toList();
         final recent = trips
             .where((trip) => trip['status'] == 'finished')
-            .take(6)
             .toList();
+        final theme = Theme.of(context);
+        final scheme = theme.colorScheme;
         return ListView(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
           children: [
             Row(
               children: [
-                InitialAvatar(me?['name'] as String?, radius: 22),
+                IconButton(
+                  padding: EdgeInsets.zero,
+                  tooltip: 'Hồ sơ của tôi',
+                  onPressed: () => widget.onOpenTab?.call(4),
+                  icon: me?['avatarUrl'] == null
+                      ? InitialAvatar(me?['name'], radius: 23)
+                      : _avatar(me!),
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Text(_greeting(), style: theme.textTheme.bodySmall),
                       Text(
-                        _greeting(),
-                        style: const TextStyle(color: RoadMateColors.muted),
-                      ),
-                      Text(
-                        me?['name'] as String? ?? 'RoadMate',
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                        ),
+                        me?['name'] ?? 'RoadMate',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleLarge,
                       ),
                     ],
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Thời tiết tại điểm',
-                  onPressed: () => _pointWeather(context, widget.api),
-                  icon: const Icon(Icons.travel_explore),
-                ),
-                IconButton.filledTonal(
-                  tooltip: 'SOS',
+                const SizedBox(width: 8),
+                FilledButton.icon(
                   onPressed: () =>
                       Navigator.of(context).push(SosPage.route(widget.runtime)),
-                  icon: const Icon(
-                    Icons.emergency,
-                    color: RoadMateColors.danger,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: scheme.errorContainer,
+                    foregroundColor: scheme.onErrorContainer,
+                    shape: const StadiumBorder(),
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
                   ),
+                  icon: const Icon(Icons.emergency_rounded, size: 18),
+                  label: const Text('SOS'),
                 ),
               ],
             ),
-            const SizedBox(height: 16),
-            Material(
-              color: RoadMateColors.rideHeader,
-              borderRadius: BorderRadius.circular(20),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => _plan(),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 18, vertical: 22),
-                  child: Row(
+            const SizedBox(height: 18),
+            _JourneyBanner(
+              onTap: () => _plan(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.route_rounded, size: 34, color: Colors.white),
-                      SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Bạn muốn đi đâu?',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 20,
-                                color: Colors.white,
-                              ),
-                            ),
-                            SizedBox(height: 4),
-                            Text(
-                              'Lập chuyến đi mới',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white70,
-                              ),
-                            ),
-                          ],
+                      Icon(
+                        Icons.navigation_rounded,
+                        color: Color(0xff8ce8bd),
+                        size: 17,
+                      ),
+                      SizedBox(width: 5),
+                      Text(
+                        'RoadMate',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: .35,
                         ),
                       ),
-                      Icon(Icons.arrow_forward_rounded, color: Colors.white),
                     ],
                   ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              spacing: 10,
-              children: [
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    onPressed: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (_) => UtilityPage(
-                          api: widget.api,
-                          runtime: widget.runtime,
-                        ),
-                      ),
-                    ),
-                    icon: const Icon(Icons.explore_outlined),
-                    label: const Text('Tiện ích'),
-                  ),
-                ),
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    onPressed: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (_) => SharedTripPage(api: widget.api),
-                      ),
-                    ),
-                    icon: const Icon(Icons.share_location),
-                    label: const Text('Theo dõi'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: Theme.of(context)
-                      .colorScheme
-                      .primaryContainer,
-                  child: const Icon(Icons.auto_awesome_rounded),
-                ),
-                title: const Text(
-                  'RoadMate AI',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: const Text('Hỏi về lộ trình, hành lý và điểm dừng'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(
-                    builder: (_) => AssistantPage(
-                      api: widget.api,
-                      tripId: widget.runtime.activeTripId,
-                      tripTitle: widget.runtime.trip?['title'] as String?,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            if (widget.runtime.isTracking) ...[
-              const SectionLabel('Đang đi'),
-              Card(
-                color: RoadMateColors.rideHeader,
-                child: ListTile(
-                  leading: const Icon(Icons.navigation, color: Colors.white),
-                  title: Text(
-                    widget.runtime.trip?['title'] as String? ?? 'Chuyến đi',
-                    style: const TextStyle(
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Bạn muốn\nđi đâu?',
+                    style: TextStyle(
+                      fontSize: 29,
+                      height: 1.12,
+                      letterSpacing: -.5,
                       color: Colors.white,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
+                  const SizedBox(height: 18),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 13,
+                      vertical: 11,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xffc6f5aa),
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            'Lập chuyến đi mới',
+                            style: TextStyle(
+                              color: Color(0xff073f36),
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: 8),
+                        Icon(
+                          Icons.arrow_forward_rounded,
+                          size: 17,
+                          color: Color(0xff073f36),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final shortcuts = [
+                  _Shortcut(
+                    'Tiện ích',
+                    Icons.local_gas_station_outlined,
+                    scheme.primary,
+                    () => _open(
+                      context,
+                      UtilityPage(api: widget.api, runtime: widget.runtime),
+                    ),
+                  ),
+                  _Shortcut(
+                    'Thời tiết',
+                    Icons.wb_sunny_outlined,
+                    RoadMateColors.warningText(context),
+                    () => _pointWeather(context, widget.api),
+                  ),
+                  _Shortcut(
+                    'Theo dõi',
+                    Icons.share_location,
+                    theme.brightness == Brightness.dark
+                        ? const Color(0xff81ceff)
+                        : const Color(0xff2068a1),
+                    () => _open(context, SharedTripPage(api: widget.api)),
+                  ),
+                  _Shortcut(
+                    'RoadMate AI',
+                    Icons.auto_awesome_rounded,
+                    theme.brightness == Brightness.dark
+                        ? const Color(0xffc5b1ff)
+                        : const Color(0xff7250b4),
+                    () => _open(
+                      context,
+                      AssistantPage(
+                        api: widget.api,
+                        tripId: widget.runtime.activeTripId,
+                        tripTitle: widget.runtime.trip?['title'],
+                      ),
+                    ),
+                  ),
+                ];
+                final wrap =
+                    constraints.maxWidth <
+                    MediaQuery.textScalerOf(context).scale(12) * 22;
+                return Wrap(
+                  runSpacing: 14,
+                  children: [
+                    for (final item in shortcuts)
+                      SizedBox(
+                        width: constraints.maxWidth / (wrap ? 2 : 4),
+                        child: item,
+                      ),
+                  ],
+                );
+              },
+            ),
+            if (widget.runtime.isTracking) ...[
+              const SectionLabel('Đang đi'),
+              Card(
+                child: ListTile(
+                  leading: const _IconTile(Icons.navigation),
+                  title: Text(widget.runtime.trip?['title'] ?? 'Chuyến đi'),
                   subtitle: Text(
                     'Đã đi ${formatDistance(widget.runtime.distanceMeters)}',
-                    style: const TextStyle(color: Colors.white70),
                   ),
-                  trailing: const Icon(
-                    Icons.chevron_right,
-                    color: Colors.white,
-                  ),
+                  trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context)
                       .push(NavigationPage.route(widget.api, widget.runtime)),
                 ),
               ),
             ],
+            const SizedBox(height: 12),
             Row(
               children: [
-                const Expanded(child: SectionLabel('Chuyến sắp tới')),
+                Expanded(
+                  child: Text(
+                    'Chuyến sắp tới',
+                    style: theme.textTheme.titleLarge,
+                  ),
+                ),
                 TextButton(
                   onPressed: () => widget.onOpenTab?.call(1),
                   child: const Text('Xem tất cả'),
                 ),
               ],
             ),
-            if (snapshot.connectionState == ConnectionState.waiting)
-              const Center(child: CircularProgressIndicator())
+            if (snapshot.connectionState == ConnectionState.waiting &&
+                !snapshot.hasData)
+              const LinearProgressIndicator()
             else if (snapshot.hasError)
               ErrorBanner(snapshot.error.toString())
             else if (drafts.isEmpty)
               const EmptyState(
                 text: 'Chưa có chuyến nháp. Lập chuyến mới nhé!',
+                icon: Icons.route_outlined,
               ),
-            for (final trip in drafts.take(3))
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'BẢN NHÁP',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: RoadMateColors.amber,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        trip['title'] as String? ?? 'Chuyến đi',
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      Text(
-                        '${trip['originName']} → ${trip['destName']} · ${formatKm(asDouble(trip['distanceKm']))}',
-                        style: const TextStyle(color: RoadMateColors.muted),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: FilledButton(
-                              onPressed: startingId == null
-                                  ? () => _start(trip)
-                                  : null,
-                              child: Text(
-                                startingId == trip['id']
-                                    ? 'Đang bắt đầu…'
-                                    : 'Bắt đầu',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          IconButton(
-                            tooltip: 'Thời tiết trên tuyến',
-                            icon: const Icon(Icons.cloud_outlined),
-                            onPressed: () => Navigator.of(context).push<void>(
-                              MaterialPageRoute(
-                                builder: (_) => TripWeatherPage(
-                                  api: widget.api,
-                                  tripId: trip['id'] as String,
-                                ),
-                              ),
-                            ),
-                          ),
-                          OutlinedButton(
-                            onPressed: () => _plan(trip),
-                            child: const Text('Sửa'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+            for (final trip in drafts.take(2))
+              _TripPanel(
+                trip: trip,
+                busy: startingId == trip['id'],
+                onStart: startingId == null ? () => _start(trip) : null,
+                onEdit: () => _plan(trip),
+                onInventory: () => _open(
+                  context,
+                  InventoryPage(api: widget.api, tripId: trip['id']),
+                ),
+                onWeather: () => _open(
+                  context,
+                  TripWeatherPage(api: widget.api, tripId: trip['id']),
                 ),
               ),
             if (recent.isNotEmpty) ...[
+              const SizedBox(height: 10),
               Row(
                 children: [
-                  const Expanded(child: SectionLabel('Chuyến gần đây')),
+                  Expanded(
+                    child: Text(
+                      'Chuyến gần đây',
+                      style: theme.textTheme.titleLarge,
+                    ),
+                  ),
                   TextButton(
                     onPressed: () => widget.onOpenTab?.call(2),
                     child: const Text('Nhật ký'),
                   ),
                 ],
               ),
-              SizedBox(
-                height: 110,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    for (final trip in recent)
-                      SizedBox(
-                        width: 180,
-                        child: Card(
-                          margin: const EdgeInsets.only(right: 10),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(18),
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => JournalDetailPage(
-                                  api: widget.api,
-                                  tripId: trip['id'] as String,
-                                ),
-                              ),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.all(14),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  const Icon(
-                                    Icons.landscape_outlined,
-                                    color: RoadMateColors.rideHeader,
-                                  ),
-                                  const Spacer(),
-                                  Text(
-                                    trip['title'] as String? ?? '',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                  Text(
-                                    formatKm(asDouble(trip['distanceKm'])),
-                                    style: const TextStyle(
-                                      color: RoadMateColors.muted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
+              for (final trip in recent.take(2))
+                _JournalTripCard(
+                  trip: trip,
+                  onTap: () => _open(
+                    context,
+                    JournalDetailPage(api: widget.api, tripId: trip['id']),
+                  ),
                 ),
-              ),
             ],
           ],
         );
       },
+    ),
+  );
+}
+
+class _Shortcut extends StatelessWidget {
+  const _Shortcut(this.title, this.icon, this.tint, this.onTap);
+  final String title;
+  final IconData icon;
+  final Color tint;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 3),
+    child: Semantics(
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Column(
+          children: [
+            _IconTile(icon, color: tint, size: 50),
+            const SizedBox(height: 7),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      ),
     ),
   );
 }
