@@ -230,16 +230,21 @@ class Shell extends StatefulWidget {
   State<Shell> createState() => _ShellState();
 }
 
-class _ShellState extends State<Shell> {
+class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
+  late final _transition = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 180),
+    value: 1,
+  );
   int index = 0;
-  String? activeTripId;
+  final _visited = <int>{0};
   late final TripRuntime runtime = TripRuntime(widget.api);
   StreamSubscription<SafetyEvent>? _safetyEvents;
 
   /// One signal per tab: bumped when the tab is opened again, and for all
   /// tabs after a trip starts or finishes, so no tab shows stale data.
   final List<ValueNotifier<int>> _refresh = List.generate(
-    6,
+    5,
     (_) => ValueNotifier(0),
   );
   int _seenDataVersion = 0;
@@ -261,12 +266,114 @@ class _ShellState extends State<Shell> {
   }
 
   void _selectTab(int value) {
-    if (value == index) {
-      _refresh[value].value++;
+    if (value == 2) {
+      unawaited(_create());
       return;
     }
-    setState(() => index = value);
+    if (index != value) {
+      HapticFeedback.selectionClick();
+      if (!MediaQuery.disableAnimationsOf(context)) {
+        _transition.forward(from: .55);
+      }
+      setState(() {
+        index = value;
+        _visited.add(value);
+      });
+    }
     _refresh[value].value++;
+  }
+
+  Future<void> _create() async {
+    final choice = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Bạn muốn làm gì?',
+                style: Theme.of(ctx).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 8),
+              for (final (i, icon, title, description) in [
+                (
+                  0,
+                  Icons.add_road,
+                  'Lập chuyến mới',
+                  'Chọn điểm đến và điểm dừng',
+                ),
+                (
+                  1,
+                  Icons.group_add_outlined,
+                  'Tạo nhóm',
+                  'Mời bạn bè cùng lên đường',
+                ),
+                (
+                  2,
+                  Icons.add_photo_alternate_outlined,
+                  'Chia sẻ chuyến đi',
+                  'Chọn một chuyến đã hoàn thành',
+                ),
+              ])
+                ListTile(
+                  leading: _IconTile(icon),
+                  title: Text(title),
+                  subtitle: Text(description),
+                  onTap: () => Navigator.pop(ctx, i),
+                ),
+              const SizedBox(height: 12),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    final api = widget.api;
+    switch (choice) {
+      case 0:
+        await Navigator.push<String>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => TripPlannerPage(api: api, runtime: runtime),
+          ),
+        );
+      case 1:
+        await _createRoom(context, api, runtime);
+      case 2:
+        await _open(
+          context,
+          Scaffold(
+            appBar: AppBar(title: const Text('Chia sẻ chuyến đi')),
+            body: _PagedList(
+              api,
+              '/trips/paged',
+              (trip, refresh) => Builder(
+                builder: (picker) => _JournalTripCard(
+                  trip: trip,
+                  onTap: () async {
+                    try {
+                      final full = await api.getTrip(trip['id']);
+                      if (picker.mounted &&
+                          ModalRoute.of(picker)?.isCurrent == true) {
+                        await _publish(picker, api, full, refresh);
+                      }
+                    } catch (e) {
+                      if (mounted) _notice(context, e);
+                    }
+                  },
+                ),
+              ),
+              params: const {'status': 'finished'},
+              include: (t) => t['status'] == 'finished',
+              empty: 'Hoàn thành chuyến đi đầu tiên để chia sẻ nhật ký.',
+            ),
+          ),
+        );
+    }
+    if (mounted) _refresh[index].value++;
   }
 
   Future<void> _restore() async {
@@ -324,6 +431,7 @@ class _ShellState extends State<Shell> {
 
   @override
   void dispose() {
+    _transition.dispose();
     unawaited(_safetyEvents?.cancel());
     runtime.removeListener(_onRuntimeChanged);
     for (final signal in _refresh) {
@@ -350,55 +458,54 @@ class _ShellState extends State<Shell> {
       HomePage(
         api: widget.api,
         runtime: runtime,
-        onTripCreated: (id) => setState(() => activeTripId = id),
+        onTripCreated: (_) => _refresh[0].value++,
         onOpenTab: _selectTab,
         refresh: _refresh[0],
       ),
-      TripsPage(api: widget.api, runtime: runtime, refresh: _refresh[1]),
-      JournalPage(
-        api: widget.api,
-        runtime: runtime,
-        tripId: runtime.activeTripId ?? activeTripId,
-        refresh: _refresh[2],
-      ),
-      GroupsPage(api: widget.api, runtime: runtime, refresh: _refresh[3]),
-      if (index == 4)
-        CommunityPage(
-          api: widget.api,
-          runtime: runtime,
-          key: ValueKey(_refresh[4].value),
-        )
+      if (_visited.contains(1))
+        CommunityPage(api: widget.api, runtime: runtime)
       else
         const SizedBox.shrink(),
-      ProfilePage(api: widget.api, runtime: runtime, refresh: _refresh[5]),
+      const SizedBox.shrink(),
+      if (_visited.contains(3))
+        GroupsPage(api: widget.api, runtime: runtime, refresh: _refresh[3])
+      else
+        const SizedBox.shrink(),
+      if (_visited.contains(4))
+        ProfilePage(api: widget.api, runtime: runtime, refresh: _refresh[4])
+      else
+        const SizedBox.shrink(),
     ];
-    const destinations = [
-      NavigationDestination(
+    final colors = Theme.of(context).colorScheme;
+    final destinations = [
+      const NavigationDestination(
         icon: Icon(Icons.home_outlined),
         selectedIcon: Icon(Icons.home),
         label: 'Trang chủ',
       ),
-      NavigationDestination(
-        icon: Icon(Icons.route_outlined),
-        selectedIcon: Icon(Icons.route),
-        label: 'Chuyến đi',
-      ),
-      NavigationDestination(
-        icon: Icon(Icons.book_outlined),
-        selectedIcon: Icon(Icons.book),
-        label: 'Nhật ký',
-      ),
-      NavigationDestination(
-        icon: Icon(Icons.groups_outlined),
-        selectedIcon: Icon(Icons.groups),
-        label: 'Nhóm',
-      ),
-      NavigationDestination(
+      const NavigationDestination(
         icon: Icon(Icons.explore_outlined),
         selectedIcon: Icon(Icons.explore),
         label: 'Khám phá',
       ),
       NavigationDestination(
+        icon: Container(
+          width: 46,
+          height: 32,
+          decoration: BoxDecoration(
+            color: colors.primary,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Icon(Icons.add_rounded, color: colors.onPrimary),
+        ),
+        label: 'Tạo',
+      ),
+      const NavigationDestination(
+        icon: Icon(Icons.groups_outlined),
+        selectedIcon: Icon(Icons.groups),
+        label: 'Nhóm',
+      ),
+      const NavigationDestination(
         icon: Icon(Icons.person_outline),
         selectedIcon: Icon(Icons.person),
         label: 'Tôi',
@@ -467,15 +574,21 @@ class _ShellState extends State<Shell> {
                           onTap: _openNavigation,
                         ),
                       Expanded(
-                        child: IndexedStack(
-                          index: index,
-                          children: [
-                            for (var i = 0; i < pages.length; i++)
-                              KeyedSubtree(
-                                key: ValueKey('tab-$i'),
-                                child: pages[i],
-                              ),
-                          ],
+                        child: FadeTransition(
+                          opacity: _transition,
+                          child: IndexedStack(
+                            index: index,
+                            children: [
+                              for (var i = 0; i < pages.length; i++)
+                                KeyedSubtree(
+                                  key: ValueKey('tab-$i'),
+                                  child: TickerMode(
+                                    enabled: index == i,
+                                    child: pages[i],
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     ],

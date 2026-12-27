@@ -31,6 +31,35 @@ class _GroupChatPageState extends State<GroupChatPage> {
   final typing = <String, String>{};
   final expiry = <String, Timer>{};
   _Json? reply;
+  String? lastRead;
+  void _markRead() {
+    final user = widget.myUserId;
+    if (user == null ||
+        !scroll.hasClients ||
+        scroll.position.extentAfter > 32 ||
+        _revoked ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    final latest = messages.reversed
+        .where((m) => m['isDeleted'] != true)
+        .firstOrNull;
+    final id = latest?['id'];
+    if (id == null || id == lastRead) return;
+    lastRead = id;
+    unawaited(_remember(user, id));
+  }
+
+  Future<void> _remember(String user, String id) async {
+    try {
+      final key = _seenKey(user, groupId);
+      final prefs = await SharedPreferences.getInstance();
+      if (lastRead == id) await prefs.setString(key, id);
+    } catch (_) {
+      // The conversation remains usable without device storage.
+    }
+  }
+
   void _event(String name, _Json event) {
     if (!mounted || _revoked) return;
     final user = event['userId'];
@@ -147,6 +176,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
   @override
   void initState() {
     super.initState();
+    scroll.addListener(_markRead);
     unawaited(_fetch());
     unawaited(live.start());
     _poll = Timer.periodic(widget.pollInterval, (_) => unawaited(_fetch()));
@@ -231,7 +261,8 @@ class _GroupChatPageState extends State<GroupChatPage> {
 
   void _scrollToEnd() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (scroll.hasClients) {
+      if (mounted && scroll.hasClients) {
+        _markRead();
         scroll.animateTo(
           scroll.position.maxScrollExtent,
           duration: const Duration(milliseconds: 250),
@@ -317,6 +348,10 @@ class _GroupChatPageState extends State<GroupChatPage> {
   @override
   Widget build(BuildContext context) {
     final members = groupMembers(widget.group);
+    final route = _joined([
+      widget.group['meeting']?['name'] ?? widget.group['originName'],
+      widget.group['destName'],
+    ], ' → ');
 
     return Scaffold(
       appBar: AppBar(
@@ -339,6 +374,26 @@ class _GroupChatPageState extends State<GroupChatPage> {
       ),
       body: Column(
         children: [
+          if (!_revoked &&
+              route.isNotEmpty &&
+              MediaQuery.viewInsetsOf(context).bottom == 0)
+            Container(
+              color: Theme.of(context).colorScheme.primaryContainer,
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  const Icon(Icons.push_pin_outlined, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      route,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (live.joined && online.isNotEmpty)
             SizedBox(
               height: 36,
@@ -547,11 +602,14 @@ class _MessageBubble extends StatelessWidget {
     } else if (type == 'image' && message['mediaUrl'] != null) {
       content = ClipRRect(
         borderRadius: BorderRadius.circular(10),
-        child: Image.network(
-          message['mediaUrl'] as String,
-          width: 200,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => const Icon(Icons.broken_image),
+        child: GestureDetector(
+          onTap: () => _viewPhotos(context, [message['mediaUrl']]),
+          child: Image.network(
+            message['mediaUrl'] as String,
+            width: 200,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => const Icon(Icons.broken_image),
+          ),
         ),
       );
     } else if (quick != null) {
@@ -577,7 +635,10 @@ class _MessageBubble extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           if (!mine) ...[
-            InitialAvatar(message['senderName'] as String?, radius: 15),
+            _avatar({
+              'name': message['senderName'],
+              'avatarUrl': message['senderAvatarUrl'],
+            }),
             const SizedBox(width: 8),
           ],
           Flexible(
@@ -585,7 +646,12 @@ class _MessageBubble extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
                 color: bubbleColor,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.only(
+                  topLeft: const Radius.circular(18),
+                  topRight: const Radius.circular(18),
+                  bottomLeft: Radius.circular(mine ? 18 : 4),
+                  bottomRight: Radius.circular(mine ? 4 : 18),
+                ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -593,10 +659,10 @@ class _MessageBubble extends StatelessWidget {
                   if (!mine)
                     Text(
                       message['senderName'] as String? ?? '',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
-                        color: RoadMateColors.primaryDeep,
+                        color: Theme.of(context).colorScheme.primary,
                       ),
                     ),
                   if (!deleted && message['replyTo'] != null)

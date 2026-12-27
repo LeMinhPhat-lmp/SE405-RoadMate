@@ -8,6 +8,21 @@ namespace RoadMate.Infrastructure.Persistence.Repositories;
 
 public class MemoryRepository(AppDbContext dbContext, ICurrentUser currentUser, TimeProvider timeProvider) : SoftDeleteRepositoryBase<Memory>(dbContext, currentUser, timeProvider), IMemoryRepository
 {
+  public Task<Dictionary<Guid, List<string>>> ListCoverPathsAsync(List<Guid> tripIds, CancellationToken cancellationToken) =>
+    PhotoPathsAsync(Db, tripIds, 1, cancellationToken);
+
+  internal static async Task<Dictionary<Guid, List<string>>> PhotoPathsAsync(
+    AppDbContext db, List<Guid> tripIds, int limit, CancellationToken cancellationToken)
+  {
+    if (tripIds.Count == 0) return [];
+    return await db.Memories.AsNoTracking()
+      .Where(m => tripIds.Contains(m.TripId) && m.Type == MemoryType.Photo && m.MediaPath != null)
+      .GroupBy(m => m.TripId)
+      .Select(g => new { TripId = g.Key, Paths = g.OrderBy(m => m.TakenAt).ThenBy(m => m.Id)
+        .Take(limit).Select(m => m.MediaPath!).ToList() })
+      .ToDictionaryAsync(row => row.TripId, row => row.Paths, cancellationToken);
+  }
+
   public Task<Memory?> GetOwnedAsync(Guid memoryId, Guid ownerId, CancellationToken cancellationToken = default) =>
     Set.FirstOrDefaultAsync(memory => memory.Id == memoryId && Db.Trips.Any(trip => trip.Id == memory.TripId && trip.OwnerId == ownerId), cancellationToken);
 

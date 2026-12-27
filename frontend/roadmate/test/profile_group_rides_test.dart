@@ -79,7 +79,7 @@ void main() {
   );
 
   testWidgets(
-    'aligned profile values and account-specific local phone with no write to API',
+    'private profile values and account-specific local phone with no write to API',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(320, 820);
@@ -118,11 +118,10 @@ void main() {
       for (final width in [320.0, 390.0]) {
         tester.view.physicalSize = Size(width, 820);
         await tester.pumpAndSettle();
-        final levels = [
-          for (final label in ['Nhóm máu', 'Biển số', 'Xe'])
-            tester.getTopLeft(find.text(label)).dy,
-        ];
-        expect(levels.toSet(), hasLength(1));
+        expect(find.text('59-X1 123.45'), findsNothing);
+        expect(find.text('O+'), findsNothing);
+        expect(find.text('Xe máy · Exciter 155'), findsOneWidget);
+        expect(find.text('Thông tin y tế & xe'), findsOneWidget);
       }
       await tester.tap(find.text('Thông tin cá nhân'));
       await tester.pumpAndSettle();

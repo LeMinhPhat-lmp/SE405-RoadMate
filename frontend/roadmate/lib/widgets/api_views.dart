@@ -232,11 +232,18 @@ class _PagedList extends StatefulWidget {
     this.item, {
     this.params = const {},
     this.include,
+    this.automatic = false,
+    this.controller,
+    this.inline = false,
+    this.header,
     this.empty = 'Chưa có nội dung',
     super.key,
   });
   final RoadMateApi api;
   final String path, empty;
+  final bool automatic, inline;
+  final Widget Function(List<_Json>)? header;
+  final ScrollController? controller;
   final _Json params;
   final bool Function(_Json)? include;
   final Widget Function(_Json, VoidCallback) item;
@@ -253,12 +260,49 @@ class _PagedListState extends State<_PagedList> {
   @override
   void initState() {
     super.initState();
+    widget.api._socialChange.addListener(_reflect);
     _load();
+  }
+
+  void _reflect() {
+    final change = widget.api._socialChange.value;
+    if (change == null) return;
+    final saved = widget.path == '/me/bookmarks';
+    if ((change.containsKey('visibility') &&
+            (saved ||
+                widget.path == '/feed/trips' ||
+                widget.path.startsWith('/users/'))) ||
+        (saved && change['isBookmarkedByMe'] == true)) {
+      unawaited(reload());
+      return;
+    }
+    final i = items.indexWhere(
+      (row) => row['id'] == change['id'] && row.containsKey('owner'),
+    );
+    if (i < 0) return;
+    setState(() {
+      items[i].addAll(change);
+      if (saved && change['isBookmarkedByMe'] == false) {
+        items.removeAt(i);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    widget.api._socialChange.removeListener(_reflect);
+    super.dispose();
   }
 
   @override
   void didUpdateWidget(_PagedList old) {
     super.didUpdateWidget(old);
+    if (widget.api != old.api) {
+      old.api._socialChange.removeListener(_reflect);
+      widget.api._socialChange.addListener(_reflect);
+      reload();
+      return;
+    }
     if (_query(old.path, old.params) != _query(widget.path, widget.params)) {
       reload();
     }
@@ -301,35 +345,67 @@ class _PagedListState extends State<_PagedList> {
   }
 
   @override
-  Widget build(BuildContext context) => RefreshIndicator(
-    onRefresh: reload,
-    child: ListView.builder(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
-      itemCount: items.length + 1,
-      itemBuilder: (ctx, i) {
-        if (i < items.length) return widget.item(items[i], reload);
-        if (busy) {
-          return const Padding(
-            padding: EdgeInsets.all(24),
-            child: Center(child: CircularProgressIndicator()),
-          );
-        }
-        if (error != null) {
-          return Column(
-            children: [
-              ErrorBanner('$error'),
-              TextButton(onPressed: _load, child: const Text('Thử lại')),
-            ],
-          );
-        }
-        if (more) {
-          return TextButton(onPressed: _load, child: const Text('Xem thêm'));
-        }
-        return items.isEmpty
-            ? EmptyState(text: widget.empty)
-            : const SizedBox.shrink();
-      },
+  Widget build(
+    BuildContext context,
+  ) => NotificationListener<ScrollUpdateNotification>(
+    onNotification: (notice) {
+      if (widget.automatic &&
+          notice.depth == 0 &&
+          notice.metrics.extentAfter < 300 &&
+          notice.metrics.axis == Axis.vertical &&
+          (notice.scrollDelta ?? 0) > 0 &&
+          error == null) {
+        unawaited(_load());
+      }
+      return false;
+    },
+    child: RefreshIndicator(
+      onRefresh: reload,
+      child: ListView.builder(
+        controller: widget.controller,
+        shrinkWrap: widget.inline,
+        physics: widget.inline
+            ? const NeverScrollableScrollPhysics()
+            : const AlwaysScrollableScrollPhysics(),
+        padding: widget.inline
+            ? EdgeInsets.zero
+            : const EdgeInsets.fromLTRB(14, 8, 14, 24),
+        itemCount: items.length + (widget.header == null ? 1 : 2),
+        itemBuilder: (ctx, index) {
+          if (widget.header != null && index == 0) return widget.header!(items);
+          final i = widget.header == null ? index : index - 1;
+          if (i < items.length) {
+            final item = items[i];
+            return KeyedSubtree(
+              key: ValueKey(item['id'] ?? i),
+              child: widget.item(item, reload),
+            );
+          }
+          if (busy && widget.automatic && items.isEmpty) {
+            return const _LoadingCards();
+          }
+          if (busy) {
+            return const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: CircularProgressIndicator()),
+            );
+          }
+          if (error != null) {
+            return Column(
+              children: [
+                ErrorBanner('$error'),
+                TextButton(onPressed: _load, child: const Text('Thử lại')),
+              ],
+            );
+          }
+          if (more) {
+            return TextButton(onPressed: _load, child: const Text('Xem thêm'));
+          }
+          return items.isEmpty
+              ? EmptyState(text: widget.empty)
+              : const SizedBox.shrink();
+        },
+      ),
     ),
   );
 }

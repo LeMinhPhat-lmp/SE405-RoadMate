@@ -506,6 +506,9 @@ public sealed partial class World
 
   private sealed class FakeMemories(World w) : IMemoryRepository
   {
+    public Task<Dictionary<Guid, List<string>>> ListCoverPathsAsync(List<Guid> tripIds, CancellationToken ct) =>
+      Task.FromResult(Active.Where(m => tripIds.Contains(m.TripId) && m.Type == MemoryType.Photo && m.MediaPath != null)
+        .GroupBy(m => m.TripId).ToDictionary(g => g.Key, g => g.OrderBy(m => m.TakenAt).ThenBy(m => m.Id).Take(1).Select(m => m.MediaPath!).ToList()));
     private IEnumerable<Memory> Active => w.Memories.Where(m => !m.IsDeleted);
     public Task<Memory?> GetByIdAsync(Guid id, bool trackChanges = false, CancellationToken ct = default) => Task.FromResult(Active.FirstOrDefault(m => m.Id == id));
     public Task<List<Memory>> ListEntitiesAsync(int? skip, int? take, bool trackChanges = false, CancellationToken ct = default) => Task.FromResult(Slice(Active, skip, take));

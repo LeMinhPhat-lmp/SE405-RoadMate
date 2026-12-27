@@ -28,6 +28,21 @@ class _HomePageState extends State<HomePage> with RefreshableTab<HomePage> {
   late Future<(Map<String, dynamic>?, List<Map<String, dynamic>>)> data =
       _load();
   String? startingId;
+  late Future<List<_Json>> popular = _popular();
+  late Future<List<_Json>> groups = widget.api.getGroups();
+
+  Future<List<_Json>> _popular() async {
+    final data = await widget.api._request(
+      'GET',
+      '/feed/trips?sort=popular&limit=6',
+    );
+    return _rows(data['items']);
+  }
+
+  Future<void> _library(bool journal) async {
+    await _open(context, _Library(widget.api, widget.runtime, journal));
+    if (mounted) reload();
+  }
 
   Future<(Map<String, dynamic>?, List<Map<String, dynamic>>)> _load() async {
     final trips = await widget.api.getTrips();
@@ -43,6 +58,10 @@ class _HomePageState extends State<HomePage> with RefreshableTab<HomePage> {
   @override
   void reload() => setState(() {
     data = _load();
+    if (widget.onOpenTab != null) {
+      popular = _popular();
+      groups = widget.api.getGroups();
+    }
   });
 
   static String _greeting() {
@@ -77,6 +96,7 @@ class _HomePageState extends State<HomePage> with RefreshableTab<HomePage> {
         ),
       ),
     );
+    if (!mounted) return;
     if (id != null) widget.onTripCreated(id);
     reload();
   }
@@ -134,7 +154,7 @@ class _HomePageState extends State<HomePage> with RefreshableTab<HomePage> {
                 IconButton(
                   padding: EdgeInsets.zero,
                   tooltip: 'Hồ sơ của tôi',
-                  onPressed: () => widget.onOpenTab?.call(5),
+                  onPressed: () => widget.onOpenTab?.call(4),
                   icon: me?['avatarUrl'] == null
                       ? InitialAvatar(me?['name'], radius: 23)
                       : _avatar(me!),
@@ -176,38 +196,19 @@ class _HomePageState extends State<HomePage> with RefreshableTab<HomePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.navigation_rounded,
-                        color: Color(0xff8ce8bd),
-                        size: 17,
-                      ),
-                      SizedBox(width: 5),
-                      Text(
-                        'RoadMate',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: .35,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Bạn muốn\nđi đâu?',
+                  Text(
+                    drafts.isEmpty
+                        ? 'Bạn muốn\nđi đâu?'
+                        : 'Sẵn sàng lên đường?',
                     style: TextStyle(
-                      fontSize: 29,
+                      fontSize: drafts.isEmpty ? 29 : 21,
                       height: 1.12,
                       letterSpacing: -.5,
-                      color: Colors.white,
                       fontWeight: FontWeight.w800,
+                      color: Colors.white,
                     ),
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 14),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 13,
@@ -325,8 +326,8 @@ class _HomePageState extends State<HomePage> with RefreshableTab<HomePage> {
                   ),
                 ),
                 TextButton(
-                  onPressed: () => widget.onOpenTab?.call(1),
-                  child: const Text('Xem tất cả'),
+                  onPressed: () => _library(false),
+                  child: const Text('Chuyến đi'),
                 ),
               ],
             ),
@@ -355,6 +356,62 @@ class _HomePageState extends State<HomePage> with RefreshableTab<HomePage> {
                   TripWeatherPage(api: widget.api, tripId: trip['id']),
                 ),
               ),
+            if (widget.onOpenTab != null) ...[
+              _HomeGroups(
+                groups,
+                () => widget.onOpenTab!(3),
+                key: ObjectKey(data),
+              ),
+              FutureBuilder<List<_Json>>(
+                future: popular,
+                builder: (context, snapshot) {
+                  final routes = snapshot.data ?? [];
+                  if (routes.isEmpty) return const SizedBox.shrink();
+                  return Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Cung đường nổi bật',
+                              style: theme.textTheme.titleLarge,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => widget.onOpenTab!(1),
+                            child: const Text('Khám phá'),
+                          ),
+                        ],
+                      ),
+                      SizedBox(
+                        height: math.max(
+                          174,
+                          MediaQuery.textScalerOf(context).scale(140),
+                        ),
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: routes.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 12),
+                          itemBuilder: (_, i) => SizedBox(
+                            width: 230,
+                            child: _AlbumTile(
+                              routes[i],
+                              () =>
+                                  _open(
+                                    context,
+                                    _PublicTrip(widget.api, routes[i]['id']),
+                                  ).then((_) {
+                                    if (mounted) reload();
+                                  }),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ],
             if (recent.isNotEmpty) ...[
               const SizedBox(height: 10),
               Row(
@@ -366,7 +423,7 @@ class _HomePageState extends State<HomePage> with RefreshableTab<HomePage> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () => widget.onOpenTab?.call(2),
+                    onPressed: () => _library(true),
                     child: const Text('Nhật ký'),
                   ),
                 ],
@@ -414,5 +471,39 @@ class _Shortcut extends StatelessWidget {
         ),
       ),
     ),
+  );
+}
+
+class _HomeGroups extends StatelessWidget {
+  const _HomeGroups(this.groups, this.open, {super.key});
+  final Future<List<_Json>> groups;
+  final VoidCallback open;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<_Json>>(
+    future: groups,
+    builder: (context, snapshot) {
+      final active =
+          snapshot.data?.where((g) => g['status'] != 'closed').toList() ?? [];
+      if (active.isEmpty) return const SizedBox.shrink();
+      return Card(
+        child: ListTile(
+          onTap: open,
+          leading: const _IconTile(Icons.groups_rounded),
+          title: Text(
+            active.first['name'] ?? 'Nhóm',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            _joined([
+              _departure(active.first),
+              if (active.length > 1) '+${active.length - 1} nhóm',
+            ]),
+          ),
+          trailing: const Icon(Icons.chevron_right),
+        ),
+      );
+    },
   );
 }

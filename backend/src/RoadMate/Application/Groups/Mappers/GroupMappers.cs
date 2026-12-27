@@ -20,7 +20,7 @@ public static class GroupMappers
     int? distanceMeters = leaderMember is { LastLat: not null, LastLng: not null } && groupMember.UserId != leaderMember.UserId && groupMember.LastLat is not null && groupMember.LastLng is not null
       ? (int)Math.Round(Geo.HaversineMeters(leaderMember.LastLat.Value, leaderMember.LastLng.Value, groupMember.LastLat.Value, groupMember.LastLng.Value))
       : null;
-    return new(groupMember.UserId, groupMember.User?.Name ?? "", EnumWire.ToWire(groupMember.Role), groupMember.LastLat, groupMember.LastLng, groupMember.LastBattery, groupMember.LocationUpdatedAt.ToWire(), distanceMeters);
+    return new(groupMember.UserId, groupMember.User?.Name ?? "", EnumWire.ToWire(groupMember.Role), groupMember.LastLat, groupMember.LastLng, groupMember.LastBattery, groupMember.LocationUpdatedAt.ToWire(), distanceMeters, groupMember.User?.AvatarUrl);
   }
 
   public static GroupResponse ToDto(this Group group, int maximumMembers) => new(

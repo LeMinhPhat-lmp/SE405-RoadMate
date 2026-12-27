@@ -34,6 +34,8 @@ import 'package:vibration/vibration.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 part 'widgets/api_views.dart';
+part 'widgets/trip_gallery.dart';
+part 'features/community/comments.dart';
 part 'features/inventory/inventory_page.dart';
 part 'features/community/community_page.dart';
 part 'features/community/social.dart';

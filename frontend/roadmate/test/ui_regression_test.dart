@@ -326,26 +326,40 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+    expect(bar.destinations, hasLength(5));
+    await openTab('Tạo');
+    for (final label in ['Lập chuyến mới', 'Tạo nhóm', 'Chia sẻ chuyến đi']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    Navigator.pop(tester.element(find.text('Tạo nhóm')));
+    await tester.pumpAndSettle();
     final tripsBefore = count(backend.paths, '/trips/paged');
-    await openTab('Chuyến đi');
+    await tester.tap(find.text('Chuyến đi'));
+    await tester.pumpAndSettle();
     expect(find.text('Chuyến đi của bạn'), findsOneWidget);
     expect(count(backend.paths, '/trips/paged'), greaterThan(tripsBefore));
-
     expect(find.textContaining('Nhấn +'), findsOneWidget);
-    await openTab('Nhật ký');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await openTab('Tôi');
+    await tester.tap(find.text('Nhật ký'));
+    await tester.pumpAndSettle();
     expect(find.text('Đầm Sen → Suối tiên'), findsOneWidget);
     expect(find.text('Chuyến đã đi'.toUpperCase()), findsOneWidget);
-
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     await openTab('Nhóm');
     expect(find.text('Đi nhóm'), findsOneWidget);
-    expect(find.text('Nhật ký'), findsOneWidget, reason: 'only the tab label');
+    expect(find.text('Nhật ký'), findsNothing);
 
     await openTab('Tôi');
     expect(find.text('Minh Khang'), findsWidgets);
     expect(find.text('AN TOÀN'), findsOneWidget);
+    final feedBefore = count(backend.paths, '/feed/trips');
     await openTab('Khám phá');
     expect(find.text('Cộng đồng'), findsOneWidget);
-    expect(count(backend.paths, '/feed/trips'), 1);
+    expect(count(backend.paths, '/feed/trips'), feedBefore + 1);
   });
 
   testWidgets(
@@ -374,11 +388,14 @@ void main() {
       expect(find.text('CHUYẾN ĐÃ ĐI'), findsOneWidget);
       tester.view.physicalSize = const Size(1024, 768);
       await tester.pumpAndSettle();
+      expect(find.text('CHUYẾN ĐÃ ĐI'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       expect(find.byType(NavigationRail), findsOneWidget);
       final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
       expect((rail.destinations.last.label as Text).data, 'Tôi');
       expect(find.byType(NavigationBar), findsNothing);
-      expect(find.text('CHUYẾN ĐÃ ĐI'), findsOneWidget);
+      expect(find.text('AN TOÀN'), findsOneWidget);
       await tester.tap(find.text('Khám phá'));
       await tester.pumpAndSettle();
       expect(find.text('Cộng đồng'), findsOneWidget);

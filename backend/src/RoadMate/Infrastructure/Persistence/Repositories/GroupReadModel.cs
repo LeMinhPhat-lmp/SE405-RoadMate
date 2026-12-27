@@ -25,11 +25,16 @@ public class GroupReadModel(AppDbContext dbContext, IMediaStorage mediaStorage) 
         group.Status,
         Role = group.Members.Where(member => member.UserId == userId).Select(member => member.Role).First(),
         MemberCount = group.Members.Count,
-        group.DepartAt
+        group.DepartAt,
+        LastMessage = dbContext.GroupMessages.Where(m => m.GroupId == group.Id && m.DeletedAt == null)
+          .OrderByDescending(m => m.CreatedAt).ThenByDescending(m => m.Id)
+          .Select(m => new MessagePreview(m.Id, m.SenderId, m.Sender!.Name,
+            m.Text == null ? (m.Type == GroupMessageType.Image ? "Ảnh" : "Vị trí") :
+              (m.Text.Length > 90 ? m.Text.Substring(0, 90) : m.Text), m.CreatedAt)).FirstOrDefault()
       })
       .ToListAsync(cancellationToken);
     return groups.Select(group => new GroupListItemResponse(group.Id, group.Name, EnumWire.ToWire(group.Status), EnumWire.ToWire(group.Role),
-      group.MemberCount, group.DepartAt.ToWire())).ToList();
+      group.MemberCount, group.DepartAt.ToWire(), group.LastMessage)).ToList();
   }
 
   public async Task<GroupResponse?> GetAsync(Guid groupId, Guid userId, CancellationToken cancellationToken = default)

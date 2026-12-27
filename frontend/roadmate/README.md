@@ -50,12 +50,21 @@ flutter run
 |---|---|
 | Trang chủ | Open **Tiện ích**. Grant location access, change categories and open a marker. Tap **Theo dõi** to paste a shared link. |
 | RoadMate AI | Open **RoadMate AI** from Home or **Thêm → RoadMate AI** during a ride. Send a suggested question, then use **Lịch sử trò chuyện** to reopen or delete the conversation. |
-| Chuyến đi | Tap the weather icon on a draft before starting. Compare hourly times and warnings at each stop. |
+| Tạo | Plan a trip, create a group or pick a completed trip to publish. Review visibility before saving. |
+| Trang chủ → Chuyến đi | Tap the weather icon on a draft before starting. Compare hourly times and warnings at each stop. |
 | Navigation | Tap **Thêm** or swipe up on the ETA. Open weather, nearby places or a group. Return to check the map orientation, voice guidance, recenter and night mode. |
 | Nhóm | Create a route, join from a second account, then follow the group ride steps below. |
 | Tôi | Manage emergency contacts. Use a staging API with delivery sinks for crash, SOS and low-battery tests. |
 | Khám phá | Search public routes, open a rider profile, comment, bookmark or copy a route. Use **Tìm đoàn** to request a place and the inbox icon to review or withdraw requests. |
-| Nhật ký | Open a trip and use the menu for videos, all memories and alert history. Tap the pencil to change the location label, mood or rating. |
+| Tôi → Nhật ký | Open a trip and use the menu for videos, all memories and alert history. Tap the pencil to change the location label, mood or rating. |
+
+## Community and journal
+
+- **Khám phá → Cung đường** shows recent and popular public trips. **Gần bạn** requests location only when tapped and selects departures within 25 km. Tap again to clear the location filter.
+- Swipe between up to five photos, tap to zoom or double-tap to like. Use the bookmark to save the post. **Lưu thành chuyến đi** makes a separate draft after confirmation.
+- **Tôi** shows public totals and recent posts. Tap the gear for private account and safety controls. Open **Nhật ký** for album and list views, the timeline and the photo map.
+- **Nhóm → Nhập mã** accepts a six-character invitation. Tap a chat bubble to read messages or **Vào phòng** to manage the ride. The dot compares the latest message with the last one read on this device for this account. Refresh the list to fetch current previews.
+- Run this branch’s API for nearby route filtering, galleries, journal covers and chat previews. It uses the existing database schema.
 
 ## Packing, publishing and group chat
 

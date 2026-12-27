@@ -446,6 +446,171 @@ void main() {
     expect(liked, isTrue);
     expect(find.text('Thích · 1'), findsOneWidget);
   });
+  testWidgets('double tap likes immediately and rolls back on rejection', (
+    t,
+  ) async {
+    final response = Completer<http.Response>();
+    var requests = 0;
+    final api = RoadMateApi(
+      MockClient((r) async {
+        if (r.url.path.endsWith('/like')) {
+          requests++;
+          return response.future;
+        }
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'items': [trip],
+            }),
+          ),
+          200,
+        );
+      }),
+      baseUrl: 'https://example.test/api/v1',
+    );
+    await show(t, CommunityPage(api: api));
+    final card = find
+        .ancestor(of: find.text('Về miền Tây'), matching: find.byType(Card))
+        .first;
+    final position = t.getTopLeft(card) + const Offset(100, 120);
+    await t.tapAt(position);
+    await t.pump(const Duration(milliseconds: 60));
+    await t.tapAt(position);
+    await t.pump();
+    expect(requests, 1);
+    expect(find.byTooltip('Bỏ thích'), findsOneWidget);
+    await t.tap(find.byTooltip('Bỏ thích'));
+    expect(requests, 1);
+    response.complete(http.Response('{}', 500));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Thích'), findsOneWidget);
+  });
+
+  testWidgets(
+    'reply stays inline, survives failed send and updates feed count',
+    (t) async {
+      var sent = false;
+      var attempts = 0;
+      const comment = {
+        'id': 'c',
+        'author': {'id': 'u', 'name': 'Minh'},
+        'content': 'Đi cùng nhé',
+      };
+      final api = backend((path, r) {
+        switch (path) {
+          case 'GET /api/v1/feed/trips':
+            return {
+              'items': [trip],
+            };
+          case 'GET /api/v1/me':
+            return {'id': 'me'};
+          case 'GET /api/v1/public/trips/t/comments':
+            if (r.url.queryParameters['parentId'] == 'c') {
+              return {
+                'items': [
+                  if (sent)
+                    {
+                      ...comment,
+                      'id': 'reply',
+                      'parentCommentId': 'c',
+                      'content': 'Đồng ý',
+                    },
+                ],
+              };
+            }
+            return {
+              'items': [comment],
+            };
+          case 'POST /api/v1/public/trips/t/comments':
+            expect(jsonDecode(r.body), {
+              'content': 'Đồng ý',
+              'parentCommentId': 'c',
+            });
+            if (++attempts == 1) throw Exception('offline');
+            sent = true;
+            return {};
+          case 'GET /api/v1/public/trips/t':
+            return {...trip, 'commentCount': 2};
+          default:
+            return {};
+        }
+      });
+      await show(t, CommunityPage(api: api));
+      await tap(t, find.byTooltip('Bình luận'));
+      await tap(t, find.text('Trả lời'));
+      await t.enterText(find.byType(TextField).last, 'Đồng ý');
+      await tap(t, find.byTooltip('Gửi'));
+      expect(sent, false);
+      expect(find.text('Đồng ý'), findsOneWidget);
+      await tap(t, find.byTooltip('Gửi'));
+      expect(sent, true);
+      expect(find.text('Đồng ý'), findsOneWidget);
+      expect(find.text('Ẩn phản hồi'), findsOneWidget);
+      await tap(t, find.byTooltip('Đóng'));
+      expect(find.text('2'), findsOneWidget);
+      expect(find.text('Về miền Tây'), findsOneWidget);
+    },
+  );
+
+  testWidgets('copy a route from the feed and keep sorting when returning', (
+    t,
+  ) async {
+    String? sort;
+    Json? cloned;
+    final api = backend((path, r) {
+      if (path == 'GET /api/v1/feed/trips') {
+        sort = r.url.queryParameters['sort'];
+        return {
+          'items': [trip],
+        };
+      }
+      if (path == 'POST /api/v1/public/trips/t/clone') {
+        cloned = jsonDecode(r.body);
+      }
+      return {};
+    });
+    await show(t, CommunityPage(api: api));
+    await tap(t, find.text('Phổ biến'));
+    expect(sort, 'popular');
+    await tap(t, find.text('Lưu thành chuyến đi'));
+    await t.enterText(find.byType(TextField).last, 'Chuyến sau');
+    await tap(t, find.text('Tạo bản nháp'));
+    expect(cloned, {'title': 'Chuyến sau'});
+    expect(find.text('Về miền Tây'), findsOneWidget);
+  });
+
+  testWidgets(
+    'swiping the post gallery opens the selected photo in fullscreen',
+    (t) async {
+      const cover = 'https://example.test/one.jpg';
+      final api = backend(
+        (path, r) => {
+          'items': [
+            {
+              ...trip,
+              'coverMediaUrl': cover,
+              'photoUrls': [cover, 'https://example.test/two.jpg'],
+            },
+          ],
+        },
+      );
+      await show(t, CommunityPage(api: api));
+      expect(find.text('1 / 2'), findsOneWidget);
+      final gallery = find.byType(PageView).last;
+      await t.drag(gallery, const Offset(-275, 0));
+      await t.pumpAndSettle();
+      expect(find.text('2 / 2'), findsOneWidget);
+      await t.tap(gallery);
+      // Wait out the double-tap recognizer before settling the route transition.
+      await t.pump(const Duration(milliseconds: 350));
+      await t.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsWidgets);
+      expect(find.text('2 / 2'), findsOneWidget);
+      await tap(t, find.byTooltip('Đóng'));
+      expect(find.text('2 / 2'), findsOneWidget);
+    },
+  );
+
   testWidgets('journal sharing preserves existing owner metadata', (t) async {
     Json? saved;
     final api = backend((path, request) {

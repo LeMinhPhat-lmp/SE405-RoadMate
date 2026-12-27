@@ -36,6 +36,8 @@ class RoadMateApi {
   final Uri _baseUri;
   final String? trackingOrigin;
   SharedPreferences? _prefs;
+  // Notify other mounted feed, bookmark and detail views of a social mutation.
+  final _socialChange = ValueNotifier<_Json?>(null);
 
   Uri _uri(String path) {
     final relative = Uri.parse(path);

@@ -58,101 +58,352 @@ Future<void> _publish(
     },
   );
   if (ok && context.mounted) {
+    api._socialChange.value = {'id': trip['id'], 'visibility': visibility};
     reload();
     _notice(context, 'Đã lưu chế độ chia sẻ');
   }
 }
 
-class _TripPost extends StatelessWidget {
-  const _TripPost(this.api, this.trip, this.refresh, {this.saved = false});
-  final bool saved;
+Future<void> _cloneRoute(
+  BuildContext context,
+  RoadMateApi api,
+  _Json trip,
+) async {
+  String title = trip['title'];
+  final ok = await _editor(
+    context,
+    'Sao chép cung đường',
+    (_) => [_field('Tên chuyến', title, (v) => title = v)],
+    () async {
+      if (title.trim().isEmpty) throw 'Nhập tên chuyến';
+      await api._request(
+        'POST',
+        '/public/trips/${trip['id']}/clone',
+        body: {'title': title},
+      );
+    },
+    action: 'Tạo bản nháp',
+  );
+  if (ok && context.mounted) {
+    HapticFeedback.lightImpact();
+    _notice(context, 'Đã lưu bản nháp trong Chuyến đi');
+  }
+}
+
+class _TripPost extends StatefulWidget {
+  const _TripPost(this.api, this.trip, {this.detail = false});
   final RoadMateApi api;
   final _Json trip;
-  final VoidCallback refresh;
+  final bool detail;
   @override
-  Widget build(BuildContext context) => Card(
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: () async {
-        await _open(context, _PublicTrip(api, trip['id']));
-        refresh();
-      },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _cover(trip['coverMediaUrl']),
-          _rider(context, api, trip['owner']),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            trip['title'],
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          const SizedBox(height: 4),
-                          _Endpoints(trip['originName'], trip['destName']),
-                          const SizedBox(height: 4),
-                          Text(
-                            _distance(trip),
-                            style: Theme.of(context).textTheme.bodyMedium
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (trip['coverMediaUrl'] == null) ...[
-                      const SizedBox(width: 8),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(14),
-                        child: SizedBox(
-                          width: 86,
-                          height: 104,
-                          child: _Landscape(
-                            scene: _sceneFor(trip),
-                            compact: true,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 10),
-                if (trip['shareCaption'] != null)
-                  Text(
-                    trip['shareCaption'],
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                _tagLine(trip),
-                const Divider(height: 18),
-                SizedBox(
-                  width: double.infinity,
-                  child: _TripActions(
-                    api,
-                    trip,
-                    onRemove: saved ? refresh : null,
-                    onComments: () async {
-                      await _open(
-                        context,
-                        _Comments(
-                          api,
-                          '/public/trips/${trip['id']}',
-                          trip['owner']['id'],
+  State<_TripPost> createState() => _TripPostState();
+}
+
+class _TripPostState extends State<_TripPost>
+    with SingleTickerProviderStateMixin {
+  final pending = <String>{};
+  late final pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 650),
+  );
+  _Json get trip => widget.trip;
+  String get path => '/public/trips/${trip['id']}';
+
+  @override
+  void dispose() {
+    pulse.dispose();
+    super.dispose();
+  }
+
+  Future<void> _toggle(bool like) async {
+    final kind = like ? 'like' : 'bookmark';
+    if (!pending.add(kind)) return;
+    final key = like ? 'isLikedByMe' : 'isBookmarkedByMe';
+    final count = '${kind}Count';
+    final active = trip[key] == true;
+    final oldCount = trip[count] ?? 0;
+    final target = trip;
+    setState(() {
+      target[key] = !active;
+      target[count] = math.max(0, (oldCount as int) + (active ? -1 : 1));
+    });
+    HapticFeedback.selectionClick();
+    try {
+      final result = await api._request(
+        active ? 'DELETE' : 'POST',
+        '$path/$kind',
+      );
+      target[key] = result[like ? 'liked' : 'bookmarked'];
+      target[count] = result[count];
+      _notify(target, [key, count]);
+    } catch (e) {
+      target[key] = active;
+      target[count] = oldCount;
+      if (mounted) _notice(context, e);
+    } finally {
+      pending.remove(kind);
+      if (mounted) setState(() {});
+    }
+  }
+
+  void _notify(_Json changed, List<String> keys) {
+    api._socialChange.value = {
+      'id': changed['id'],
+      for (final k in keys) k: changed[k],
+    };
+  }
+
+  late final api = widget.api;
+  Future<void> _comments() async {
+    final changed = await _showComments(context, api, trip);
+    if (!changed || !mounted) return;
+    try {
+      final data = await api._request('GET', path);
+      if (!mounted) return;
+      setState(() => trip['commentCount'] = data['commentCount']);
+      _notify(trip, ['commentCount']);
+    } catch (e) {
+      if (mounted) _notice(context, e);
+    }
+  }
+
+  Widget _action(bool like) {
+    final active = trip[like ? 'isLikedByMe' : 'isBookmarkedByMe'] == true;
+    final label = like ? 'Thích' : 'Lưu';
+    final count = trip[like ? 'likeCount' : 'bookmarkCount'] ?? 0;
+    final colors = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: active ? (like ? 'Bỏ thích' : 'Bỏ lưu') : label,
+      child: TextButton.icon(
+        style: TextButton.styleFrom(
+          foregroundColor: active
+              ? (like ? colors.error : colors.primary)
+              : colors.onSurfaceVariant,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+        ),
+        onPressed: () => _toggle(like),
+        icon: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 200),
+          transitionBuilder: (child, animation) =>
+              ScaleTransition(scale: animation, child: child),
+          child: Icon(
+            like
+                ? (active ? Icons.favorite : Icons.favorite_border)
+                : (active ? Icons.bookmark : Icons.bookmark_border),
+            key: ValueKey(active),
+            size: 23,
+          ),
+        ),
+        label: Text(widget.detail ? '$label · $count' : '$count'),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final detail = widget.detail;
+    void open() => _open(context, _PublicTrip(api, trip['id']));
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _rider(
+          context,
+          api,
+          trip['owner'],
+          time: _elapsed(trip['publishedAt']),
+        ),
+        GestureDetector(
+          onTap: detail ? null : open,
+          onDoubleTap: () {
+            if (trip['isLikedByMe'] != true) unawaited(_toggle(true));
+            if (!MediaQuery.disableAnimationsOf(context)) {
+              pulse.forward(from: 0);
+            }
+          },
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              _PostMedia(trip),
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: AnimatedBuilder(
+                    animation: pulse,
+                    builder: (_, child) {
+                      final t = pulse.value;
+                      return Opacity(
+                        opacity: math.min(1, math.min(t * 8, (1 - t) * 3)),
+                        child: Transform.scale(
+                          scale: .8 + .45 * math.sin(t * math.pi),
+                          child: child,
                         ),
                       );
-                      refresh();
                     },
+                    child: const Icon(
+                      Icons.favorite,
+                      size: 78,
+                      color: Colors.white,
+                      shadows: [Shadow(color: Colors.black38, blurRadius: 14)],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _action(true),
+              Tooltip(
+                message: 'Bình luận',
+                child: TextButton.icon(
+                  onPressed: _comments,
+                  icon: const Icon(Icons.chat_bubble_outline, size: 20),
+                  label: Text(
+                    detail
+                        ? 'Bình luận (${trip['commentCount'] ?? 0})'
+                        : '${trip['commentCount'] ?? 0}',
+                  ),
+                ),
+              ),
+              _action(false),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(trip['title'], style: theme.textTheme.titleLarge),
+              const SizedBox(height: 5),
+              Row(
+                children: [
+                  Icon(
+                    Icons.route_rounded,
+                    color: theme.colorScheme.primary,
+                    size: 17,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _distance(trip),
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: theme.colorScheme.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (!detail)
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 6,
+                  children: [
+                    Text(trip['originName'] ?? ''),
+                    const Icon(Icons.arrow_forward_rounded, size: 16),
+                    Text(trip['destName'] ?? ''),
+                  ],
+                ),
+              if (_joined([trip['shareCaption']]).isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    trip['shareCaption'],
+                    maxLines: detail ? null : 3,
+                    overflow: detail ? null : TextOverflow.ellipsis,
+                  ),
+                ),
+              _tagLine(trip),
+              if (!detail) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.tonalIcon(
+                    onPressed: () => _cloneRoute(context, api, trip),
+                    icon: const Icon(Icons.add_road),
+                    label: const Text('Lưu thành chuyến đi'),
                   ),
                 ),
               ],
+            ],
+          ),
+        ),
+      ],
+    );
+    if (detail) return body;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(onTap: open, child: body),
+    );
+  }
+}
+
+class _PublicTrip extends StatelessWidget {
+  const _PublicTrip(this.api, this.id);
+  final RoadMateApi api;
+  final String id;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Chi tiết chuyến đi')),
+    body: _Remote<_Json>(
+      () async => await api._request('GET', '/public/trips/$id'),
+      (trip, _) => Column(
+        children: [
+          Expanded(
+            child: ListView(
+              children: [
+                _TripPost(api, trip, detail: true),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                  child: Text(
+                    'Lộ trình',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                if (_photos(trip).isNotEmpty && trip['plannedPolyline'] != null)
+                  _RoutePreview(trip['plannedPolyline']),
+                for (final point in [
+                  trip['origin'],
+                  ..._rows(trip['waypoints']),
+                  trip['destination'],
+                ])
+                  ListTile(
+                    dense: true,
+                    leading: Icon(
+                      point == trip['destination']
+                          ? Icons.flag_outlined
+                          : Icons.trip_origin,
+                    ),
+                    title: Text(point['name']),
+                  ),
+                ListTile(
+                  leading: const Icon(Icons.collections_outlined),
+                  title: const Text('Kỷ niệm'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _open(
+                    context,
+                    _MemoryList(api, '/public/trips/$id/memories'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SafeArea(
+            top: false,
+            minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () => _cloneRoute(context, api, trip),
+                icon: const Icon(Icons.add_road),
+                label: const Text('Sao chép thành chuyến nháp'),
+              ),
             ),
           ),
         ],
@@ -172,317 +423,99 @@ class _RiderProfile extends StatelessWidget {
       person,
       _,
     ) {
-      final stats = person['stats'];
-      return Column(
-        children: [
-          ListTile(
-            leading: person['avatarUrl'] == null
-                ? _avatar(person)
-                : IconButton(
-                    tooltip: 'Xem ảnh đại diện',
-                    onPressed: () => _viewAvatar(context, person['avatarUrl']),
-                    icon: _avatar(person),
-                  ),
-            title: Text(person['name']),
-            subtitle: Text(
-              _joined([
-                person['vehicleType'],
-                '${stats['publicTripCount']} chuyến',
-                formatKm(asDouble(stats['totalPublicDistanceKm'])),
-                '${stats['totalLikesReceived']} lượt thích',
-                '${stats['totalClonesReceived']} lượt sao chép',
-              ]),
-            ),
-          ),
-          Expanded(
-            child: _PagedList(
-              api,
-              '/users/$id/trips',
-              (t, r) => _TripPost(api, t, r),
-            ),
-          ),
-        ],
+      final stats = person['stats'] as _Json? ?? {};
+      return _PagedList(
+        api,
+        '/users/$id/trips',
+        (t, _) => _TripPost(api, t),
+        automatic: true,
+        empty: 'Chưa có chuyến đi công khai.',
+        header: (trips) {
+          final cover = trips
+              .where((t) => t['coverMediaUrl'] != null)
+              .firstOrNull;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    SizedBox(
+                      height: 122,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (cover == null)
+                            const _Landscape(scene: _Scene.forest)
+                          else
+                            _TripCover(cover),
+                          const DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  Color(0xe006322d),
+                                  Color(0x9906322d),
+                                  Colors.transparent,
+                                ],
+                              ),
+                            ),
+                          ),
+                          Center(
+                            child: ListTile(
+                              leading: GestureDetector(
+                                onTap: person['avatarUrl'] == null
+                                    ? null
+                                    : () => _viewAvatar(
+                                        context,
+                                        person['avatarUrl'],
+                                      ),
+                                child: CircleAvatar(
+                                  radius: 22,
+                                  backgroundColor: Colors.white,
+                                  child: _avatar(person),
+                                ),
+                              ),
+                              title: Text(
+                                person['name'],
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleLarge
+                                    ?.copyWith(color: Colors.white),
+                              ),
+                              subtitle: person['vehicleType'] == null
+                                  ? null
+                                  : Text(
+                                      person['vehicleType'],
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _RiderStats(stats),
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        '${stats['totalClonesReceived'] ?? 0} lượt sao chép cung đường',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SectionLabel('Hành trình công khai'),
+            ],
+          );
+        },
       );
     }),
-  );
-}
-
-class _TripActions extends StatefulWidget {
-  const _TripActions(this.api, this.trip, {this.onComments, this.onRemove});
-  final RoadMateApi api;
-  final _Json trip;
-  final VoidCallback? onComments, onRemove;
-
-  @override
-  State<_TripActions> createState() => _TripActionsState();
-}
-
-class _TripActionsState extends State<_TripActions> {
-  bool busy = false;
-
-  Future<void> interact(bool like) async {
-    if (busy) return;
-    final trip = widget.trip;
-    final kind = like ? 'like' : 'bookmark';
-    final key = like ? 'isLikedByMe' : 'isBookmarkedByMe';
-    setState(() => busy = true);
-    try {
-      final result = await widget.api._request(
-        trip[key] == true ? 'DELETE' : 'POST',
-        '/public/trips/${trip['id']}/$kind',
-      );
-      trip[key] = result[like ? 'liked' : 'bookmarked'];
-      trip['${kind}Count'] = result['${kind}Count'];
-      if (mounted &&
-          identical(trip, widget.trip) &&
-          !like &&
-          trip[key] == false) {
-        widget.onRemove?.call();
-      }
-    } catch (e) {
-      if (mounted) _notice(context, e);
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final trip = widget.trip;
-    final compact = widget.onComments != null;
-    final scheme = Theme.of(context).colorScheme;
-    Widget action(bool like) {
-      final active = trip[like ? 'isLikedByMe' : 'isBookmarkedByMe'] == true;
-      final icon = like
-          ? (active ? Icons.favorite : Icons.favorite_border)
-          : (active ? Icons.bookmark : Icons.bookmark_border);
-      final label = like ? 'Thích' : 'Lưu';
-      final count = trip[like ? 'likeCount' : 'bookmarkCount'] ?? 0;
-      final onPressed = busy ? null : () => interact(like);
-      if (!compact) {
-        return OutlinedButton.icon(
-          onPressed: onPressed,
-          icon: Icon(icon),
-          label: Text('$label · $count'),
-        );
-      }
-      return Tooltip(
-        message: active ? (like ? 'Bỏ thích' : 'Bỏ lưu') : label,
-        child: TextButton.icon(
-          style: TextButton.styleFrom(
-            foregroundColor: active
-                ? (like ? scheme.error : scheme.primary)
-                : scheme.onSurfaceVariant,
-          ),
-          onPressed: onPressed,
-          icon: Icon(icon, size: 21),
-          label: Text('$count'),
-        ),
-      );
-    }
-
-    return Wrap(
-      alignment: compact ? WrapAlignment.spaceBetween : WrapAlignment.start,
-      spacing: 8,
-      children: [
-        action(true),
-        if (compact)
-          Tooltip(
-            message: 'Bình luận',
-            child: TextButton.icon(
-              style: TextButton.styleFrom(
-                foregroundColor: scheme.onSurfaceVariant,
-              ),
-              onPressed: widget.onComments,
-              icon: const Icon(Icons.chat_bubble_outline, size: 19),
-              label: Text('${trip['commentCount'] ?? 0}'),
-            ),
-          ),
-        action(false),
-      ],
-    );
-  }
-}
-
-class _PublicTrip extends StatelessWidget {
-  const _PublicTrip(this.api, this.id);
-  final RoadMateApi api;
-  final String id;
-  String get path => '/public/trips/$id';
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Chi tiết chuyến đi')),
-    body: _Remote<_Json>(
-      () async => await api._request('GET', path),
-      (trip, refresh) => ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _cover(trip['coverMediaUrl']),
-          _rider(context, api, trip['owner']),
-          Text(trip['title'], style: Theme.of(context).textTheme.headlineSmall),
-          if (trip['shareCaption'] != null) Text(trip['shareCaption']),
-          _tagLine(trip),
-          if (trip['plannedPolyline'] != null)
-            _RoutePreview(trip['plannedPolyline']),
-          Text(_distance(trip), style: Theme.of(context).textTheme.titleMedium),
-          for (final point in [
-            trip['origin'],
-            ..._rows(trip['waypoints']),
-            trip['destination'],
-          ])
-            ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.trip_origin),
-              title: Text(point['name']),
-            ),
-          _TripActions(api, trip),
-          ListTile(
-            leading: const Icon(Icons.collections),
-            title: const Text('Kỷ niệm'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _open(context, _MemoryList(api, '$path/memories')),
-          ),
-          ListTile(
-            leading: const Icon(Icons.chat_bubble_outline),
-            title: Text('Bình luận (${trip['commentCount']})'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () async {
-              await _open(context, _Comments(api, path, trip['owner']['id']));
-              refresh();
-            },
-          ),
-          FilledButton.icon(
-            icon: const Icon(Icons.copy),
-            label: const Text('Sao chép thành chuyến nháp'),
-            onPressed: () async {
-              String title = trip['title'];
-              final ok = await _editor(
-                context,
-                'Sao chép cung đường',
-                (_) => [_field('Tên chuyến', title, (v) => title = v)],
-                () async {
-                  await api._request(
-                    'POST',
-                    '$path/clone',
-                    body: {'title': title},
-                  );
-                },
-                action: 'Tạo bản nháp',
-              );
-              if (ok && context.mounted) {
-                _notice(context, 'Đã lưu bản nháp trong Chuyến đi');
-              }
-            },
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-class _Comments extends StatelessWidget {
-  const _Comments(this.api, this.path, this.owner, {this.parent});
-  final RoadMateApi api;
-  final String path, owner;
-  final _Json? parent;
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(parent == null ? 'Bình luận' : 'Phản hồi')),
-    body: _Remote<_Json>(
-      api.getMe,
-      (me, refresh) => Column(
-        children: [
-          if (parent != null)
-            ListTile(
-              title: Text(parent!['author']['name']),
-              subtitle: Text(
-                parent!['content'],
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          Expanded(
-            child: _PagedList(api, '$path/comments', (item, reload) {
-              final author = item['author'];
-              return Card(
-                child: ListTile(
-                  leading: _avatar(author),
-                  title: Text(author['name']),
-                  subtitle: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(item['content']),
-                      if (parent == null)
-                        TextButton(
-                          onPressed: () => _open(
-                            context,
-                            _Comments(api, path, owner, parent: item),
-                          ),
-                          child: const Text('Xem và trả lời'),
-                        ),
-                    ],
-                  ),
-                  trailing: me['id'] != owner && me['id'] != author['id']
-                      ? null
-                      : IconButton(
-                          icon: const Icon(Icons.delete_outline),
-                          tooltip: 'Xoá bình luận',
-                          onPressed: () async {
-                            if (!await _confirm(
-                              context,
-                              'Xoá bình luận?',
-                              'Xoá',
-                            )) {
-                              return;
-                            }
-                            try {
-                              await api._request(
-                                'DELETE',
-                                '$path/comments/${item['id']}',
-                              );
-                              reload();
-                            } catch (e) {
-                              if (context.mounted) _notice(context, e);
-                            }
-                          },
-                        ),
-                ),
-              );
-            }, params: {'parentId': parent?['id']}),
-          ),
-          SafeArea(
-            child: FilledButton.icon(
-              onPressed: () async {
-                var content = '';
-                final sent = await _editor(
-                  context,
-                  'Viết bình luận',
-                  (_) => [
-                    _field('Nội dung', content, (v) => content = v, lines: 3),
-                  ],
-                  () async {
-                    if (content.isEmpty) throw 'Nhập nội dung';
-                    await api._request(
-                      'POST',
-                      '$path/comments',
-                      body: {
-                        'content': content,
-                        'parentCommentId': parent?['id'],
-                      },
-                    );
-                  },
-                  action: 'Gửi',
-                );
-                if (sent) refresh();
-              },
-              icon: const Icon(Icons.add_comment_outlined),
-              label: Text(parent == null ? 'Bình luận' : 'Trả lời'),
-            ),
-          ),
-        ],
-      ),
-    ),
   );
 }

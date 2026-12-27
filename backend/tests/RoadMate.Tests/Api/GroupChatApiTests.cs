@@ -97,6 +97,11 @@ public class GroupChatApiTests(ApiFixture fixture)
     Assert.Equal("text", broadcastMessage.Type);
     Assert.Equal("Chào cả đoàn!", broadcastMessage.Text);
 
+    var preview = Assert.Single((await memberClient.GetFromJsonAsync<GroupListItemResponse[]>("/api/v1/groups"))!).LastMessage;
+    Assert.Equal(sentMessage.Id, preview!.Id);
+    Assert.Equal("Chào cả đoàn!", preview.Text);
+    Assert.Empty((await outsiderClient.GetFromJsonAsync<GroupListItemResponse[]>("/api/v1/groups"))!);
+
     // Duplicate clientId returns 200 OK with same message ID
     var duplicatePost = await leaderClient.PostAsJsonAsync($"/api/v1/groups/{createdGroup.Id}/messages", new SendGroupMessageRequest(
       Type: "text",
@@ -130,6 +135,10 @@ public class GroupChatApiTests(ApiFixture fixture)
     Assert.True(pagedResponse.Items[0].IsDeleted);
     Assert.Null(pagedResponse.Items[0].Text);
     Assert.Equal("location", pagedResponse.Items[1].Type);
+    var latest = Assert.Single((await memberClient.GetFromJsonAsync<GroupListItemResponse[]>("/api/v1/groups"))!).LastMessage;
+    Assert.Equal(locationDto.Id, latest!.Id);
+    (await leaderClient.DeleteAsync($"/api/v1/groups/{createdGroup.Id}/messages/{locationDto.Id}")).EnsureSuccessStatusCode();
+    Assert.Null(Assert.Single((await memberClient.GetFromJsonAsync<GroupListItemResponse[]>("/api/v1/groups"))!).LastMessage);
   }
 
   [Fact]
