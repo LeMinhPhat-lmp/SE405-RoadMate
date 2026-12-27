@@ -1,5 +1,7 @@
 # RoadMate
 
+[Kịch bản quay video demo từ đầu đến cuối](DEMO_SCRIPT.md) · [Kiểm tra tải ảnh đại diện](frontend/roadmate/README.md#profile-and-personal-phone)
+
 ```
 RoadMate/
 ├── frontend/                       # Flutter app

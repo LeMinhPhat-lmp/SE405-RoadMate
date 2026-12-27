@@ -319,6 +319,7 @@ public class MediumAndLowFixesTests
     uow.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException<int>(new UniqueViolationException("email_unique", new Exception())));
 
     var authService = new AuthService(
+      new FakeStorage(),
       users,
       contacts,
       uow,

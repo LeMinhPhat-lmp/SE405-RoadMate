@@ -757,6 +757,21 @@ public sealed class RecordingPush : IPushNotifier
 /// <summary>Storage stub: signs nothing, pretends every uploaded object exists unless told otherwise.</summary>
 public sealed class FakeStorage : IMediaStorage
 {
+  public readonly Dictionary<string, byte[]> Avatars = [];
+  public Error? AvatarFailure;
+  public Task<Result<string>> UploadAvatarAsync(Guid userId, byte[] png, CancellationToken ct)
+  {
+    if (AvatarFailure is not null) return Task.FromResult<Result<string>>(AvatarFailure);
+    var url = $"https://storage.test/users/{userId:N}/avatars/{Guid.NewGuid():N}.png";
+    Avatars.Add(url, png);
+    return Task.FromResult<Result<string>>(url);
+  }
+  public Task DeleteAvatarAsync(Guid userId, string url, CancellationToken ct)
+  {
+    if (url.StartsWith($"https://storage.test/users/{userId:N}/avatars/", StringComparison.Ordinal)) Avatars.Remove(url);
+    return Task.CompletedTask;
+  }
+
   public StoredObject? Existing = new(1024, "image/jpeg");
   public readonly List<string> DeletedPaths = [];
   public Result<SignedUpload> CreateUploadUrl(string path, string contentType, long max) =>

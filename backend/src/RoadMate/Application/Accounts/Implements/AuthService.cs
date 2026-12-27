@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using RoadMate.Application.Abstractions.Storage;
 using RoadMate.Application.Abstractions.Caching;
 using RoadMate.Application.Abstractions.Identity;
 using RoadMate.Application.Accounts.DTOs.Responses;
@@ -14,6 +15,7 @@ using RoadMate.Domain.Users;
 namespace RoadMate.Application.Accounts.Implements;
 
 public class AuthService(
+  IMediaStorage storage,
   IUserRepository userRepository,
   IEmergencyContactRepository emergencyContactRepository,
   IUnitOfWork unitOfWork,
@@ -77,13 +79,39 @@ public class AuthService(
     return user is null ? Errors.UserNotSynced : user.ToResponse();
   }
 
+  public async Task<Result<UserResponse>> UploadAvatarAsync(Guid userId, byte[] png, CancellationToken cancellationToken)
+  {
+    var upload = await storage.UploadAvatarAsync(userId, png, cancellationToken);
+    if (upload.IsFailure) return upload.Error;
+
+    var request = new UpdateProfileRequest(Name: null, AvatarUrl: upload.Value, BloodType: null, MedicalNotes: null,
+      VehicleType: null, PlateNumber: null, IdleMinutes: null, CrashSensitivity: null, Language: null, Theme: null, FcmToken: null);
+    var result = await UpdateMeAsync(userId, request, cancellationToken);
+    // A thrown commit error can have an ambiguous outcome. Only discard a known rejected upload.
+    if (result.IsFailure) await RemoveOldPhotoAsync(userId, upload.Value);
+    return result;
+  }
+
+  private async Task RemoveOldPhotoAsync(Guid userId, string url)
+  {
+    using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+    try { await storage.DeleteAvatarAsync(userId, url, cleanup.Token); }
+    catch (OperationCanceledException) when (cleanup.IsCancellationRequested) { }
+  }
+
   public async Task<Result<UserResponse>> UpdateMeAsync(Guid userId, UpdateProfileRequest request, CancellationToken cancellationToken)
   {
     var user = await userRepository.GetByIdAsync(userId, shouldTrackChanges: true, cancellationToken);
     if (user is null) return Errors.UserNotSynced;
+    var previous = user.AvatarUrl;
     var profileUpdateResult = user.UpdateProfile(request.ToUpdate());
     if (profileUpdateResult.IsFailure) return profileUpdateResult.Error;
     await unitOfWork.SaveChangesAsync(cancellationToken);
+    if (previous is not null && previous != user.AvatarUrl &&
+        previous.Split('?')[0] != user.AvatarUrl?.Split('?')[0])
+    {
+      await RemoveOldPhotoAsync(userId, previous);
+    }
     return user.ToResponse();
   }
 }

@@ -1,19 +1,9 @@
 part of '../../main.dart';
 
-/// A fresh object per change keeps the previous photo visible until PUT /me succeeds.
 class AvatarPhotos {
   const AvatarPhotos();
 
-  String get _uid {
-    final user = FirebaseBridge.available
-        ? FirebaseAuth.instance.currentUser
-        : null;
-    if (user == null) throw 'Hãy đăng nhập bằng Firebase để tải ảnh đại diện.';
-    return user.uid;
-  }
-
   Future<Uint8List?> pick(ImageSource source) async {
-    final uid = _uid;
     final file = await ImagePicker().pickImage(
       source: source,
       preferredCameraDevice: CameraDevice.front,
@@ -22,55 +12,10 @@ class AvatarPhotos {
       requestFullMetadata: false,
     );
     if (file == null) return null;
-    if (_uid != uid) throw 'Tài khoản đã thay đổi.';
     if (await file.length() > 12 * 1024 * 1024) {
       throw 'Vui lòng chọn ảnh dưới 12 MB.';
     }
     return file.readAsBytes();
-  }
-
-  Future<String> upload(Uint8List png) async {
-    final uid = _uid;
-    final ref = storage.FirebaseStorage.instance.ref(
-      'avatars/$uid/${DateTime.now().microsecondsSinceEpoch}.png',
-    );
-    await ref.putData(png, storage.SettableMetadata(contentType: 'image/png'));
-    try {
-      final url = await ref.getDownloadURL();
-      if (url.length > 512 || Uri.tryParse(url)?.scheme != 'https') {
-        throw 'Liên kết ảnh không hợp lệ.';
-      }
-      if (FirebaseAuth.instance.currentUser?.uid != uid) {
-        throw 'Tài khoản đã thay đổi.';
-      }
-      return url;
-    } catch (_) {
-      try {
-        await ref.delete();
-      } catch (_) {}
-      rethrow;
-    }
-  }
-
-  // Never try to remove an external URL or another account's photo.
-  Future<void> removeOwned(String url) async {
-    try {
-      if (!FirebaseBridge.available ||
-          Uri.tryParse(url)?.host != 'firebasestorage.googleapis.com') {
-        return;
-      }
-      final uid = FirebaseAuth.instance.currentUser?.uid;
-      if (uid == null) return;
-      final bucket = storage.FirebaseStorage.instance;
-      final ref = bucket.refFromURL(url);
-      if (ref.bucket == bucket.ref().bucket &&
-          ref.parent?.fullPath == 'avatars/$uid' &&
-          RegExp(r'^\d+\.png$').hasMatch(ref.name)) {
-        await ref.delete();
-      }
-    } catch (_) {
-      // Storage cleanup must not undo a successful profile update.
-    }
   }
 }
 
@@ -127,6 +72,9 @@ class _EditableAvatarState extends State<EditableAvatar> {
   bool busy = false;
 
   Future<void> _edit() async {
+    final uid = FirebaseBridge.available
+        ? FirebaseAuth.instance.currentUser?.uid
+        : null;
     final previous = widget.url;
     final action = await showModalBottomSheet<_PhotoAction>(
       context: context,
@@ -213,23 +161,12 @@ class _EditableAvatarState extends State<EditableAvatar> {
         if (png == null) return;
       }
       if (!mounted) return;
+      if (FirebaseBridge.available &&
+          (uid == null || uid != FirebaseAuth.instance.currentUser?.uid)) {
+        throw 'Tài khoản đã thay đổi. Hãy mở lại hồ sơ.';
+      }
       setState(() => busy = true);
-      final next = png == null ? null : await photos.upload(png);
-      try {
-        await api.updateMe(avatarUrl: next ?? '');
-      } on RoadMateApiException catch (e) {
-        // A timeout may occur after the server committed the new URL.
-        if (next != null &&
-            e.statusCode != null &&
-            e.statusCode! >= 400 &&
-            e.statusCode! < 500) {
-          unawaited(photos.removeOwned(next));
-        }
-        rethrow;
-      }
-      if (previous != null && previous != next) {
-        unawaited(photos.removeOwned(previous));
-      }
+      final next = await api.saveAvatar(png);
       if (mounted) {
         widget.onChanged(next);
         _notice(
@@ -237,15 +174,21 @@ class _EditableAvatarState extends State<EditableAvatar> {
           next == null ? 'Đã xoá ảnh đại diện' : 'Đã cập nhật ảnh đại diện',
         );
       }
-    } on FirebaseException catch (e) {
+    } on FirebaseException {
       if (mounted) {
-        _notice(
-          context,
-          e.code == 'unauthorized'
-              ? 'Không có quyền tải ảnh lên Firebase Storage.'
-              : 'Không tải được ảnh lên Firebase Storage. Hãy thử lại.',
-        );
+        _notice(context, 'Không xác thực được tài khoản. Hãy đăng nhập lại.');
       }
+    } on RoadMateApiException catch (e) {
+      if (!mounted) return;
+      final message = switch (e.code) {
+        'STORAGE_NOT_CONFIGURED' =>
+          'Máy chủ chưa cấu hình kho lưu ảnh. Hãy liên hệ quản trị viên.',
+        _ when e.statusCode == 404 || e.statusCode == 405 =>
+          'Máy chủ chưa hỗ trợ tải ảnh đại diện. Hãy cập nhật API.',
+        _ when e.isNetworkError => 'Chưa nhận được xác nhận từ máy chủ. Hãy tải lại hồ sơ trước khi thử lại.',
+        _ => e.message,
+      };
+      _notice(context, message);
     } on PlatformException catch (e) {
       if (mounted) {
         _notice(
@@ -259,9 +202,7 @@ class _EditableAvatarState extends State<EditableAvatar> {
       if (mounted) {
         _notice(
           context,
-          e is String || e is RoadMateApiException
-              ? e
-              : 'Không thể cập nhật ảnh đại diện. Hãy thử lại.',
+          e is String ? e : 'Không thể cập nhật ảnh đại diện. Hãy thử lại.',
         );
       }
     } finally {

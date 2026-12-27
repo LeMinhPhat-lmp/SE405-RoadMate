@@ -72,10 +72,13 @@ class RoadMateApi {
     String path, {
     Object? body,
     bool anonymous = false,
+    Future<void>? abortTrigger,
     Duration timeout = const Duration(seconds: 10),
   }) async {
     final uri = _uri(path);
-    final request = http.Request(method, uri);
+    final request = abortTrigger == null
+        ? http.Request(method, uri)
+        : http.AbortableRequest(method, uri, abortTrigger: abortTrigger);
     request.headers.addAll(await _headers(includeCredentials: !anonymous));
     if (body != null) request.body = jsonEncode(body);
     final http.StreamedResponse response;
@@ -247,6 +250,37 @@ class RoadMateApi {
   Future<Map<String, dynamic>> getMe() async =>
       _map(await _request('GET', '/me'));
 
+  /// One authenticated operation. Never wait on a client-side storage upload.
+  Future<String?> saveAvatar(Uint8List? png) async {
+    final path = png == null ? '/me' : '/me/avatar';
+    const deadline = Duration(seconds: 25);
+    final abort = Completer<void>();
+    final result =
+        await _request(
+          'PUT',
+          path,
+          body: png == null ? {'avatarUrl': ''} : {'png': base64Encode(png)},
+          abortTrigger: abort.future,
+          timeout: deadline,
+        ).timeout(
+          deadline,
+          onTimeout: () {
+            abort.complete();
+            throw RoadMateApiException(
+              statusCode: null,
+              message: 'Request timed out',
+              uri: _uri(path),
+            );
+          },
+        );
+    if (png == null) return null;
+    final url = _map(result)['avatarUrl'];
+    if (url is! String || Uri.tryParse(url)?.scheme != 'https') {
+      throw 'Máy chủ không trả về địa chỉ ảnh hợp lệ.';
+    }
+    return url;
+  }
+
   /// Only non-null fields are changed by the backend.
   Future<Map<String, dynamic>> updateMe({
     String? name,
@@ -257,7 +291,6 @@ class RoadMateApi {
     int? idleMinutes,
     String? crashSensitivity,
     String? theme,
-    String? avatarUrl,
     String? language,
   }) async => _map(
     await _request(
@@ -272,7 +305,6 @@ class RoadMateApi {
         'idleMinutes': idleMinutes,
         'crashSensitivity': crashSensitivity,
         'theme': theme,
-        'avatarUrl': ?avatarUrl,
         'language': ?language,
       },
     ),
