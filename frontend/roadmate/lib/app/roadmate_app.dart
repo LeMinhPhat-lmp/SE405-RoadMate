@@ -361,17 +361,16 @@ class _ShellState extends State<Shell> {
         tripId: runtime.activeTripId ?? activeTripId,
         refresh: _refresh[2],
       ),
-      // Emergency contacts moved to the profile tab (Figma RM/31).
       GroupsPage(api: widget.api, runtime: runtime, refresh: _refresh[3]),
-      ProfilePage(api: widget.api, runtime: runtime, refresh: _refresh[4]),
-      if (index == 5)
+      if (index == 4)
         CommunityPage(
           api: widget.api,
           runtime: runtime,
-          key: ValueKey(_refresh[5].value),
+          key: ValueKey(_refresh[4].value),
         )
       else
         const SizedBox.shrink(),
+      ProfilePage(api: widget.api, runtime: runtime, refresh: _refresh[5]),
     ];
     const destinations = [
       NavigationDestination(
@@ -395,14 +394,14 @@ class _ShellState extends State<Shell> {
         label: 'Nhóm',
       ),
       NavigationDestination(
-        icon: Icon(Icons.person_outline),
-        selectedIcon: Icon(Icons.person),
-        label: 'Tôi',
-      ),
-      NavigationDestination(
         icon: Icon(Icons.explore_outlined),
         selectedIcon: Icon(Icons.explore),
         label: 'Khám phá',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.person_outline),
+        selectedIcon: Icon(Icons.person),
+        label: 'Tôi',
       ),
     ];
     final width = MediaQuery.sizeOf(context).width;

@@ -134,7 +134,7 @@ class _HomePageState extends State<HomePage> with RefreshableTab<HomePage> {
                 IconButton(
                   padding: EdgeInsets.zero,
                   tooltip: 'Hồ sơ của tôi',
-                  onPressed: () => widget.onOpenTab?.call(4),
+                  onPressed: () => widget.onOpenTab?.call(5),
                   icon: me?['avatarUrl'] == null
                       ? InitialAvatar(me?['name'], radius: 23)
                       : _avatar(me!),
