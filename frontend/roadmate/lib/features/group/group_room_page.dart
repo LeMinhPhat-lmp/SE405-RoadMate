@@ -390,13 +390,34 @@ class _GroupRoomPageState extends State<GroupRoomPage> {
           if (!closed || !isLeader)
             PopupMenuButton<String>(
               onSelected: (action) => switch (action) {
+                'settings' => _groupSettings(context, widget.api, value, _load),
+                'requests' => _open(
+                  context,
+                  _Requests(widget.api, groupId: widget.groupId),
+                ),
+                'inventory' => _open(
+                  context,
+                  InventoryPage(api: widget.api, groupId: widget.groupId),
+                ),
                 'meeting' => _setMeetingPoint(),
                 'code' => _regenerateCode(),
                 'close' => _close(),
                 _ => _leave(),
               },
               itemBuilder: (context) => [
+                const PopupMenuItem(
+                  value: 'inventory',
+                  child: Text('Đồ chung của nhóm'),
+                ),
                 if (isLeader && !closed) ...[
+                  const PopupMenuItem(
+                    value: 'settings',
+                    child: Text('Cài đặt nhóm'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'requests',
+                    child: Text('Yêu cầu tham gia'),
+                  ),
                   const PopupMenuItem(
                     value: 'meeting',
                     child: Text('Đặt điểm tập trung'),

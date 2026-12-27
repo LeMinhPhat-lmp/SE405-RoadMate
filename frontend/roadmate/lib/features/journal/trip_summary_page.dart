@@ -178,6 +178,22 @@ class _TripSummaryPageState extends State<TripSummaryPage> {
                   ],
                 ),
               ),
+            if (trip['status'] == 'finished')
+              OutlinedButton.icon(
+                onPressed: () => _publish(context, widget.api, trip, () {
+                  if (mounted) {
+                    setState(() {
+                      data = _load();
+                    });
+                  }
+                }),
+                icon: const Icon(Icons.public),
+                label: Text(
+                  trip['visibility'] == 'public'
+                      ? 'Quản lý chia sẻ công khai'
+                      : 'Chia sẻ lên cộng đồng',
+                ),
+              ),
             const SizedBox(height: 24),
             Row(
               children: [

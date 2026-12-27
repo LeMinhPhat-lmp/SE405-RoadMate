@@ -54,6 +54,18 @@ flutter run
 | Navigation | Tap **Thêm** or swipe up on the ETA. Open weather, nearby places or a group. Return to check the map orientation, voice guidance, recenter and night mode. |
 | Nhóm | Create a route, join from a second account, then follow the group ride steps below. |
 | Tôi | Manage emergency contacts. Use a staging API with delivery sinks for crash, SOS and low-battery tests. |
+| Khám phá | Search public routes, open a rider profile, comment, bookmark or copy a route. Use **Tìm đoàn** to request a place and the inbox icon to review or withdraw requests. |
+| Nhật ký | Open a trip and use the menu for videos, all memories and alert history. Tap the pencil to change the location label, mood or rating. |
+
+## Packing, publishing and group chat
+
+- Open **Chuyến đi → Hành lý**. Use a template or enter one item per line. For a trip attached to a group, choose **Cả nhóm** before adding shared items. The progress bar counts personal and shared items together. The room menu also opens **Đồ chung của nhóm**. Members can claim unassigned items and leaders can reassign them.
+- Open a finished trip in **Nhật ký → Tổng kết & chia sẻ → Chia sẻ lên cộng đồng**. Public trips include the route and all memories, including coordinates. Select **Chỉ mình tôi** to remove the trip from the public feed. Live tracking links are managed separately under **Thêm** during a ride.
+- Leaders can change visibility, approval rules, pace, capacity and the cover in the room menu under **Cài đặt nhóm**. Review applicants under **Yêu cầu tham gia**. In chat, long-press a message to reply or delete it. Image and video uploads require configured backend storage.
+- On Home, the weather search icon opens a forecast for any place. During navigation, **Thêm → Tên đường** shows the current street and direct travel times to remaining stops. **Đổi giờ về** changes the expected return time. **Thu hồi link theo dõi** disables an existing viewer link.
+- **Tôi → Thông tin cá nhân** accepts an HTTPS avatar URL. The language preference is stored on the account. The interface is in Vietnamese.
+
+Use the backend from the same branch for saved publishing settings and the initial chat presence list. Forward the SignalR hub at `/hubs/group-chat` on the API host. Chat can retrieve messages over HTTP during a hub outage. Use `flutter test --no-pub test/api_features_test.dart` for the mock API workflow tests.
 
 ## RoadMate AI
 

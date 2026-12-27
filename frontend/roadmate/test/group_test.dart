@@ -383,6 +383,52 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets(
+      'long press replies by ID and lets the sender remove a message',
+      (tester) async {
+        final backend = FakeGroupBackend();
+        backend.messages.add({
+          'id': 'parent',
+          'senderId': 'u-dat',
+          'senderName': 'Đạt',
+          'text': 'Nghỉ nhé',
+          'type': 'text',
+          'createdAt': '2026-12-01T10:00:00Z',
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            home: GroupChatPage(
+              api: apiFor(backend),
+              group: backend.group,
+              myUserId: 'u-me',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.longPress(find.text('Nghỉ nhé'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Trả lời'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'Được');
+        await tester.tap(find.byTooltip('Gửi'));
+        await tester.pumpAndSettle();
+        expect(
+          (backend.bodies['POST /groups/g1/messages']
+              as Map)['replyToMessageId'],
+          'parent',
+        );
+        await tester.longPress(find.text('Được'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Xoá tin nhắn'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Xoá'));
+        await tester.pumpAndSettle();
+        expect(backend.requests, contains('DELETE /groups/g1/messages/m2'));
+        expect(find.text('Tin nhắn đã bị xoá'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
     testWidgets('sending cannot skip a peer message between polls', (
       tester,
     ) async {

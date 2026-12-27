@@ -86,6 +86,11 @@ public class TripSocialIntegrationTests(ApiFixture fixture)
     });
     Assert.Equal(HttpStatusCode.OK, publishResponse.StatusCode);
 
+    var ownerTrip = await ReadJsonAsync(await owner.GetAsync($"/api/v1/trips/{tripId}"));
+    Assert.Equal("public", ownerTrip.GetProperty("visibility").GetString());
+    Assert.Equal("Đèo Bảo Lộc sương mù rất đẹp", ownerTrip.GetProperty("shareCaption").GetString());
+    Assert.Equal("da-lat", ownerTrip.GetProperty("tags")[0].GetString());
+
     var (viewer, _) = await SyncedClientAsync("Khách Phượt");
 
     // Feed + public detail leak zero private/safety fields

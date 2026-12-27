@@ -299,6 +299,28 @@ class _AlertActivePageState extends State<AlertActivePage> {
                           ),
                         ),
                       ),
+                    if (!isOffRoute && !alerts.resolutionPending)
+                      TextButton.icon(
+                        onPressed: resolving
+                            ? null
+                            : () async {
+                                final client = alerts.clientId;
+                                if (!await _confirm(
+                                      context,
+                                      'Đánh dấu là báo nhầm?',
+                                      'Dừng cảnh báo',
+                                    ) ||
+                                    !mounted ||
+                                    alerts.clientId != client) {
+                                  return;
+                                }
+                                setState(() => resolving = true);
+                                await alerts.resolve(falseAlarm: true);
+                                if (mounted) Navigator.pop(this.context);
+                              },
+                        icon: const Icon(Icons.notifications_off_outlined),
+                        label: const Text('Báo nhầm'),
+                      ),
                     if (!isOffRoute) const SectionLabel('Gọi khẩn cấp'),
                     if (!isOffRoute) const EmergencyDialRow(),
                     if (!isOffRoute)

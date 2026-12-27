@@ -8,6 +8,9 @@ using Microsoft.Extensions.Hosting;
 using Testcontainers.PostgreSql;
 using System.Linq;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using RoadMate.Infrastructure.Notifications;
 
 namespace RoadMate.Tests.Api;
 
@@ -39,6 +42,15 @@ public sealed class ApiFixture : IAsyncLifetime
         ["Cache:CooldownProvider"] = "memory",
         ["Alert:MaxRepeats"] = "3"
       }));
+      // Provider selection happens during startup and can pick up local .env settings.
+      // Replace the actual registrations so integration tests cannot deliver notifications.
+      b.ConfigureTestServices(services =>
+      {
+        services.RemoveAll<ISmsProvider>();
+        services.RemoveAll<IPushProvider>();
+        services.AddSingleton<ISmsProvider, LogSmsSender>();
+        services.AddSingleton<IPushProvider, LogPushSender>();
+      });
       // Background workers are driven explicitly by the tests (deterministic), not by timers.
       b.ConfigureServices(s => { foreach (var d in s.Where(x => x.ServiceType == typeof(IHostedService)).ToList()) s.Remove(d); });
     });

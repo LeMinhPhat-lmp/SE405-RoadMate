@@ -29,6 +29,7 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
     text: widget.me['devicePhone'] as String?,
   );
   bool saving = false;
+  late String avatar = widget.me['avatarUrl'] ?? '';
   String? error;
 
   @override
@@ -57,9 +58,20 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
       error = null;
     });
     try {
-      if (displayName.isNotEmpty && displayName != widget.me['name']) {
-        await widget.api.updateMe(name: displayName);
-        if (FirebaseBridge.available) {
+      final changed =
+          displayName.isNotEmpty && displayName != widget.me['name'];
+      final avatarChanged = avatar != (widget.me['avatarUrl'] ?? '');
+      if (avatarChanged &&
+          avatar.isNotEmpty &&
+          Uri.tryParse(avatar)?.scheme != 'https') {
+        throw 'Ảnh đại diện cần liên kết HTTPS.';
+      }
+      if (changed || avatarChanged) {
+        await widget.api.updateMe(
+          name: changed ? displayName : null,
+          avatarUrl: avatarChanged ? avatar : null,
+        );
+        if (changed && FirebaseBridge.available) {
           await FirebaseAuth.instance.currentUser?.updateDisplayName(
             displayName,
           );
@@ -108,6 +120,8 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
             subtitle: Text(widget.me['phone'] as String),
           ),
         const SizedBox(height: 12),
+        _field('Liên kết ảnh đại diện (HTTPS)', avatar, (v) => avatar = v),
+        const SizedBox(height: 12),
         TextField(
           controller: phone,
           keyboardType: TextInputType.phone,
@@ -118,6 +132,7 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
             helperText: 'Chỉ lưu trên thiết bị này, chưa xác minh. Không dùng để nhận cảnh báo. Để trống để xoá.',
           ),
         ),
+        const SizedBox(height: 12),
         if (error != null) ErrorBanner(error!),
         const SizedBox(height: 24),
         FilledButton(

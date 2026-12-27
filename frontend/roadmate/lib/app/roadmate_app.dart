@@ -239,7 +239,7 @@ class _ShellState extends State<Shell> {
   /// One signal per tab: bumped when the tab is opened again, and for all
   /// tabs after a trip starts or finishes, so no tab shows stale data.
   final List<ValueNotifier<int>> _refresh = List.generate(
-    5,
+    6,
     (_) => ValueNotifier(0),
   );
   int _seenDataVersion = 0;
@@ -364,6 +364,14 @@ class _ShellState extends State<Shell> {
       // Emergency contacts moved to the profile tab (Figma RM/31).
       GroupsPage(api: widget.api, runtime: runtime, refresh: _refresh[3]),
       ProfilePage(api: widget.api, runtime: runtime, refresh: _refresh[4]),
+      if (index == 5)
+        CommunityPage(
+          api: widget.api,
+          runtime: runtime,
+          key: ValueKey(_refresh[5].value),
+        )
+      else
+        const SizedBox.shrink(),
     ];
     return Scaffold(
       body: SafeArea(
@@ -439,6 +447,11 @@ class _ShellState extends State<Shell> {
             icon: Icon(Icons.person_outline),
             selectedIcon: Icon(Icons.person),
             label: 'Tôi',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.explore_outlined),
+            selectedIcon: Icon(Icons.explore),
+            label: 'Khám phá',
           ),
         ],
       ),

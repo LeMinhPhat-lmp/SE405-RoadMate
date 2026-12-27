@@ -29,6 +29,7 @@ class _Ride extends TripRuntime {
 
 class _ResolutionClient extends http.BaseClient {
   int resolveCalls = 0;
+  int cancelCalls = 0;
   final types = <String>[];
 
   @override
@@ -39,6 +40,14 @@ class _ResolutionClient extends http.BaseClient {
       return http.StreamedResponse(
         Stream.value(utf8.encode(jsonEncode({'id': 'alert-1'}))),
         200,
+        request: request,
+      );
+    }
+    if (path.endsWith('/cancel')) {
+      cancelCalls++;
+      return http.StreamedResponse(
+        Stream.value(utf8.encode('{}')),
+        cancelCalls == 1 ? 503 : 200,
         request: request,
       );
     }
@@ -159,6 +168,22 @@ void main() {
     expect(isLowBatteryLevel(14), isTrue);
   });
 
+  test('false alarm retries stay on the cancel endpoint', () async {
+    final client = _ResolutionClient();
+    final alerts = SafetyAlertController(
+      api: RoadMateApi(client),
+      positionProvider: () async => fix(),
+      batteryProvider: () async => null,
+    );
+    addTearDown(alerts.dispose);
+    await alerts.raise('trip-1', 'sos');
+    await alerts.resolve(falseAlarm: true);
+    expect(alerts.resolutionPending, isTrue);
+    await alerts.resolve();
+    expect(client.cancelCalls, 2);
+    expect(client.resolveCalls, 0);
+    expect(alerts.active, isFalse);
+  });
   test('retries closing an alert after an offline failure', () async {
     final client = _ResolutionClient();
     final api = RoadMateApi(client, baseUrl: 'http://localhost:5000/api/v1');

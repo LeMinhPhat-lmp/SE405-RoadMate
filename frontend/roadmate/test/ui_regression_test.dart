@@ -40,7 +40,14 @@ class _FakeBackend extends http.BaseClient {
     final path = request.url.path;
     paths.add(path);
     Object body = <String, Object>{};
+    if (path.endsWith('/trips/paged')) {
+      body = {
+        'items': [trip],
+        'hasMore': false,
+      };
+    }
     if (path.endsWith('/trips')) body = [trip];
+    if (path.endsWith('/feed/trips')) body = {'items': [], 'hasMore': false};
     if (path.endsWith('/emergency-contacts')) body = <Object>[];
     if (path.endsWith('/groups')) body = <Object>[];
     if (path.endsWith('/memories')) body = <Object>[];
@@ -319,10 +326,10 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    final tripsBefore = count(backend.paths, '/trips');
+    final tripsBefore = count(backend.paths, '/trips/paged');
     await openTab('Chuyến đi');
     expect(find.text('Chuyến đi của bạn'), findsOneWidget);
-    expect(count(backend.paths, '/trips'), greaterThan(tripsBefore));
+    expect(count(backend.paths, '/trips/paged'), greaterThan(tripsBefore));
 
     expect(find.textContaining('Nhấn +'), findsOneWidget);
     await openTab('Nhật ký');
@@ -336,6 +343,9 @@ void main() {
     await openTab('Tôi');
     expect(find.text('Minh Khang'), findsWidgets);
     expect(find.text('AN TOÀN'), findsOneWidget);
+    await openTab('Khám phá');
+    expect(find.text('Cộng đồng'), findsOneWidget);
+    expect(count(backend.paths, '/feed/trips'), 1);
   });
 
   testWidgets('trip summary has no overflow on a narrow phone', (tester) async {

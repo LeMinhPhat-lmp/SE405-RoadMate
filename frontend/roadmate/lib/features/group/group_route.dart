@@ -12,7 +12,7 @@ String? groupItinerary(List<Map<String, dynamic>> stops) {
 }
 
 List<Map<String, dynamic>> _readStops(String? description) {
-  final lines = description?.split('\n');
+  final lines = description?.split('\n\n').first.split('\n');
   if (lines == null ||
       lines.first != 'Điểm dừng của đoàn' ||
       lines.length > 9) {

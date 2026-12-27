@@ -131,6 +131,46 @@ class _PlaceSearchPageState extends State<PlaceSearchPage> {
   Future<void> _choosePrediction(Map<String, dynamic> prediction) async {
     setState(() => resolving = true);
     try {
+      if (prediction['hasChildren'] == true) {
+        final parent = prediction;
+        final selected = await showModalBottomSheet<_Json>(
+          context: context,
+          builder: (ctx) => SafeArea(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.place),
+                  title: Text(parent['mainText'] ?? parent['description']),
+                  onTap: () => Navigator.pop(ctx, parent),
+                ),
+                Expanded(
+                  child: _Remote<List<_Json>>(
+                    () async => _rows(
+                      await widget.api._request(
+                        'GET',
+                        '/places/${Uri.encodeComponent(parent['placeId'])}/children',
+                      ),
+                    ),
+                    (children, _) => ListView(
+                      children: [
+                        for (final place in children)
+                          ListTile(
+                            title: Text(
+                              place['mainText'] ?? place['description'],
+                            ),
+                            onTap: () => Navigator.pop(ctx, place),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        if (selected == null || !mounted) return;
+        prediction = selected;
+      }
       final detail = await widget.api.getPlace(prediction['placeId'] as String);
       await _finish({
         'name':
@@ -286,6 +326,40 @@ class _PlaceSearchPageState extends State<PlaceSearchPage> {
           ],
         ),
         if (error != null) ErrorBanner(error!),
+        if (query.text.trim().isNotEmpty)
+          TextButton.icon(
+            icon: const Icon(Icons.pin_drop_outlined),
+            label: const Text('Tìm theo địa chỉ chính xác'),
+            onPressed: () async {
+              final address = query.text.trim();
+              await showModalBottomSheet<void>(
+                context: context,
+                builder: (ctx) => _Remote<List<_Json>>(
+                  () async => _rows(
+                    await widget.api._request(
+                      'GET',
+                      _query('/places/geocode', {'address': address}),
+                    ),
+                  ),
+                  (matches, _) => ListView(
+                    children: [
+                      if (matches.isEmpty)
+                        const EmptyState(text: 'Không tìm thấy địa chỉ'),
+                      for (final match in matches)
+                        ListTile(
+                          title: Text(match['name']),
+                          subtitle: Text(match['address']),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            _finish(match);
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
         if (results.isNotEmpty) const SectionLabel('Kết quả'),
         for (final item in results)
           _row(

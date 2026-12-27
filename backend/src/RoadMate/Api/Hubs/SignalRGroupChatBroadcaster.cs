@@ -6,7 +6,8 @@ namespace RoadMate.Api.Hubs;
 
 public sealed class SignalRGroupChatBroadcaster(
   IHubContext<GroupChatHub> hubContext,
-  GroupChatConnectionRegistry groupChatConnectionRegistry) : IGroupChatBroadcaster
+  GroupChatConnectionRegistry groupChatConnectionRegistry,
+  TimeProvider timeProvider) : IGroupChatBroadcaster
 {
   public Task BroadcastMessageAsync(Guid groupId, GroupMessageDto message, CancellationToken cancellationToken = default) =>
     hubContext.Clients.Group(GroupChatHub.ChannelName(groupId))
@@ -23,6 +24,14 @@ public sealed class SignalRGroupChatBroadcaster(
     foreach (var connectionId in connectionIds)
     {
       await hubContext.Groups.RemoveFromGroupAsync(connectionId, channelName, cancellationToken);
+    }
+
+    if (connectionIds.Count > 0)
+    {
+      await hubContext.Clients.Group(channelName).SendAsync(
+        "MemberPresenceChanged",
+        new { groupId, userId, isOnline = false, timestamp = timeProvider.GetUtcNow() },
+        cancellationToken);
     }
 
     await hubContext.Clients.User(userId.ToString())

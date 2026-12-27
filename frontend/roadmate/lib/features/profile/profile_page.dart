@@ -105,6 +105,15 @@ class _ProfilePageState extends State<ProfilePage>
             if (snapshot.connectionState == ConnectionState.waiting)
               const LinearProgressIndicator(),
             if (snapshot.hasError) ErrorBanner(snapshot.error.toString()),
+            if (me['id'] != null)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () => _open(_RiderProfile(widget.api, me['id'])),
+                  icon: const Icon(Icons.public),
+                  label: const Text('Hồ sơ công khai'),
+                ),
+              ),
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(18),
@@ -112,7 +121,10 @@ class _ProfilePageState extends State<ProfilePage>
                   children: [
                     Row(
                       children: [
-                        InitialAvatar(name, radius: 28),
+                        if (me['avatarUrl'] != null)
+                          _avatar(me)
+                        else
+                          InitialAvatar(name, radius: 28),
                         const SizedBox(width: 14),
                         Expanded(
                           child: Column(

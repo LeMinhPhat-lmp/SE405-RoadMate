@@ -150,6 +150,11 @@ class _HomePageState extends State<HomePage> with RefreshableTab<HomePage> {
                     ],
                   ),
                 ),
+                IconButton(
+                  tooltip: 'Thời tiết tại điểm',
+                  onPressed: () => _pointWeather(context, widget.api),
+                  icon: const Icon(Icons.travel_explore),
+                ),
                 IconButton.filledTonal(
                   tooltip: 'SOS',
                   onPressed: () =>

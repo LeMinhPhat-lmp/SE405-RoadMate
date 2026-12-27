@@ -60,6 +60,17 @@ public sealed class GroupChatConnectionRegistry
     }
   }
 
+  public Guid[] OnlineMembers(Guid groupId)
+  {
+    lock (_syncLock)
+    {
+      return _connectionIdsByGroupUser.Keys
+        .Where(key => key.GroupId == groupId)
+        .Select(key => key.UserId)
+        .ToArray();
+    }
+  }
+
   public bool IsConnectionInGroup(string connectionId, Guid groupId)
   {
     lock (_syncLock)

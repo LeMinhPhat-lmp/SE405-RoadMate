@@ -162,7 +162,21 @@ class _GroupsPageState extends State<GroupsPage>
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            TextButton.icon(
+              onPressed: () async {
+                await _open(
+                  context,
+                  CommunityPage(
+                    api: widget.api,
+                    runtime: widget.runtime,
+                    groups: true,
+                  ),
+                );
+                if (mounted) reload();
+              },
+              icon: const Icon(Icons.explore_outlined),
+              label: const Text('Tìm đoàn công khai'),
+            ),
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),

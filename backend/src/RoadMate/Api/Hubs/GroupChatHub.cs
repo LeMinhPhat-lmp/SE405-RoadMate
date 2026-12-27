@@ -62,6 +62,12 @@ public sealed class GroupChatHub(
       return;
     }
 
+    // A new connection missed earlier presence events for the other members.
+    await Clients.Caller.SendAsync(
+      "GroupPresence",
+      new { groupId, userIds = groupChatConnectionRegistry.OnlineMembers(groupId) },
+      Context.ConnectionAborted);
+
     if (becameOnline)
     {
       await Clients.Group(channelName).SendAsync(

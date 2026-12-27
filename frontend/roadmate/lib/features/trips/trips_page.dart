@@ -19,26 +19,18 @@ class _TripsPageState extends State<TripsPage> with RefreshableTab<TripsPage> {
   @override
   ValueListenable<int>? get refreshSignal => widget.refresh;
 
-  late Future<List<Map<String, dynamic>>> trips;
-
+  int version = 0;
   @override
-  void initState() {
-    super.initState();
-    trips = widget.api.getTrips();
+  void reload() {
+    if (mounted) setState(() => version++);
   }
 
   @override
-  void reload() => setState(() {
-    trips = widget.api.getTrips();
-  });
-
-  @override
-  Widget build(BuildContext context) => RefreshIndicator(
-    onRefresh: () async => reload(),
-    child: ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        Row(
+  Widget build(BuildContext context) => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+        child: Row(
           children: [
             const Expanded(
               child: Text(
@@ -75,40 +67,25 @@ class _TripsPageState extends State<TripsPage> with RefreshableTab<TripsPage> {
             ),
           ],
         ),
-        const SizedBox(height: 16),
-        FutureBuilder<List<Map<String, dynamic>>>(
-          future: trips,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError) {
-              return ErrorBanner(snapshot.error.toString());
-            }
-            final values = (snapshot.data ?? []).where(
-              (trip) => trip['status'] != 'finished',
-            );
-            if (values.isEmpty) {
-              return const EmptyState(
-                text: 'Nhấn + để lập chuyến mới. Xem các chuyến đã đi trong Nhật ký.',
-              );
-            }
-            return Column(
-              children: values
-                  .map(
-                    (trip) => TripCard(
-                      api: widget.api,
-                      runtime: widget.runtime,
-                      trip: trip,
-                      onChanged: reload,
-                    ),
-                  )
-                  .toList(),
-            );
-          },
+      ),
+      Expanded(
+        child: _PagedList(
+          widget.api,
+          '/trips/paged',
+          (trip, refresh) => TripCard(
+            key: ValueKey(trip['id']),
+            api: widget.api,
+            runtime: widget.runtime,
+            trip: trip,
+            onChanged: refresh,
+          ),
+          key: ValueKey(version),
+          include: (trip) => trip['status'] != 'finished',
+          empty:
+              'Nhấn + để lập chuyến mới. Xem các chuyến đã đi trong Nhật ký.',
         ),
-      ],
-    ),
+      ),
+    ],
   );
 }
 
@@ -267,7 +244,26 @@ class _TripCardState extends State<TripCard> {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton.icon(
+                  onPressed: () => _open(
+                    context,
+                    InventoryPage(api: widget.api, tripId: id),
+                  ),
+                  icon: const Icon(Icons.backpack_outlined),
+                  label: const Text('Hành lý'),
+                ),
+                if (active)
+                  TextButton.icon(
+                    onPressed: () =>
+                        _open(context, _AlertHistory(widget.api, id)),
+                    icon: const Icon(Icons.history),
+                    label: const Text('Cảnh báo'),
+                  ),
+              ],
+            ),
             Row(
               children: [
                 if (status != 'finished')

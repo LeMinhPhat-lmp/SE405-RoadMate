@@ -239,7 +239,12 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     final current = trip;
     if (current == null) return;
     _clearGroup();
-    trip = {...current, 'groupId': groupId};
+    updateActiveTrip(activeTripId, {'groupId': groupId});
+  }
+
+  void updateActiveTrip(String? tripId, Map<String, dynamic> fields) {
+    if (activeTripId != tripId || trip == null) return;
+    trip = {...trip!, ...fields};
     final id = activeTripId;
     if (id != null) {
       unawaited(
@@ -615,11 +620,24 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     if (current == null || id == null || simulatedOffline || resting) return;
     try {
       late Map<String, dynamic> route;
-      final changed = await ride.reroute(
-        now,
-        () async =>
-            route = await _directions(current, origin, ride.pendingStops),
-      );
+      final changed = await ride.reroute(now, () async {
+        // Preserve unsaved detours. The server only knows the original waypoints.
+        final saved = _rows(current['waypoints']).map(_coordinate).toList();
+        if (saved.length != ride.stops.length ||
+            !saved.asMap().entries.every((e) => ride.stops[e.key] == e.value)) {
+          return route = await _directions(current, origin, ride.pendingStops);
+        }
+        final result = await api._request(
+          'POST',
+          '/trips/$id/route',
+          body: {
+            'from': {'lat': origin.latitude, 'lng': origin.longitude},
+            'passedWaypoints': ride.visited,
+            'vehicle': 'motorbike',
+          },
+        );
+        return route = result['route'];
+      });
       if (ride != guidance) return;
       notifyListeners();
       if (!changed) return;

@@ -18,7 +18,8 @@ public static class TripMappers
     trip.Waypoints.OrderBy(waypoint => waypoint.Seq).Select(waypoint => waypoint.ToDto()).ToList(), trip.PlannedPolyline, trip.DistanceKm, trip.EtaMinutes,
     trip.AvoidHighway, trip.AvoidToll, trip.StartTime.ToWire(), trip.EndTime.ToWire(), trip.ExpectedReturnTime.ToWire(), trip.IdleMinutes,
     trip.CrashSensitivity is { } crashSensitivity ? EnumWire.ToWire(crashSensitivity) : null, trip.LiveShare,
-    TrackingUrl.Build(trackingBaseUrl, trip.TrackingToken), trip.RestUntil.ToWire(), trip.Recipients.Select(recipient => recipient.ContactId).ToList(), trip.GroupId);
+    TrackingUrl.Build(trackingBaseUrl, trip.TrackingToken), trip.RestUntil.ToWire(), trip.Recipients.Select(recipient => recipient.ContactId).ToList(), trip.GroupId,
+    EnumWire.ToWire(trip.Visibility), trip.ShareCaption, trip.CoverMediaPath, TripTags.Parse(trip.TagsCsv));
 
   public static TripListItemResponse ToListItem(this Trip trip) =>
     new(trip.Id, trip.Title, EnumWire.ToWire(trip.Status), trip.OriginName, trip.DestName, trip.DistanceKm, trip.StartTime.ToWire(), trip.EndTime.ToWire(), trip.CreatedAt);

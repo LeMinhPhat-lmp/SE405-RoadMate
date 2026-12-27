@@ -5,6 +5,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui show Path;
 
+import 'package:signalr_netcore/ihub_protocol.dart' show MessageHeaders;
+import 'package:signalr_netcore/signalr_client.dart' as signalr;
+import 'package:video_player/video_player.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -28,6 +31,14 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:vibration/vibration.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+part 'widgets/api_views.dart';
+part 'features/inventory/inventory_page.dart';
+part 'features/community/community_page.dart';
+part 'features/community/social.dart';
+part 'features/community/public_groups.dart';
+part 'features/journal/media.dart';
+part 'features/trips/trip_tools.dart';
+part 'features/group/chat_connection.dart';
 part 'services/firebase_bridge.dart';
 part 'services/roadmate_api.dart';
 part 'services/mobile_config.dart';

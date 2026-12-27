@@ -1,0 +1,277 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:roadmate/main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+typedef Json = Map<String, dynamic>;
+RoadMateApi backend(Object? Function(String, http.Request) handle) =>
+    RoadMateApi(
+      MockClient((request) async {
+        final result = handle('${request.method} ${request.url.path}', request);
+        return http.Response.bytes(
+          utf8.encode(jsonEncode(result)),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+      baseUrl: 'https://example.test/api/v1',
+    );
+
+Future<void> show(WidgetTester t, Widget page) async {
+  t.view.physicalSize = const Size(360, 780);
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
+  await t.pumpWidget(MaterialApp(theme: RoadMateTheme.light(), home: page));
+  await t.pumpAndSettle();
+}
+
+Future<void> tap(WidgetTester t, Finder finder) async {
+  await t.ensureVisible(finder);
+  await t.tap(finder);
+  await t.pumpAndSettle();
+}
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+  const summary = {
+    'totalCount': 1,
+    'packedCount': 0,
+    'essentialMissingCount': 1,
+    'readinessPercent': 0,
+  };
+  const gear = {
+    'id': 'g',
+    'category': 'medical',
+    'name': 'Băng gạc',
+    'isEssential': true,
+    'quantity': 2,
+    'ownerUserId': 'other',
+    'status': 'needed',
+  };
+  testWidgets('packing changes status and reloads readiness', (t) async {
+    var packed = false;
+    final api = backend((path, request) {
+      if (path == 'PATCH /api/v1/inventory/g') {
+        packed = jsonDecode(request.body)['status'] == 'packed';
+        return {};
+      }
+      return {
+        'personalItems': [
+          {...gear, if (packed) 'status': 'packed'},
+        ],
+        'summary': {...summary, if (packed) 'readinessPercent': 100},
+      };
+    });
+    await show(t, InventoryPage(api: api, tripId: 't'));
+    expect(find.textContaining('Băng gạc'), findsOneWidget);
+    await tap(t, find.byType(Checkbox));
+    expect(packed, isTrue);
+    expect(find.text('100% sẵn sàng'), findsOneWidget);
+  });
+  testWidgets(
+    'a group member can claim an unassigned item but cannot edit it',
+    (t) async {
+      bool claimed = false;
+      final api = backend((path, request) {
+        if (path == 'GET /api/v1/me') return {'id': 'me'};
+        if (path == 'GET /api/v1/groups/a') {
+          return {
+            'leaderId': 'other',
+            'members': [
+              {'userId': 'me', 'name': 'Phát'},
+            ],
+          };
+        }
+        if (path == 'POST /api/v1/inventory/g/claim') {
+          claimed = true;
+          return {};
+        }
+        return {
+          'groupId': 'a',
+          'items': [
+            {...gear, if (claimed) 'assignedToUserId': 'me'},
+          ],
+          'summary': summary,
+        };
+      });
+      await show(t, InventoryPage(api: api, groupId: 'a'));
+      expect(t.widget<Checkbox>(find.byType(Checkbox)).onChanged, isNull);
+      await tap(t, find.byIcon(Icons.more_vert));
+      expect(find.text('Xoá'), findsNothing);
+      await tap(t, find.text('Nhận mang'));
+      expect(claimed, isTrue);
+      expect(t.widget<Checkbox>(find.byType(Checkbox)).onChanged, isNotNull);
+    },
+  );
+  testWidgets(
+    'template applies to personal scope and shows skipped duplicates',
+    (t) async {
+      Json? body;
+      final api = backend((path, request) {
+        if (path == 'GET /api/v1/inventory/templates') {
+          return [
+            {
+              'key': 'rain',
+              'name': 'Mùa mưa',
+              'description': 'Đồ đi mưa',
+              'items': [gear],
+            },
+          ];
+        }
+        if (path == 'POST /api/v1/trips/t/inventory/apply-template') {
+          body = jsonDecode(request.body);
+          return {'addedCount': 1, 'skippedDuplicateCount': 2};
+        }
+        return {'personalItems': [], 'summary': summary};
+      });
+      await show(t, InventoryPage(api: api, tripId: 't'));
+      await tap(t, find.text('Dùng mẫu'));
+      await tap(
+        t,
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Thêm'),
+        ),
+      );
+      expect(body, {'templateKey': 'rain', 'scope': 'personal'});
+      expect(find.textContaining('Bỏ qua 2'), findsOneWidget);
+    },
+  );
+  const trip = {
+    'id': 't',
+    'title': 'Về miền Tây',
+    'originName': 'Sài Gòn',
+    'destName': 'Cần Thơ',
+    'distanceKm': 166,
+    'etaMinutes': 210,
+    'owner': {'name': 'Minh', 'id': 'u'},
+    'likeCount': 0,
+    'bookmarkCount': 0,
+    'commentCount': 0,
+    'isLikedByMe': false,
+    'isBookmarkedByMe': false,
+    'tags': ['tour'],
+  };
+  testWidgets('community loads a second page and likes a public trip', (
+    t,
+  ) async {
+    bool liked = false, loadedMore = false;
+    final api = backend((path, request) {
+      if (path == 'GET /api/v1/feed/trips') {
+        if (request.url.queryParameters['cursor'] == 'a+/=') {
+          loadedMore = true;
+          return {
+            'items': [
+              trip,
+              {...trip, 'title': 'Miền Đông', 'id': 'b'},
+            ],
+            'hasMore': false,
+          };
+        }
+        return {
+          'items': [trip],
+          'nextCursor': 'a+/=',
+          'hasMore': true,
+        };
+      }
+      if (path == 'GET /api/v1/public/trips/t') {
+        return {
+          ...trip,
+          'origin': {'name': 'Sài Gòn'},
+          'destination': {'name': 'Cần Thơ'},
+        };
+      }
+      if (path == 'POST /api/v1/public/trips/t/like') {
+        liked = true;
+        return {'liked': true, 'likeCount': 1};
+      }
+      return {'items': []};
+    });
+    await show(t, CommunityPage(api: api));
+    await tap(t, find.text('Xem thêm'));
+    expect(loadedMore, isTrue);
+    expect(find.text('Về miền Tây'), findsOneWidget);
+    await tap(t, find.text('Về miền Tây'));
+    await tap(t, find.text('Thích · 0'));
+    expect(liked, isTrue);
+    expect(find.text('Thích · 1'), findsOneWidget);
+  });
+  testWidgets('journal sharing preserves existing owner metadata', (t) async {
+    Json? saved;
+    final api = backend((path, request) {
+      if (path == 'PUT /api/v1/trips/t/visibility') {
+        saved = jsonDecode(request.body);
+        return {};
+      }
+      return {
+        'id': 't',
+        'title': 'Đà Lạt',
+        'status': 'finished',
+        'visibility': 'public',
+        'shareCaption': 'Đi thôi',
+        'coverMediaPath': 'owned/photo.jpg',
+        'tags': ['tour'],
+        'days': [],
+      };
+    });
+    await show(t, JournalDetailPage(api: api, tripId: 't'));
+    await tap(t, find.byTooltip('Tuỳ chọn nhật ký'));
+    await tap(t, find.text('Chia sẻ lên cộng đồng'));
+    await tap(t, find.text('Lưu'));
+    expect(saved, {
+      'visibility': 'public',
+      'shareCaption': 'Đi thôi',
+      'coverMediaPath': 'owned/photo.jpg',
+      'tags': ['tour'],
+    });
+  });
+  testWidgets('public groups submit and withdraw requests', (t) async {
+    const group = {
+      'id': 'a',
+      'name': 'Đoàn biển',
+      'status': 'open',
+      'pace': 'chill',
+      'slotsLeft': 1,
+      'maxMembers': 8,
+      'requiresApproval': true,
+      'leader': {'id': 'l', 'name': 'Lan'},
+      'routePreview': {'originName': 'Phan Thiết', 'destName': 'Nha Trang'},
+    };
+    bool pending = false;
+    final api = backend((path, request) {
+      if (path == 'GET /api/v1/groups/public') {
+        return {
+          'items': [group],
+        };
+      }
+      if (path == 'GET /api/v1/groups/a/public') {
+        return {
+          ...group,
+          'callerJoinStatus': pending ? 'pending' : 'none',
+          'callerPendingRequestId': pending ? 'j' : null,
+        };
+      }
+      if (path == 'POST /api/v1/groups/a/join-requests') pending = true;
+      if (path == 'DELETE /api/v1/groups/a/join-requests/j') pending = false;
+      return {};
+    });
+    await show(t, CommunityPage(api: api, groups: true));
+    await tap(t, find.text('Đoàn biển'));
+    await tap(t, find.text('Xin tham gia'));
+    await tap(t, find.text('Gửi yêu cầu'));
+    expect(pending, isTrue);
+    await tap(t, find.text('Rút yêu cầu'));
+    await tap(
+      t,
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Rút yêu cầu'),
+      ),
+    );
+    expect(pending, isFalse);
+  });
+}
