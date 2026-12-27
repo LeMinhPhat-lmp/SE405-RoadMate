@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui show Path;
+import 'dart:ui'
+    as ui
+    show Image, ImageByteFormat, Path, PictureRecorder, instantiateImageCodec;
 
 import 'package:signalr_netcore/ihub_protocol.dart' show MessageHeaders;
 import 'package:signalr_netcore/signalr_client.dart' as signalr;
@@ -11,6 +13,7 @@ import 'package:video_player/video_player.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:firebase_storage/firebase_storage.dart' as storage;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
@@ -86,6 +89,7 @@ part 'features/group/group_chat_page.dart';
 part 'features/contacts/contacts_page.dart';
 part 'features/contacts/contact_form_page.dart';
 part 'features/profile/profile_page.dart';
+part 'features/profile/avatar.dart';
 part 'features/profile/personal_info_page.dart';
 part 'features/profile/medical_info_page.dart';
 part 'features/profile/settings_page.dart';

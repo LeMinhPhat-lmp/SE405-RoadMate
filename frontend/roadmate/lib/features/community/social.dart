@@ -176,7 +176,13 @@ class _RiderProfile extends StatelessWidget {
       return Column(
         children: [
           ListTile(
-            leading: _avatar(person),
+            leading: person['avatarUrl'] == null
+                ? _avatar(person)
+                : IconButton(
+                    tooltip: 'Xem ảnh đại diện',
+                    onPressed: () => _viewAvatar(context, person['avatarUrl']),
+                    icon: _avatar(person),
+                  ),
             title: Text(person['name']),
             subtitle: Text(
               _joined([

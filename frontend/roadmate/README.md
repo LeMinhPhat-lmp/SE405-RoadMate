@@ -75,6 +75,23 @@ Configure the model provider on the backend. The app uses the authenticated Road
 
 ## Profile and personal phone
 
+Tap the camera badge on **Tôi** or **Thông tin cá nhân** to view, replace or remove the profile photo. Choose a picture from the library or camera, pan and zoom, then tap **Dùng ảnh này**. This saves the photo separately from name and phone edits. The whole square is public, including corners outside the circular guide.
+
+New photos require Firebase sign-in and Cloud Storage. The app uploads a 512 × 512 PNG and sends its HTTPS download URL to `PUT /me`. Clearing the photo sends an empty string. Existing HTTPS photos can still be viewed and removed. Local development login without Firebase cannot upload a new photo.
+
+For a bucket that denies client uploads by default, merge this block inside the existing `match /b/{bucket}/o` in Firebase Storage rules. Review other matching rules too, since [overlapping grants also apply](https://firebase.google.com/docs/storage/security/core-syntax#overlapping_match_statements). The app publishes the download URL on the profile, so treat the photo as public.
+
+```text
+match /avatars/{uid}/{photo} {
+  allow get, delete: if request.auth != null && request.auth.uid == uid;
+  allow create: if request.auth != null && request.auth.uid == uid
+                && photo.matches('[0-9]+[.]png')
+                && request.resource.contentType == 'image/png'
+                && request.resource.size > 0
+                && request.resource.size <= 2 * 1024 * 1024;
+}
+```
+
 Open **Tôi → Thông tin cá nhân** or the pencil. The name syncs to the account. An old email-as-name is repaired automatically when the Firebase account provides a display name. Use the editor when that name is unavailable.
 
 The editable phone number stays in local app preferences under your account ID. Clear the field to delete it. It is unverified, sends no SMS and does not change Firebase, the server phone or emergency contact matching. A server phone, if present, is shown separately. Use **Thông tin y tế & xe** for medical and vehicle details.

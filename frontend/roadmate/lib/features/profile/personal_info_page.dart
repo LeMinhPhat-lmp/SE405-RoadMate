@@ -29,7 +29,7 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
     text: widget.me['devicePhone'] as String?,
   );
   bool saving = false;
-  late String avatar = widget.me['avatarUrl'] ?? '';
+  late String? avatar = widget.me['avatarUrl'];
   String? error;
 
   @override
@@ -60,18 +60,9 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
     try {
       final changed =
           displayName.isNotEmpty && displayName != widget.me['name'];
-      final avatarChanged = avatar != (widget.me['avatarUrl'] ?? '');
-      if (avatarChanged &&
-          avatar.isNotEmpty &&
-          Uri.tryParse(avatar)?.scheme != 'https') {
-        throw 'Ảnh đại diện cần liên kết HTTPS.';
-      }
-      if (changed || avatarChanged) {
-        await widget.api.updateMe(
-          name: changed ? displayName : null,
-          avatarUrl: avatarChanged ? avatar : null,
-        );
-        if (changed && FirebaseBridge.available) {
+      if (changed) {
+        await widget.api.updateMe(name: displayName);
+        if (FirebaseBridge.available) {
           await FirebaseAuth.instance.currentUser?.updateDisplayName(
             displayName,
           );
@@ -97,7 +88,15 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
     body: ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        Center(child: InitialAvatar(name.text, radius: 40)),
+        Center(
+          child: EditableAvatar(
+            api: widget.api,
+            name: name.text,
+            url: avatar,
+            radius: 44,
+            onChanged: (value) => setState(() => avatar = value),
+          ),
+        ),
         const SizedBox(height: 20),
         TextField(
           controller: name,
@@ -119,8 +118,6 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
             title: const Text('Số điện thoại tài khoản'),
             subtitle: Text(widget.me['phone'] as String),
           ),
-        const SizedBox(height: 12),
-        _field('Liên kết ảnh đại diện (HTTPS)', avatar, (v) => avatar = v),
         const SizedBox(height: 12),
         TextField(
           controller: phone,

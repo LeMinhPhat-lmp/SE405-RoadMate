@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:roadmate/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -35,8 +38,186 @@ Future<void> tap(WidgetTester t, Finder finder) async {
   await t.pumpAndSettle();
 }
 
+class _Photos extends AvatarPhotos {
+  Uint8List? selected;
+  Uint8List? uploaded;
+  ImageSource? source;
+  final removed = <String>[];
+  @override
+  Future<Uint8List?> pick(ImageSource value) async {
+    source = value;
+    return selected;
+  }
+
+  @override
+  Future<String> upload(Uint8List png) async {
+    uploaded = png;
+    return 'https://example.test/new.png';
+  }
+
+  @override
+  Future<void> removeOwned(String url) async => removed.add(url);
+}
+
+// Image codecs complete on the engine thread, outside the fake test clock.
+Future<void> _pumpUntil(WidgetTester t, bool Function() ready) async {
+  for (var i = 0; i < 100 && !ready(); i++) {
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await t.pump(const Duration(milliseconds: 30));
+  }
+  expect(ready(), isTrue);
+  await t.pumpAndSettle();
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets('profile avatar can be viewed or removed without typing a URL', (
+    t,
+  ) async {
+    String? avatar = 'https://example.test/old.jpg';
+    var writes = 0;
+    final api = backend((path, request) {
+      if (path == 'GET /api/v1/emergency-contacts') return [];
+      if (path == 'PUT /api/v1/me') {
+        expect(jsonDecode(request.body)['avatarUrl'], '');
+        writes++;
+        avatar = null;
+      }
+      return {'id': 'u', 'name': 'Anh', 'avatarUrl': avatar};
+    });
+    await show(t, Scaffold(body: ProfilePage(api: api)));
+    final photo = find.byTooltip('Thay đổi ảnh đại diện');
+    await tap(t, photo);
+    await tap(t, find.text('Xem ảnh đại diện'));
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await tap(t, photo);
+    await tap(t, find.text('Xoá ảnh đại diện'));
+    await tap(t, find.text('Huỷ'));
+    expect(writes, 0);
+    await tap(t, photo);
+    await tap(t, find.text('Xoá ảnh đại diện'));
+    await tap(t, find.text('Xoá'));
+    expect(writes, 1);
+    await tap(t, photo);
+    expect(find.text('Xem ảnh đại diện'), findsNothing);
+    expect(find.text('Chọn ảnh từ thư viện'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await show(
+      t,
+      PersonalInfoPage(api: api, me: const {'id': 'u', 'name': 'Anh'}),
+    );
+    expect(find.textContaining('Liên kết ảnh'), findsNothing);
+    expect(photo, findsOneWidget);
+  });
+
+  testWidgets(
+    'avatar selection can be cancelled and only publishes a confirmed square crop',
+    (t) async {
+      final photos = _Photos();
+      String? saved;
+      String? shown;
+      final api = backend((path, request) {
+        expect(path, 'PUT /api/v1/me');
+        saved = jsonDecode(request.body)['avatarUrl'];
+        return {'avatarUrl': saved};
+      });
+      await show(
+        t,
+        Scaffold(
+          body: Center(
+            child: EditableAvatar(
+              api: api,
+              name: 'Anh',
+              url: 'https://example.test/old.png',
+              photos: photos,
+              onChanged: (value) => shown = value,
+            ),
+          ),
+        ),
+      );
+      Future<void> choose() async {
+        await tap(t, find.byTooltip('Thay đổi ảnh đại diện'));
+        await t.tap(find.text('Chọn ảnh từ thư viện'));
+        await t.pump();
+      }
+
+      await choose();
+      await t.pumpAndSettle();
+      expect(photos.source, ImageSource.gallery);
+      expect(photos.uploaded, isNull);
+      await tap(t, find.byTooltip('Thay đổi ảnh đại diện'));
+      await tap(t, find.text('Chụp ảnh mới'));
+      expect(photos.source, ImageSource.camera);
+      expect(saved, isNull);
+      photos.selected = await t.runAsync(() async {
+        final image = await createTestImage(
+          width: 128,
+          height: 80,
+          cache: false,
+        );
+        final data = await image.toByteData(format: ui.ImageByteFormat.png);
+        image.dispose();
+        return data!.buffer.asUint8List();
+      });
+      await choose();
+      await _pumpUntil(
+        t,
+        () => find.text('Dùng ảnh này').evaluate().isNotEmpty,
+      );
+      await tap(t, find.text('Huỷ'));
+      expect(photos.uploaded, isNull);
+      expect(saved, isNull);
+      await choose();
+      await _pumpUntil(
+        t,
+        () => find.text('Dùng ảnh này').evaluate().isNotEmpty,
+      );
+      await t.drag(find.byType(InteractiveViewer), const Offset(20, 0));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Dùng ảnh này'));
+      await _pumpUntil(t, () => shown != null);
+      expect(saved, 'https://example.test/new.png');
+      expect(shown, saved);
+      expect(photos.removed, ['https://example.test/old.png']);
+      final png = ByteData.sublistView(photos.uploaded!);
+      expect(png.getUint32(16), 512);
+      expect(png.getUint32(20), 512);
+    },
+  );
+
+  testWidgets('failed avatar removal keeps the previous photo', (t) async {
+    final photos = _Photos();
+    var changed = false;
+    final api = RoadMateApi(
+      MockClient((_) async => http.Response('{"detail":"Update failed"}', 409)),
+      baseUrl: 'https://example.test/api/v1',
+    );
+    await show(
+      t,
+      Scaffold(
+        body: Center(
+          child: EditableAvatar(
+            api: api,
+            name: 'Mai',
+            url: 'https://example.test/old.png',
+            photos: photos,
+            onChanged: (_) => changed = true,
+          ),
+        ),
+      ),
+    );
+    await tap(t, find.byTooltip('Thay đổi ảnh đại diện'));
+    await tap(t, find.text('Xoá ảnh đại diện'));
+    await tap(t, find.text('Xoá'));
+    expect(find.text('Update failed'), findsOneWidget);
+    expect(changed, isFalse);
+    expect(photos.removed, isEmpty);
+  });
+
   const summary = {
     'totalCount': 1,
     'packedCount': 0,

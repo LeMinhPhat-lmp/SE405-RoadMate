@@ -136,8 +136,14 @@ class _ProfilePageState extends State<ProfilePage>
                   children: [
                     Row(
                       children: [
-                        if (me['avatarUrl'] != null)
-                          _avatar(me)
+                        if (snapshot.hasData)
+                          EditableAvatar(
+                            api: widget.api,
+                            name: name,
+                            url: me['avatarUrl'],
+                            onChanged: (value) =>
+                                setState(() => me['avatarUrl'] = value),
+                          )
                         else
                           InitialAvatar(name, radius: 28),
                         const SizedBox(width: 14),
