@@ -1,5 +1,29 @@
 part of '../../main.dart';
 
+Future<bool> confirmMotorcycleMount(BuildContext context) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        icon: const Icon(Icons.two_wheeler),
+        title: const Text('Gắn trên giá đỡ xe máy'),
+        content: const Text(
+          'Cố định điện thoại trên xe, dựng xe thẳng và giữ yên vài giây trước khi đi. Không để máy trong túi hoặc cầm tay. Khi tháo máy, hãy bật chế độ nghỉ trước.\n\nPhát hiện va chạm có thể bỏ sót hoặc báo nhầm. Hãy dùng SOS khi cần.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Quay lại'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Đã gắn chắc chắn'),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
 /// Starts [tripId] on the server, begins GPS + safety monitoring and opens
 /// navigation (doc flow 1). Returns false when the trip could not start.
 Future<bool> startTripAndNavigate(
@@ -11,7 +35,11 @@ Future<bool> startTripAndNavigate(
   List<String>? alertContactIds,
   bool? liveShare,
   String? shareWithGroupId,
+  bool notifyGroup = false,
+  bool mountConfirmed = false,
 }) async {
+  if (!mountConfirmed && !await confirmMotorcycleMount(context)) return false;
+  if (!context.mounted) return false;
   final messenger = ScaffoldMessenger.of(context);
   final navigator = Navigator.of(context);
   final result = await api.startTrip(
@@ -27,6 +55,10 @@ Future<bool> startTripAndNavigate(
     try {
       await api.attachTripToGroup(tripId, shareWithGroupId);
       trip['groupId'] = shareWithGroupId;
+      if (notifyGroup) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('crash_group_$tripId', shareWithGroupId);
+      }
     } on Object {
       messenger.showSnackBar(
         const SnackBar(
@@ -550,6 +582,7 @@ class _NavigationPageState extends State<NavigationPage> {
               runtime.alerts.queued
                   ? 'Đang chờ gửi cảnh báo khẩn cấp'
                   : 'Cảnh báo khẩn cấp đang hoạt động',
+            _ when runtime.sensorWarning != null => runtime.sensorWarning,
             _ when ride.rerouting => 'Đang tìm tuyến đường mới…',
             _ when ride.accuracy > 40 => 'GPS yếu · Đang chờ vị trí chính xác',
             _ when ride.offRoute => 'Đã lệch tuyến · Đang chờ cập nhật',

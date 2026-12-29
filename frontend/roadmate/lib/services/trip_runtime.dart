@@ -119,6 +119,7 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     routeAlerts = controller('active_route_alert');
     batteryAlerts = controller('active_battery_alert');
     crashDetector = CrashDetector(onLog: log);
+    incident = CrashIncident(alerts, onLog: log, onChanged: _incidentChanged);
   }
 
   final RoadMateApi api;
@@ -155,7 +156,31 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
   final StreamController<SafetyEvent> _events =
       StreamController<SafetyEvent>.broadcast();
   Stream<SafetyEvent> get events => _events.stream;
-  bool _crashPromptOpen = false;
+  late final CrashIncident incident;
+  StreamSubscription<GyroscopeEvent>? _gyroscope;
+  DateTime? _lastGyro, _lastAcceleration, _monitorStarted;
+  String? recordedTrace;
+  Position? _lastReliablePosition;
+  String? get sensorWarning {
+    final start = _monitorStarted;
+    if (start == null || resting || alerts.active || incident.active) {
+      return null;
+    }
+    if (simulatedSpeedKmh != null) return 'Giả lập · Tắt gửi cảnh báo va chạm';
+    final now = DateTime.now();
+    if (now.difference(_lastAcceleration ?? start).inSeconds >= 3) {
+      return 'Mất gia tốc kế · Không phát hiện va chạm';
+    }
+    if (now.difference(_lastGyro ?? start).inSeconds >= 3) {
+      return 'Mất con quay · Hạn chế phát hiện ngã';
+    }
+    if (now.difference(start).inSeconds > 5 &&
+        crashDetector.reliability(now) != SpeedReliability.reliable) {
+      return 'Thiếu tốc độ GPS · Phát hiện hạn chế';
+    }
+    return null;
+  }
+
   bool _idlePromptOpen = false;
 
   // Voice guidance
@@ -239,6 +264,14 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     final current = trip;
     if (current == null) return;
     _clearGroup();
+    final id = activeTripId;
+    if (id != null && tripGroupId != groupId) {
+      unawaited(
+        SharedPreferences.getInstance().then(
+          (p) => p.remove('crash_group_$id'),
+        ),
+      );
+    }
     updateActiveTrip(activeTripId, {'groupId': groupId});
   }
 
@@ -326,12 +359,13 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
       batteryAlerts.restore(),
     ]);
     final tripId = prefs.getString('active_trip_id');
+    await incident.restore(tripId);
     if (tripId == null || isTracking) return;
     try {
       await startTracking(tripId);
     } catch (exception) {
       lastError = exception.toString();
-      await prefs.remove('active_trip_id');
+      if (!incident.active) await prefs.remove('active_trip_id');
       notifyListeners();
     }
   }
@@ -357,6 +391,7 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) incident.checkDeadline();
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive) {
       unawaited(_tracker?.flush());
@@ -370,6 +405,10 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     Map<String, dynamic>? tripData,
   }) async {
     await _tracker?.stop();
+    _stopSafetyMonitoring();
+    if (activeTripId != null && activeTripId != tripId) {
+      await incident.dismiss();
+    }
     _routeDeviationMonitor.reset();
     _routeDeviationMonitor.isOffRoute =
         routeAlerts.tripId == tripId && !routeAlerts.resolutionPending;
@@ -395,6 +434,13 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     await prefs.setString('active_trip_id', tripId);
     _restoreStats(prefs, tripId);
     lastError = null;
+    final cached = prefs.getString('active_trip_$tripId');
+    final context =
+        tripData ?? (cached == null ? null : jsonDecode(cached) as Map);
+    idleDetector.restUntil = parseTime(context?['restUntil']);
+    crashDetector.thresholdG = crashThresholdG(
+      context?['crashSensitivity'] as String?,
+    );
     _startSafetyMonitoring();
     notifyListeners();
     unawaited(_loadTripContext(tripId, tripData));
@@ -652,56 +698,133 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  bool get _monitoring =>
+      isTracking && !resting && !alerts.active && !incident.active;
+
   void _startSafetyMonitoring() {
-    unawaited(_accelerometer?.cancel());
-    _accelerometer = accelerometerEventStream(
-      samplingPeriod: SensorInterval.gameInterval,
-    ).listen(_onAcceleration, onError: (Object error) => log('$error'));
-    _ticker?.cancel();
+    _monitorStarted = DateTime.now();
+    _lastAcceleration = _lastGyro = null;
+    crashDetector.enabled = _monitoring;
+    _accelerometer =
+        accelerometerEventStream(samplingPeriod: SensorInterval.gameInterval)
+            .listen(
+              _onAcceleration,
+              onError: (Object error) => log('accelerometer: $error'),
+            );
+    _gyroscope =
+        gyroscopeEventStream(samplingPeriod: SensorInterval.gameInterval)
+            .listen((event) {
+              if (!_monitoring || !_live(event.timestamp)) return;
+              _lastGyro = event.timestamp;
+              crashDetector.addGyroscope(
+                event.x,
+                event.y,
+                event.z,
+                event.timestamp,
+              );
+            }, onError: (Object error) => log('gyroscope: $error'));
     _ticker = Timer.periodic(const Duration(seconds: 5), (_) => _tick());
   }
 
   void _stopSafetyMonitoring() {
     unawaited(_accelerometer?.cancel());
+    unawaited(_gyroscope?.cancel());
     _accelerometer = null;
+    _gyroscope = null;
+    _monitorStarted = null;
+    _lastReliablePosition = null;
     _ticker?.cancel();
     _ticker = null;
+    simulatedSpeedKmh = null;
+    crashDetector.reset();
+    crashDetector.trace.recording = false;
+    recordedTrace = null;
+  }
+
+  bool _live(DateTime timestamp) {
+    final age = DateTime.now().difference(timestamp).inMilliseconds;
+    return age >= -100 && age <= 3000;
   }
 
   void _onAcceleration(AccelerometerEvent event) {
-    crashDetector.enabled =
-        isTracking && !resting && !alerts.active && !_crashPromptOpen;
+    crashDetector.enabled = _monitoring;
+    if (!_monitoring || !_live(event.timestamp)) return;
+    _lastAcceleration = event.timestamp;
     final crash = crashDetector.addAcceleration(
       event.x,
       event.y,
       event.z,
-      DateTime.now(),
+      event.timestamp,
     );
     if (crash != null) _emitCrash(crash);
   }
 
   void _emitCrash(CrashEvent crash) {
-    if (_crashPromptOpen || alerts.active) return;
-    _crashPromptOpen = true;
-    unawaited(SafetyAlarm.start());
+    final id = activeTripId;
+    if (id == null || !_monitoring) return;
+    final trace = crashDetector.trace;
+    if (trace.recording && trace.hasSamples) {
+      recordedTrace = trace.export(crashDetector.thresholdG, 'unverified');
+      trace.recording = false;
+    }
     unawaited(
-      NotificationService.show(
-        1001,
-        'Bạn có ổn không?',
-        'RoadMate phát hiện va chạm mạnh. Mở app để xác nhận.',
+      incident.begin(
+        id,
+        crash,
+        fallback: _lastReliablePosition,
+        simulate: simulatedSpeedKmh != null,
       ),
     );
-    _events.add(SafetyEvent(SafetyEventType.crash, crash: crash));
+  }
+
+  void _incidentChanged() {
+    final event = incident.event;
+    if (event == null) {
+      crashDetector.reset();
+      unawaited(SafetyAlarm.stop());
+      unawaited(NotificationService.cancelCrash());
+    } else if (!incident.sending) {
+      _idlePromptOpen = false;
+      crashDetector.enabled = false;
+      final emergency = event.risk == CrashRisk.emergency;
+      if (emergency) {
+        unawaited(SafetyAlarm.start());
+      } else {
+        unawaited(SafetyAlarm.pulse());
+      }
+      _speak('RoadMate nghi ngờ xảy ra sự cố. Bạn có ổn không?');
+      unawaited(
+        NotificationService.show(
+          1001,
+          'Bạn có ổn không?',
+          emergency
+              ? 'Nghi có va chạm hoặc ngã. Mở ứng dụng để xác nhận.'
+              : 'Kiểm tra an toàn. Không tự động gửi SOS.',
+        ),
+      );
+      _events.add(SafetyEvent(SafetyEventType.crash, crash: event));
+    }
+    notifyListeners();
   }
 
   void _onPosition(Position position) {
     final now = DateTime.now();
+    if (usableCrashLocation(position, now) &&
+        (_lastReliablePosition == null ||
+            position.timestamp.isAfter(_lastReliablePosition!.timestamp))) {
+      _lastReliablePosition = position;
+    }
     final speed = simulatedSpeedKmh ?? math.max(0, position.speed * 3.6);
+    if (_monitoring &&
+        simulatedSpeedKmh == null &&
+        !position.timestamp.isAfter(now)) {
+      crashDetector.addSpeed(mountedSpeed(position), position.timestamp);
+    }
     final point = LatLng(position.latitude, position.longitude);
     _accumulate(point, speed.toDouble(), now);
     final visited = guidance.visited;
     final prompt = guidance.update(position, speed.toDouble());
-    if (prompt != null) _speak(prompt);
+    if (prompt != null && !incident.active) _speak(prompt);
     if (guidance.visited != visited) {
       final id = activeTripId;
       final count = guidance.visited;
@@ -837,13 +960,19 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     _lastSampleAt = now;
     currentSpeedKmh = speedKmh;
     if (speedKmh > maxSpeedKmh) maxSpeedKmh = speedKmh;
-    crashDetector.addSpeed(speedKmh, now);
+
     idleDetector.update(speedKmh, now, point: point);
     unawaited(_persistStats());
   }
 
   void _tick() {
     final now = DateTime.now();
+    // A silent location stream would otherwise stop refreshing sensor health.
+    if (_monitorStarted != null &&
+        (_lastSampleAt == null ||
+            now.difference(_lastSampleAt!).inSeconds >= 4)) {
+      notifyListeners();
+    }
     unawaited(_checkLowBatteryAlert());
     if (_offRouteAlertPending) unawaited(_ensureOffRouteAlert());
     if (simulatedSpeedKmh != null) {
@@ -864,7 +993,10 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
       _events.add(const SafetyEvent(SafetyEventType.restEnded));
       notifyListeners();
     }
-    if (!alerts.active && !_idlePromptOpen && idleDetector.check(now)) {
+    if (!alerts.active &&
+        !incident.active &&
+        !_idlePromptOpen &&
+        idleDetector.check(now)) {
       _idlePromptOpen = true;
       unawaited(SafetyAlarm.pulse());
       final stopped = idleDetector.stoppedFor(now);
@@ -958,6 +1090,7 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     await _tracker?.stop();
     _tracker = null;
     _stopSafetyMonitoring();
+    await incident.dismiss();
     try {
       await _tts.stop();
     } on Object {
@@ -973,6 +1106,7 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('active_trip_id');
     if (id != null) {
+      await prefs.remove('crash_group_$id');
       await prefs.remove('trip_stats_$id');
       await prefs.remove('trip_steps_$id');
       await prefs.remove('visited_$id');
@@ -1016,8 +1150,11 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> raiseAlert(String type) async {
     final id = activeTripId;
     if (id == null) throw Exception('Hãy bắt đầu một chuyến đi trước.');
-    _crashPromptOpen = false;
-    _idlePromptOpen = false;
+    if (type == 'idle' && incident.active) return;
+    if (type == 'sos') await incident.dismiss();
+    if (type == 'sos' || type == 'crash' || type == 'idle') {
+      _idlePromptOpen = false;
+    }
     final controller = switch (type) {
       'lowBattery' => batteryAlerts,
       'offroute' => routeAlerts,
@@ -1028,9 +1165,7 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
 
   /// "Tôi ổn" on the crash countdown: false alarm, nothing is sent.
   Future<void> dismissCrash() async {
-    _crashPromptOpen = false;
-    crashDetector.reset();
-    await SafetyAlarm.stop();
+    await incident.dismiss();
     log('user: "Tôi ổn" → false alarm logged');
     notifyListeners();
   }
@@ -1047,6 +1182,7 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> startRest(int minutes) async {
     _idlePromptOpen = false;
     await SafetyAlarm.stop();
+    crashDetector.enabled = false;
     idleDetector.startRest(DateTime.now(), Duration(minutes: minutes));
     log('rest $minutes min');
     notifyListeners();
@@ -1085,6 +1221,8 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
   // ---------- Debug Simulator
 
   void setSimulatedSpeed(double? kmh) {
+    crashDetector.trace.recording = false;
+    crashDetector.reset();
     simulatedSpeedKmh = kmh;
     if (kmh != null) {
       final now = DateTime.now();
@@ -1095,17 +1233,25 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
-  /// Runs the real detection algorithm with a synthetic 4.2g impact at
+  /// Runs an isolated detector with a synthetic 4.5g impact at
   /// 46 km/h followed by 5 seconds of stillness at 1 km/h.
   void simulateCrash() {
     final start = DateTime.now();
-    crashDetector.reset();
-    crashDetector.enabled = true;
+    final crashDetector = CrashDetector(
+      thresholdG: this.crashDetector.thresholdG,
+    );
     crashDetector.addSpeed(46, start.subtract(const Duration(seconds: 2)));
     crashDetector.addAcceleration(25, 30, 20, start);
+    crashDetector.addAcceleration(
+      25,
+      30,
+      20,
+      start.add(const Duration(milliseconds: 20)),
+    );
     crashDetector.addSpeed(1, start.add(const Duration(seconds: 1)));
+    crashDetector.addSpeed(0, start.add(const Duration(seconds: 4)));
     CrashEvent? event;
-    for (var ms = 1000; ms <= 5200 && event == null; ms += 100) {
+    for (var ms = 100; ms <= 5200 && event == null; ms += 100) {
       event = crashDetector.addAcceleration(
         0.05,
         0.1,
@@ -1113,7 +1259,10 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
         start.add(Duration(milliseconds: ms)),
       );
     }
-    if (event != null) _emitCrash(event);
+    final id = activeTripId;
+    if (event != null && id != null && _monitoring) {
+      unawaited(incident.begin(id, event, simulate: true));
+    }
   }
 
   void simulateIdle() {
@@ -1145,6 +1294,7 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     _clearGroup();
     guidance = RideGuidance();
     WidgetsBinding.instance.removeObserver(this);
+    incident.dispose();
     _stopSafetyMonitoring();
     final tracker = _tracker;
     _tracker = null;
@@ -1157,4 +1307,22 @@ class TripRuntime extends ChangeNotifier with WidgetsBindingObserver {
     }
     super.dispose();
   }
+}
+
+/// For collision analysis, missing speed is unknown, never a measured stop.
+double? mountedSpeed(Position fix) {
+  if (!fix.hasSpeed ||
+      fix.isMocked ||
+      !fix.speed.isFinite ||
+      fix.speed < 0 ||
+      !fix.accuracy.isFinite ||
+      fix.accuracy < 0 ||
+      fix.accuracy > 40 ||
+      (fix.hasSpeedAccuracy &&
+          (!fix.speedAccuracy.isFinite ||
+              fix.speedAccuracy < 0 ||
+              fix.speedAccuracy > 2))) {
+    return null;
+  }
+  return fix.speed * 3.6;
 }

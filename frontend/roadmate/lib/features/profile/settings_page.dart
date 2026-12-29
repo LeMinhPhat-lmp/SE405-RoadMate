@@ -63,6 +63,9 @@ class _SettingsPageState extends State<SettingsPage> {
                       ],
                     ),
                     const SizedBox(height: 10),
+                    const Text(
+                      'Chỉ dùng khi gắn cố định trên xe máy. Ngưỡng g áp dụng cho cú sốc mạnh. Hệ thống còn xét chuyển động xoay, góc nghiêng và tốc độ GPS.',
+                    ),
                     SegmentedButton<String>(
                       segments: const [
                         ButtonSegment(value: 'high', label: Text('Nhạy (3g)')),

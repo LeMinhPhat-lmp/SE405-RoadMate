@@ -33,6 +33,9 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:vibration/vibration.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import 'services/crash_detection_service.dart';
+export 'services/crash_detection_service.dart';
+
 part 'widgets/api_views.dart';
 part 'widgets/trip_gallery.dart';
 part 'features/community/comments.dart';
@@ -49,7 +52,7 @@ part 'services/mobile_config.dart';
 part 'services/geo_utils.dart';
 part 'services/ride_guidance.dart';
 part 'services/trip_tracker.dart';
-part 'services/crash_detection_service.dart';
+part 'services/crash_incident.dart';
 part 'services/idle_detection_service.dart';
 part 'services/sos_service.dart';
 part 'services/trip_runtime.dart';
