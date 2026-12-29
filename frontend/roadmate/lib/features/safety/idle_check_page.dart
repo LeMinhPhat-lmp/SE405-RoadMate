@@ -42,6 +42,13 @@ class _IdleCheckPageState extends State<IdleCheckPage> {
 
   void _tick() {
     if (!mounted) return;
+    if (widget.runtime.incident.active ||
+        widget.runtime.alerts.type == 'crash') {
+      timer?.cancel();
+      final route = ModalRoute.of(context);
+      if (route != null) Navigator.of(context).removeRoute(route);
+      return;
+    }
     if (!escalated && elapsed >= widget.responseTime) {
       escalated = true;
       unawaited(SafetyAlarm.start());

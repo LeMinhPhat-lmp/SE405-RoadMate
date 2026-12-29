@@ -71,11 +71,12 @@ class TripTracker {
 
   /// Android keeps a foreground service (persistent notification) so GPS is
   /// still recorded while the screen is locked.
+  // A stationary post-impact fix is evidence as well. Do not filter by distance.
   static LocationSettings _locationSettings() {
     if (!kIsWeb && Platform.isAndroid) {
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 2,
+        distanceFilter: 0,
         intervalDuration: const Duration(seconds: 1),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'RoadMate đang bảo vệ chuyến đi',
@@ -89,7 +90,7 @@ class TripTracker {
     if (!kIsWeb && Platform.isIOS) {
       return AppleSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 2,
+        distanceFilter: 0,
         activityType: ActivityType.automotiveNavigation,
         pauseLocationUpdatesAutomatically: false,
         allowBackgroundLocationUpdates: true,
@@ -98,7 +99,7 @@ class TripTracker {
     }
     return const LocationSettings(
       accuracy: LocationAccuracy.high,
-      distanceFilter: 2,
+      distanceFilter: 0,
     );
   }
 

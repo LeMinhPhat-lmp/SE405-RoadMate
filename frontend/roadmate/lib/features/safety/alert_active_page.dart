@@ -279,6 +279,13 @@ class _AlertActivePageState extends State<AlertActivePage> {
                                   ),
                                 ],
                               ),
+                              if (alerts.groupNotified)
+                                const Text('Đã gửi tin vào phòng nhóm'),
+                              if (alerts.type == 'crash' &&
+                                  alerts.locationAt != null)
+                                Text(
+                                  'GPS lúc ${formatClock(alerts.locationAt!.toLocal())} · ±${alerts.locationAccuracy?.round()} m',
+                                ),
                               if (alerts.lat != null && alerts.lng != null)
                                 TextButton.icon(
                                   onPressed: () => launchUrl(

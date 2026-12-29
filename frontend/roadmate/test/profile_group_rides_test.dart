@@ -50,6 +50,43 @@ final group = <String, dynamic>{
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('mounted preview fits a short screen and never sends SOS', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(680, 360);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = RoadMateApi(
+      MockClient((_) async => throw StateError('no network')),
+    );
+    final ride = _Riding(api)
+      ..activeTripId = 'trip'
+      ..voiceEnabled = false;
+    final key = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(navigatorKey: key, home: const SizedBox()),
+    );
+    ride.simulateCrash();
+    final event = ride.incident.event!;
+    expect(event.risk, CrashRisk.emergency);
+    unawaited(key.currentState!.push(CrashAlertPage.route(ride, event)));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Mô phỏng'), findsOneWidget);
+    final close = find.text('Kết thúc thử');
+    await tester.ensureVisible(close);
+    await tester.pumpAndSettle();
+    await tester.tap(close);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(ride.incident.active, isFalse);
+    expect(ride.alerts.active, isFalse);
+    expect(find.byType(CrashAlertPage), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    ride.dispose();
+    api.dispose();
+  });
+
   test(
     'sync repairs the email fallback only and never sends an email as fallback',
     () async {
@@ -364,6 +401,15 @@ void main() {
         await tester.pumpAndSettle();
       }
       await tester.tap(find.text('Bắt đầu ngay'));
+      await tester.pumpAndSettle();
+      expect(find.text('Gắn trên giá đỡ xe máy'), findsOneWidget);
+      expect(writes, isEmpty);
+      await tester.tap(find.text('Quay lại'));
+      await tester.pumpAndSettle();
+      expect(writes, isEmpty);
+      await tester.tap(find.text('Bắt đầu ngay'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Đã gắn chắc chắn'));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(writes, [

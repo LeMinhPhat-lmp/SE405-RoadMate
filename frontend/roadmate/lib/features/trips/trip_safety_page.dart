@@ -58,6 +58,7 @@ class _TripSafetyPageState extends State<TripSafetyPage> {
   DateTime? expectedReturn;
   late bool liveShare = widget.groupId == null;
   bool shareWithGroup = false;
+  bool notifyGroup = false;
   String? savedId;
   String crashSensitivity = 'medium';
   int idleMinutes = 15;
@@ -247,6 +248,7 @@ class _TripSafetyPageState extends State<TripSafetyPage> {
       error = null;
     });
     try {
+      if (!await confirmMotorcycleMount(context) || !mounted) return;
       final groupId = widget.groupId;
       if (groupId != null) {
         final latest = await widget.api.getGroup(groupId);
@@ -273,6 +275,8 @@ class _TripSafetyPageState extends State<TripSafetyPage> {
         widget.runtime,
         trip['id'] as String,
         shareWithGroupId: shareWithGroup ? groupId : null,
+        notifyGroup: notifyGroup,
+        mountConfirmed: true,
         expectedReturnTime: expectedReturn,
         alertContactIds: selected.toList(),
         liveShare: liveShare,
@@ -333,6 +337,17 @@ class _TripSafetyPageState extends State<TripSafetyPage> {
                     secondary: const Icon(Icons.groups_outlined),
                   ),
                 ),
+              if (shareWithGroup)
+                SwitchListTile(
+                  value: notifyGroup,
+                  onChanged: saving
+                      ? null
+                      : (v) => setState(() => notifyGroup = v),
+                  title: const Text('Báo va chạm trong nhóm'),
+                  subtitle: const Text(
+                    'Gửi tin nhắn vào phòng nhóm khi yêu cầu hỗ trợ do va chạm. Tin nhắn vẫn còn sau khi đóng cảnh báo.',
+                  ),
+                ),
               const SectionLabel('Người nhận cảnh báo'),
               Card(
                 child: contacts.isEmpty
@@ -390,7 +405,7 @@ class _TripSafetyPageState extends State<TripSafetyPage> {
                     ListTile(
                       title: const Text('Phát hiện va chạm'),
                       subtitle: Text(
-                        'Độ nhạy: ${crashSensitivityLabel(crashSensitivity)}',
+                        'Chỉ dùng giá đỡ xe máy · ${crashSensitivityLabel(crashSensitivity)}',
                       ),
                       trailing: DropdownButton<String>(
                         value: crashSensitivity,

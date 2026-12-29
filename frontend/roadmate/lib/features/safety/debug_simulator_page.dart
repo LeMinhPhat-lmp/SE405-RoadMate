@@ -23,6 +23,116 @@ class _DebugSimulatorPageState extends State<DebugSimulatorPage> {
   void _snack(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
+  String _label = 'unverified';
+
+  Widget _traceControls() {
+    final detector = runtime.crashDetector;
+    final trace = detector.trace;
+    final frozen = runtime.recordedTrace;
+    String data() {
+      if (frozen == null) return trace.export(detector.thresholdG, _label);
+      return jsonEncode((jsonDecode(frozen) as Map)..['label'] = _label);
+    }
+
+    final available = frozen != null || trace.hasSamples;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Ghi thử cảm biến trên giá đỡ'),
+              subtitle: const Text(
+                'Giữ tối đa 25 giây gia tốc, tốc độ và chuyển động xoay trong bộ nhớ. Không ghi tọa độ. Chỉ thao tác khi đã dừng xe.',
+              ),
+              value: trace.recording,
+              onChanged:
+                  !runtime.isTracking || runtime.simulatedSpeedKmh != null
+                  ? null
+                  : (v) => setState(() {
+                      if (v) {
+                        trace.clear();
+                        runtime.recordedTrace = null;
+                        _label = 'unverified';
+                      }
+                      trace.recording = v;
+                    }),
+            ),
+            if (available) ...[
+              DropdownButton<String>(
+                value: _label,
+                isExpanded: true,
+                items: [
+                  for (final item in const {
+                    'unverified': 'Chưa xác minh',
+                    'normal': 'Bình thường',
+                    'pothole': 'Ổ gà',
+                    'braking': 'Phanh gấp',
+                    'turn': 'Vào cua',
+                    'handling': 'Tháo máy',
+                    'fall': 'Ngã xe',
+                    'collision': 'Va chạm',
+                  }.entries)
+                    DropdownMenuItem(value: item.key, child: Text(item.value)),
+                ],
+                onChanged: (v) => setState(() => _label = v!),
+              ),
+              Wrap(
+                children: [
+                  TextButton(
+                    onPressed: () {
+                      final result = CrashTrace.replay(data());
+                      _snack(
+                        result.isEmpty
+                            ? 'Không phát hiện sự cố'
+                            : result
+                                  .map(
+                                    (e) =>
+                                        '${e.kind == CrashKind.fall ? 'Ngã xe' : 'Va chạm'} · ${e.risk == CrashRisk.check ? 'Hỏi thăm' : 'Đếm ngược'} · ${e.score} điểm',
+                                  )
+                                  .join(', '),
+                      );
+                    },
+                    child: const Text('Phát lại · Không gửi SOS'),
+                  ),
+                  TextButton(
+                    onPressed: () async {
+                      final box = context.findRenderObject() as RenderBox;
+                      await SharePlus.instance.share(
+                        ShareParams(
+                          files: [
+                            XFile.fromData(
+                              utf8.encode(data()),
+                              mimeType: 'application/json',
+                            ),
+                          ],
+                          fileNameOverrides: ['roadmate-trace.json'],
+                          sharePositionOrigin:
+                              box.localToGlobal(Offset.zero) & box.size,
+                        ),
+                      );
+                    },
+                    child: const Text('Xuất JSON'),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() {
+                      trace.recording = false;
+                      trace.clear();
+                      runtime.recordedTrace = null;
+                    }),
+                    child: const Text('Xóa mẫu'),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   bool _requireTrip() {
     if (runtime.isTracking) return true;
     _snack('Hãy bắt đầu một chuyến đi trước khi giả lập.');
@@ -123,7 +233,9 @@ class _DebugSimulatorPageState extends State<DebugSimulatorPage> {
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Dùng tốc độ giả lập'),
                       subtitle: Text(
-                        runtime.isTracking
+                        simulating
+                            ? 'Tắt giả lập trước khi đi. Cảnh báo va chạm chỉ chạy thử.'
+                            : runtime.isTracking
                             ? 'Chuyến đang chạy'
                             : 'Chưa có chuyến đang chạy',
                       ),
@@ -136,6 +248,7 @@ class _DebugSimulatorPageState extends State<DebugSimulatorPage> {
               ),
             ),
             const SizedBox(height: 8),
+            _traceControls(),
             GridView(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
@@ -150,7 +263,7 @@ class _DebugSimulatorPageState extends State<DebugSimulatorPage> {
                   icon: Icons.car_crash_outlined,
                   color: RoadMateColors.danger,
                   title: 'Giả lập va chạm',
-                  subtitle: '4.2g + dừng đột ngột',
+                  subtitle: '4,5 g · Không gửi SOS',
                   onTap: () {
                     if (_requireTrip()) runtime.simulateCrash();
                   },

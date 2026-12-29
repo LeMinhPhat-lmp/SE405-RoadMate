@@ -143,6 +143,7 @@ class _TripCardState extends State<TripCard> {
   Future<void> _resume() async {
     // Active on the server but not tracked here (e.g. app reinstalled).
     if (widget.runtime.activeTripId != id) {
+      if (!await confirmMotorcycleMount(context) || !mounted) return;
       await _run(() => widget.runtime.startTracking(id));
     }
     if (mounted &&

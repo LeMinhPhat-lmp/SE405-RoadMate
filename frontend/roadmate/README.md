@@ -16,6 +16,29 @@ ROAD_MATE_TRACKING_ORIGIN=
 - Stop and run the app again after editing. Already installed builds require a rebuild. Explicit `--dart-define` values take precedence over the file.
 - The local file is Git-ignored. Flutter packages the contents of `config/` on Android and iOS, so keep only public settings there. Never include credentials or tokens. The web viewer uses its own build settings.
 
+## Mounted motorcycle crash detection
+
+Confirm **Gắn trên giá đỡ xe máy** at trip start. Secure the phone, hold the bike upright for a few seconds and keep the mount fixed. Use rest mode before removing it. The detector compares gravity direction relative to the mount and cannot determine rider separation, injuries or whether the mount itself broke. A bike already stationary before impact is excluded. Missing sensors limit detection. Manual SOS remains available.
+
+- The requested accelerometer and gyroscope period is 20 ms. The detector uses measurement times, a ten-second motion history and GPS speed quality. Acceleration gaps over 250 ms invalidate a candidate. A stable trailing window needs at least 12 readings spanning 1.3 seconds out of 1.5 seconds.
+- A shock or rapid rotation opens up to 15 seconds of observation. The detector considers changes in orientation, peak count, deceleration, movement recovery and post-event GPS. The point weights are provisional. A score alone cannot authorize automatic escalation.
+- A **check** closes after 30 seconds unless the rider requests help. An **emergency** starts a 30-second cancellable countdown. The runtime stores the trip, deadline, evidence and an available recent position on the device. It rechecks on resume or restoration. OS suspension or process death can delay escalation until the app runs again. No GPS fix or network can delay delivery. A separate opt-in lets the app post to the same attached riding group using the alert's retry key.
+- The crash simulation and trace replay cannot dispatch real alerts. Simulated GPS speed also puts crash handling into demonstration mode. Turn it off before riding. Other debug features and normal trip monitoring can send real alerts.
+
+### Record and evaluate clips
+
+In a test trip, enable **Debug Simulator → Ghi thử cảm biến trên giá đỡ**. Operate controls only when safely parked. The rolling capture lives in memory for up to 25 seconds, freezes on detection and is erased at trip end. Stop capture before reviewing a clip. Label it, replay locally or explicitly export JSON before ending the trip. Exports contain relative microseconds, acceleration in m/s², rotation in rad/s and qualified speed in km/h. They exclude coordinates and user identifiers. Use distinct filenames.
+
+Run from this directory. Place each rider's files in a separate directory. Keep every clip from a trip in the same directory and assign labels independently of the app decision.
+
+```sh
+flutter test --no-pub test/mounted_crash_test.dart
+dart tool/replay_crashes.dart /path/to/clips/*/*.json > /tmp/replays.jsonl
+uv run --no-project --with scikit-learn python tool/evaluate_crashes.py /tmp/replays.jsonl
+```
+
+Replay compares all sensitivities. The optional random forest benchmark holds out one rider at a time and excludes unverified clips. It requires both incident and non-incident examples from at least two riders each. It never installs a model in the app. Clip-level precision and recall do not estimate false alarms per riding hour. For field validation, separately log uninterrupted ride hours, sensor outages, battery drain, prompt latency and successful delivery with staging contacts on locked and unlocked phones. Use verified recordings for crashes. Never stage a crash.
+
 ## Test the accelerometer on a phone
 
 With no trip active, open **Tôi → An toàn → Cảm biến trực tiếp**. For a standalone run without sign-in, use `flutter run -t tool/sensor_monitor.dart` from this directory. Run `flutter run` again to return to the full app.
@@ -34,7 +57,7 @@ Select **Tại chỗ** for simulated speed and live acceleration.
 2. Select **40 → 0 km/h** and tap **Bắt đầu thử**. Gently lift the phone until the trace crosses the yellow line, then hold still for five seconds. Never drop or strike the phone.
 3. Repeat with **40 → 40 km/h**. The speed check should fail even if the phone stays still.
 
-Optional GPS in stationary mode is for display only. Both modes use a separate detector, leave trip settings unchanged and cannot send SOS alerts. The older **Debug Simulator** can trigger real alerts. These checks verify the sensor connection and detector logic. Real-world accuracy requires separate validation.
+Optional GPS in stationary mode is for display only. Both modes use a separate lift-and-hold exercise, leave trip settings unchanged and cannot send SOS alerts. They verify the sensor connection. Use replay for the mounted detector. Real-world accuracy requires separate validation.
 
 ## Testing the integrated ride features
 

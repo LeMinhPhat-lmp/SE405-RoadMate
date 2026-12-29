@@ -110,13 +110,13 @@ class _HomePageState extends State<HomePage> with RefreshableTab<HomePage> {
     }
     setState(() => startingId = trip['id'] as String);
     try {
-      await startTripAndNavigate(
+      final started = await startTripAndNavigate(
         context,
         widget.api,
         widget.runtime,
         trip['id'] as String,
       );
-      widget.onTripCreated(trip['id'] as String);
+      if (started && mounted) widget.onTripCreated(trip['id'] as String);
     } on Object catch (exception) {
       if (mounted) {
         ScaffoldMessenger.of(context)

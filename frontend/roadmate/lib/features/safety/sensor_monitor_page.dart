@@ -48,22 +48,36 @@ class SensorMonitorPage extends StatelessWidget {
   }
 }
 
-/// Both modes use a private detector. Only stationary trials inject speed.
+/// Bench tests deliberately use a simple lift-and-hold exercise. They do not
+/// emulate mounted motorcycle dynamics or share the live detector.
 /// Results have no connection to the trip runtime or emergency services.
 class _SensorTrial {
   _SensorTrial.stationary(bool stop)
     : startedAt = null,
       simulatedAfter = stop ? 0 : 40,
-      detector = CrashDetector(thresholdG: stationaryThreshold);
+      thresholdG = stationaryThreshold,
+      minSpeedBeforeKmh = 15;
 
   _SensorTrial.walk(double speed, double threshold, this.startedAt)
     : simulatedAfter = null,
-      detector = CrashDetector(thresholdG: threshold, minSpeedBeforeKmh: speed);
+      thresholdG = threshold,
+      minSpeedBeforeKmh = speed;
 
   static const stationaryThreshold = 1.3;
   static const maxFixAge = Duration(seconds: 3);
   final double? simulatedAfter;
-  final CrashDetector detector;
+  final double thresholdG, minSpeedBeforeKmh;
+  final _speeds = <(DateTime, double)>[];
+  final _hold = <double>[];
+  bool? get isStill {
+    if (_hold.length < 2) return null;
+    final mean = _hold.reduce((a, b) => a + b) / _hold.length;
+    return (mean - 1).abs() < 0.2 &&
+        _hold.fold<double>(0, (v, g) => v + (g - mean) * (g - mean)) /
+                _hold.length <
+            0.05;
+  }
+
   bool get walking => simulatedAfter == null;
   final DateTime? startedAt;
   DateTime? impact;
@@ -98,13 +112,18 @@ class _SensorTrial {
       _lastFix = pending.$1;
       currentSpeed = pending.$2;
       if (currentSpeed != null && at.difference(_lastFix!) <= maxFixAge) {
-        detector.addSpeed(currentSpeed!, _lastFix!);
+        _speeds.add((_lastFix!, currentSpeed!));
       }
     }
     final last = _lastFix;
     if (last == null || at.difference(last) > maxFixAge) currentSpeed = null;
     if (impact == null) {
-      before = currentSpeed == null ? null : detector._maxRecentSpeed(at);
+      _speeds.removeWhere(
+        (s) => at.difference(s.$1) > const Duration(seconds: 10),
+      );
+      before = currentSpeed == null
+          ? null
+          : _speeds.fold<double>(0, (v, s) => math.max(v, s.$2));
     } else {
       after = last != null && last.isAfter(impact!) ? currentSpeed : null;
     }
@@ -115,32 +134,20 @@ class _SensorTrial {
     final at = sample.timestamp;
     if (walking) {
       _readSpeed(at);
-      // Never open a trial from a stale reading, or accept an old zero as
-      // evidence that the walker stopped after the acceleration peak.
-      detector.enabled = impact == null ? currentSpeed != null : after != null;
-    } else if (impact == null) {
+    } else {
       before = 40;
-      detector.addSpeed(40, at);
     }
-    // Show the peak from the eligible interval, not from handling the phone
-    // before the speed condition was met. The detector makes the decision.
-    peak = impact == null && (before ?? 0) <= detector.minSpeedBeforeKmh
-        ? 0
-        : math.max(peak, g);
-    final event = detector.addAcceleration(sample.x, sample.y, sample.z, at);
+    if (impact == null && (before ?? 0) <= minSpeedBeforeKmh) return;
+    peak = math.max(peak, g);
     if (impact == null) {
-      if (!detector.isEvaluating) return;
+      if (g < thresholdG) return;
       impact = at;
-      if (!walking) {
-        after = simulatedAfter;
-        detector.addSpeed(after!, at);
-      }
+      after = simulatedAfter;
     }
-    progress =
-        (at.difference(impact!).inMilliseconds /
-                detector.stillnessWindow.inMilliseconds)
-            .clamp(0.0, 1.0);
-    if (!detector.isEvaluating) accepted = event != null;
+    final ms = at.difference(impact!).inMilliseconds;
+    if (ms >= 1000) _hold.add(g);
+    progress = (ms / 5000).clamp(0.0, 1.0);
+    if (ms >= 5000) accepted = isStill == true && after != null && after! < 3;
   }
 }
 
@@ -635,11 +642,11 @@ class _SensorMonitorState extends State<_SensorMonitor>
 
   Widget _result(_SensorTrial run) {
     final hit = run.impact != null;
-    final detector = run.detector;
+
     final before = run.before;
     final after = run.after;
-    final fast = before != null && before > detector.minSpeedBeforeKmh;
-    final threshold = detector.thresholdG;
+    final fast = before != null && before > run.minSpeedBeforeKmh;
+    final threshold = run.thresholdG;
     final message =
         run.error ??
         switch (run.accepted) {
@@ -654,7 +661,7 @@ class _SensorMonitorState extends State<_SensorMonitor>
           null when run.walking && run.currentSpeed == null =>
             'Chờ tín hiệu GPS ngoài trời',
           null when run.walking && !fast =>
-            'Đi bộ vượt ${detector.minSpeedBeforeKmh.round()} km/h',
+            'Đi bộ vượt ${run.minSpeedBeforeKmh.round()} km/h',
           null when run.walking =>
             'Dừng lại rồi nhấc nhẹ máy trong vòng 10 giây',
           null => 'Nhấc nhẹ điện thoại để vượt $threshold g',
@@ -683,19 +690,19 @@ class _SensorMonitorState extends State<_SensorMonitor>
         const SizedBox(height: 8),
         _check(
           before == null ? null : fast,
-          'Đỉnh tốc độ 10 giây · ${speed(before)} km/h (cần > ${detector.minSpeedBeforeKmh.round()})',
+          'Đỉnh tốc độ 10 giây · ${speed(before)} km/h (cần > ${run.minSpeedBeforeKmh.round()})',
         ),
         _check(
           !fast ? null : hit,
           'Đỉnh gia tốc · ${run.peak.toStringAsFixed(2)} g (cần ≥ $threshold g)',
         ),
         _check(
-          after == null ? null : after < detector.maxSpeedAfterKmh,
-          'Sau chuyển động · ${speed(after)} km/h (cần < ${detector.maxSpeedAfterKmh.round()})',
+          after == null ? null : after < 3,
+          'Sau chuyển động · ${speed(after)} km/h (cần < 3)',
         ),
         _check(
-          run.progress == 1 ? detector.isStill : null,
-          'Điện thoại ổn định · ${(run.progress * detector.stillnessWindow.inSeconds).toStringAsFixed(1)}/5 giây',
+          run.progress == 1 ? run.isStill : null,
+          'Điện thoại ổn định · ${(run.progress * 5).toStringAsFixed(1)}/5 giây',
         ),
       ],
     );

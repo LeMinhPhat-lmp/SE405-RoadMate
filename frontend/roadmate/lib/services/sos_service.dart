@@ -32,6 +32,10 @@ class SafetyAlarm {
     if (_playing) return;
     _playing = true;
     await NotificationService.startSiren();
+    if (!_playing) {
+      await NotificationService.stopSiren();
+      return;
+    }
     try {
       if (await Vibration.hasVibrator()) {
         await Vibration.vibrate(pattern: [0, 800, 400, 800], repeat: 0);
@@ -150,6 +154,14 @@ class NotificationService {
     }
   }
 
+  static Future<void> cancelCrash() async {
+    try {
+      await _plugin.cancel(1001);
+    } on Object {
+      /* Notifications unavailable. */
+    }
+  }
+
   static Future<void> stopSiren() async {
     try {
       await _plugin.cancel(_sirenId);
@@ -265,6 +277,10 @@ class SafetyAlertController extends ChangeNotifier {
   Map<String, dynamic>? alert;
   DateTime? raisedAt;
   DateTime? nextUpdateAt;
+  DateTime? locationAt;
+  double? locationAccuracy;
+  bool groupNotified = false;
+  bool _notifyingGroup = false;
   double? lat;
   double? lng;
   int? battery;
@@ -292,6 +308,9 @@ class SafetyAlertController extends ChangeNotifier {
     tripId = json['tripId'] as String?;
     type = json['type'] as String?;
     clientId = json['clientId'] as String?;
+    groupNotified = json['groupNotified'] == true;
+    locationAt = parseTime(json['locationAt']);
+    locationAccuracy = asDouble(json['locationAccuracy']);
     lat = asDouble(json['lat']);
     lng = asDouble(json['lng']);
     raisedAt = parseTime(json['raisedAt']);
@@ -315,6 +334,9 @@ class SafetyAlertController extends ChangeNotifier {
         'tripId': tripId,
         'type': type,
         'clientId': clientId,
+        'groupNotified': groupNotified,
+        'locationAt': locationAt?.toUtc().toIso8601String(),
+        'locationAccuracy': locationAccuracy,
         'lat': lat,
         'lng': lng,
         'raisedAt': raisedAt?.toUtc().toIso8601String(),
@@ -327,7 +349,11 @@ class SafetyAlertController extends ChangeNotifier {
 
   /// Starts an alert of [alertType] for [forTripId]. Does nothing when an
   /// alert is already running.
-  Future<void> raise(String forTripId, String alertType) async {
+  Future<void> raise(
+    String forTripId,
+    String alertType, {
+    Position? fallback,
+  }) async {
     if (_disposed || active) return;
     tripId = forTripId;
     type = alertType;
@@ -337,18 +363,68 @@ class SafetyAlertController extends ChangeNotifier {
     alert = null;
     error = null;
     onLog?.call('raise $alertType alert');
-    notifyListeners();
-    lat = lng = null;
+    groupNotified = false;
+    lat = fallback?.latitude;
+    lng = fallback?.longitude;
+    locationAt = fallback?.timestamp;
+    locationAccuracy = fallback?.accuracy;
     battery = null;
-    await _persist();
+    notifyListeners();
+    try {
+      await _persist();
+    } on Object catch (e) {
+      onLog?.call('alert storage failed, attempting immediate delivery: $e');
+    }
     if (!active || tripId != forTripId || clientId != requestClientId) return;
     await _send();
   }
 
+  // Best effort, independent of the contact queue. Both the original opt-in
+  // and current group attachment must match. A stable key deduplicates retries.
+  Future<void> _notifyGroup(String trip, String key) async {
+    if (_notifyingGroup || groupNotified) return;
+    _notifyingGroup = true;
+    bool current() => !_disposed && clientId == key && !_resolvePending;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final group = prefs.getString('crash_group_$trip');
+      if (group == null || !current()) return;
+      final latest = await api.getTrip(trip);
+      if (!current() ||
+          latest['groupId'] != group ||
+          latest['status'] != 'active' ||
+          prefs.getString('crash_group_$trip') != group) {
+        return;
+      }
+      await api.sendGroupMessage(
+        group,
+        type: 'text',
+        clientId: key,
+        text: 'RoadMate nghi có va chạm. Tôi cần hỗ trợ. Hãy kiểm tra vị trí của tôi trên bản đồ nhóm.',
+      );
+      if (!current()) return;
+      groupNotified = true;
+      await _persist();
+      if (current()) notifyListeners();
+    } on Object catch (e) {
+      onLog?.call('group notification pending: $e');
+    } finally {
+      _notifyingGroup = false;
+    }
+  }
+
   Future<void> _refreshLocation() async {
+    final key = clientId;
     try {
       final position = await positionProvider();
-      if (position != null) {
+      if (position != null &&
+          key == clientId &&
+          (type != 'crash' ||
+              (usableCrashLocation(position, DateTime.now()) &&
+                  (locationAt == null ||
+                      !position.timestamp.isBefore(locationAt!))))) {
+        locationAt = position.timestamp;
+        locationAccuracy = position.accuracy;
         lat = position.latitude;
         lng = position.longitude;
       }
@@ -391,6 +467,9 @@ class SafetyAlertController extends ChangeNotifier {
         onLog?.call('alert resolved on server');
         await _clear();
         return;
+      }
+      if (type == 'crash' && requestClientId != null) {
+        unawaited(_notifyGroup(id, requestClientId));
       }
       await _refreshLocation();
       if (_disposed || !active || tripId != id || clientId != requestClientId) {
@@ -501,6 +580,8 @@ class SafetyAlertController extends ChangeNotifier {
     final parts = <String>[
       '[RoadMate] ${me['name'] ?? 'Mình'} cần giúp: ${alertTypeLabel(type)}.',
       if (lat != null && lng != null) 'Vị trí: ${googleMapsLink(lat!, lng!)}',
+      if (type == 'crash' && locationAt != null)
+        'GPS ${formatClock(locationAt!.toLocal())} (±${locationAccuracy?.round()} m).',
       if (raisedAt != null) 'Lúc ${formatClock(raisedAt!)}.',
       if (me['bloodType'] != null) 'Nhóm máu ${me['bloodType']}.',
       if (me['plateNumber'] != null) 'Biển số ${me['plateNumber']}.',
@@ -574,4 +655,16 @@ class SafetyAlertController extends ChangeNotifier {
     _timer?.cancel();
     super.dispose();
   }
+}
+
+bool usableCrashLocation(Position fix, DateTime now) {
+  final age = now.difference(fix.timestamp);
+  return !fix.isMocked &&
+      !age.isNegative &&
+      age <= const Duration(seconds: 60) &&
+      fix.accuracy.isFinite &&
+      fix.accuracy >= 0 &&
+      fix.accuracy <= 40 &&
+      fix.latitude.abs() <= 90 &&
+      fix.longitude.abs() <= 180;
 }
